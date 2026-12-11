@@ -9,16 +9,29 @@
 <div class="topic-header">Getting Started &gt; sagrep</div>
 <h1>sagrep: a Literal-Search Tool Written in SA/SLA</h1>
 
-<div class="note"><span class="label">Status</span>Demo in <code>demos/grep/</code> of this repository (source only, no committed binary). Measured 2026-12-11. Optimisation is paused pending instruction; the numbers below are quoted as measured, not rounded up.</div>
+<div class="note"><span class="label">Status</span>Demo in <code>demos/grep/</code> of this repository (source only, no committed binary). Measured 2026-12-11. The independent cloud window and the earlier clean-box report are separate measurements.</div>
 
 <h2>What It Is</h2>
 <ul>
-<li>A literal (fixed-string) search tool written in SA/SLA (<code>sagrep.sla</code>), with a small C platform shim for argc/argv/stat. Interface: <code>sagrep [opts] PATTERN [FILE...]</code>, stdin when no file is given, options <code>-r/-n/-i/-c/-F/-l/--files</code>, grep-shaped output and exit codes, binary-file handling.</li>
+<li>A literal (fixed-string) search tool written in SA/SLA (<code>sagrep.sla</code>), with a C layer for OS I/O, workers and search primitives. Interface: <code>sagrep [opts] PATTERN [FILE...]</code>, stdin when no file is given, options <code>-r/-n/-i/-c/-F/-l/--files</code>, grep-shaped output and exit codes, binary-file handling.</li>
 <li>Build: <code>sh build.sh llvm</code> (LLVM backend) or <code>sh build.sh asm</code> (asm backend) in <code>demos/grep/</code>. The SLA source was compiled and run as part of adding this page.</li>
 <li>Correctness: 21 GNU grep <code>-F</code> comparisons passed, and three real words searched over a source tree produced output identical to GNU grep and ripgrep (sorted diff empty).</li>
 </ul>
 
-<h2>Performance (same-window, clean box)</h2>
+<h2>Independent cloud run: LLVM vs Blood bgrep 0.1.7</h2>
+<p>Same warm corpus and complete piped stdout; 15 interleaved rounds per cell, ratio below one favors sagrep. The new source cleared the prespecified gate in <strong>4 of 8</strong> cells in this window. Low hit won only 11 times despite a favorable median. The 5,000-file search is the largest measured loss. Neither an 8/8 win nor a fix on the historical host has been demonstrated.</p>
+<table><tr><th>Cell</th><th>New/Blood wall ratio</th><th>New faster</th><th>New/original</th></tr>
+<tr><td>Low hit</td><td>0.733</td><td>11/15</td><td>1.006</td></tr>
+<tr><td>High hit</td><td>0.838</td><td>13/15</td><td>0.590</td></tr>
+<tr><td>High hit -c</td><td>0.886</td><td>10/15</td><td>1.005</td></tr>
+<tr><td>High hit -i</td><td>0.832</td><td>14/15</td><td>0.533</td></tr>
+<tr><td>Source -r</td><td>1.011</td><td>5/15</td><td>1.070</td></tr>
+<tr><td>5,000 files</td><td>1.225</td><td>1/15</td><td>1.039</td></tr>
+<tr><td>Source -l</td><td>0.808</td><td>15/15</td><td>1.000</td></tr>
+<tr><td>Source --files</td><td>0.531</td><td>15/15</td><td>0.907</td></tr></table>
+<p>Ratios are medians of paired observations. <a href="../../demos/grep/evidence/2026-12-11-cloud/README.md">Corpora, exact binaries, raw rounds and gates</a>.</p>
+
+<h2>Earlier report: clean box (not the cloud rerun)</h2>
 <p>Method: clean 25024 box (8-core AMD EPYC, load &lt; 1), 15 repeats, same-window medians, sagrep wall time divided by bgrep 0.1.7 wall time (below 1.0 means sagrep is faster). Against ripgrep 14.1.0 sagrep was faster in every measured cell.</p>
 <table>
 <tr><th>Cell</th><th>sagrep / bgrep</th><th>Result</th></tr>
@@ -31,6 +44,6 @@
 <tr><td>-l</td><td>0.802x</td><td>wins</td></tr>
 <tr><td>--files</td><td>0.495x</td><td>wins</td></tr>
 </table>
-<p>Honest summary: 7 of 8 cells beat bgrep 0.1.7; the low-hit cell still loses by about 5%. Several cells are within noise of parity and have flipped sign between runs, so this is <strong>not</strong> a 100% win and is not claimed as one. Further optimisation is paused pending instruction.</p>
+<p>Honest summary: 7 of 8 cells beat bgrep 0.1.7; the low-hit cell still loses by about 5%. Several cells are within noise of parity and have flipped sign between runs, so this is <strong>not</strong> a 100% win and is not claimed as one.</p>
 </body>
 </html>
