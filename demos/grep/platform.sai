@@ -9,6 +9,7 @@
 @extern read_small_path(path: ptr, &size: ptr) -> ptr
 @extern release_input(buf: ptr, size: u64) -> i32
 @extern start_workers(pattern: ptr, plen: u64, flags: u64) -> i32
+@extern enqueue_root_dir(path: ptr, kind: i32) -> i32
 @extern enqueue_file(path: ptr) -> i32
 @extern finish_workers() -> i32
 @extern parallel_span(buf: ptr, size: u64, out: ptr, pattern: ptr, plen: u64, flags: u64, anchor: u64, &binary: ptr) -> i64

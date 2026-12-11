@@ -13,6 +13,7 @@
 
 extern int sla__sagrep_run(int argc, char **argv);
 extern int sla__scan_file(const char *, int, const char *, size_t, size_t);
+extern int sla__scan_path(const char *, int, const char *, size_t, size_t, int, int);
 extern long sla__scan_span(const void *, const void *, size_t, FILE *, const char *, int,
                            const char *, size_t, size_t, size_t, size_t);
 int list_path(FILE *out, const char *path);
@@ -20,11 +21,12 @@ int report_error(const char *path, const char *reason);
 const unsigned char *find_literal(const unsigned char *, size_t, const unsigned char *, size_t, size_t);
 
 enum { SEARCH_WORKERS = 8, SEARCH_QUEUE = 64 };
+struct path_task { char *path; int directory; };
 static struct {
     pthread_t threads[SEARCH_WORKERS];
     pthread_mutex_t mutex;
     pthread_cond_t ready, space;
-    char *paths[SEARCH_QUEUE];
+    struct path_task paths[SEARCH_QUEUE];
     size_t head, count;
     const char *pattern;
     size_t plen, flags;
@@ -35,7 +37,29 @@ static struct {
 static _Thread_local FILE *worker_output;
 static _Thread_local unsigned char entry_type;
 static _Thread_local unsigned char small_input[64 * 1024];
-static char *pending_paths[16];
+static struct path_task pending_paths[16];
+static int root_dir_streak; /* main producer only, reset per explicit root */
+struct subtree_output { char *text; size_t length, files; int status; };
+static _Thread_local struct subtree_output *subtree;
+
+static int combine_status(int a, int b)
+{
+    return a == 2 || b == 2 ? 2 : a == 0 || b == 0 ? 0 : 1;
+}
+
+/* Same output boundary as the regular task path: at most eight files are
+ * staged at a time, never a whole subtree. No partial line is interleaved. */
+static void flush_subtree(struct subtree_output *s, const char *path)
+{
+    if (worker_output) {
+        if (fclose(worker_output) || (s->length && fwrite(s->text, 1, s->length, stdout) != s->length))
+            s->status = report_error(path, NULL);
+        worker_output = NULL;
+        free(s->text);
+    }
+    s->text = NULL;
+    s->files = s->length = 0;
+}
 static size_t pending_count;
 
 void *read_small_path(const char *path, size_t *size)
@@ -252,7 +276,7 @@ static void *search_worker(void *unused)
     (void)unused;
     char names[16384];
     size_t used = 0;
-    char *batch[8];
+    struct path_task batch[8];
     size_t next = 0, available = 0;
     int worker_status = 1;
     char *text = NULL;
@@ -264,6 +288,11 @@ static void *search_worker(void *unused)
             if (!jobs.count) break;
             available = (jobs.count + 1) / 2;
             if (available > sizeof batch / sizeof *batch) available = sizeof batch / sizeof *batch;
+            /* Do not let one worker reserve several whole sibling directories,
+             * or share a directory's output stage with an ordinary file batch. */
+            if (jobs.paths[jobs.head].directory) available = 1;
+            else for (size_t i = 1; i < available; ++i)
+                if (jobs.paths[(jobs.head + i) % SEARCH_QUEUE].directory) { available = i; break; }
             next = 0;
             for (size_t i = 0; i < available; ++i) {
                 batch[i] = jobs.paths[jobs.head];
@@ -272,11 +301,19 @@ static void *search_worker(void *unused)
             jobs.count -= available;
             pthread_cond_signal(&jobs.space);
             pthread_mutex_unlock(&jobs.mutex);
-            if (!(jobs.flags & 16)) worker_output = open_memstream(&text, &length);
+            if (!(jobs.flags & 16) && !batch[0].directory) worker_output = open_memstream(&text, &length);
         }
-        char *path = batch[next++];
+        struct path_task task = batch[next++];
+        char *path = task.path;
         int status;
-        if (jobs.flags & 16) {
+        if (task.directory) {
+            struct subtree_output sub = {.status = 1};
+            subtree = &sub;
+            status = sla__scan_path(path, 1, jobs.pattern, jobs.plen, jobs.flags, 0, 1);
+            flush_subtree(&sub, path);
+            subtree = NULL;
+            status = combine_status(status, sub.status);
+        } else if (jobs.flags & 16) {
             status = sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 192);
             if (status == 0) {
                 size_t len = strlen(path);
@@ -328,6 +365,7 @@ int start_workers(const char *pattern, size_t plen, size_t flags)
     jobs.flags = flags;
     jobs.done = 0;
     jobs.status = 1;
+    root_dir_streak = 0;
     for (; jobs.workers < requested; ++jobs.workers) {
         if (pthread_create(&jobs.threads[jobs.workers], NULL, search_worker, NULL)) break;
     }
@@ -351,8 +389,33 @@ static void submit_pending(void)
 
 int enqueue_file(char *path)
 {
+    if (subtree) {
+        /* A directory-owned traversal never blocks on its own global queue. */
+        if (!subtree->files) worker_output = open_memstream(&subtree->text, &subtree->length);
+        const int result = sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 128);
+        subtree->status = combine_status(subtree->status, result);
+        if (++subtree->files == 8) flush_subtree(subtree, path);
+        free(path);
+        return 1;
+    }
     if (!jobs.workers) return 0;
-    pending_paths[pending_count++] = path;
+    pending_paths[pending_count++] = (struct path_task){path, 0};
+    if (pending_count == sizeof pending_paths / sizeof *pending_paths) submit_pending();
+    return 1;
+}
+
+/* A root beginning with a pool's worth of sibling directories exposes enough
+ * independent traversal to distribute. A narrow or mixed root retains the
+ * normal per-file queue; --files, -l, and single-thread paths are unchanged. */
+int enqueue_root_dir(char *path, int kind)
+{
+    if (!jobs.workers || root_dir_streak < 0) return 0;
+    if (root_dir_streak < jobs.workers) {
+        if (kind != 1) { root_dir_streak = -1; return 0; }
+        if (++root_dir_streak < jobs.workers) return 0;
+    }
+    if (kind != 1) return 0;
+    pending_paths[pending_count++] = (struct path_task){path, 1};
     if (pending_count == sizeof pending_paths / sizeof *pending_paths) submit_pending();
     return 1;
 }
