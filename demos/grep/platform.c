@@ -30,7 +30,7 @@ static struct {
     size_t head, count;
     const char *pattern;
     size_t plen, flags;
-    int workers, done, status;
+    int workers, done, status, cooperative_output;
 } jobs = {.mutex = PTHREAD_MUTEX_INITIALIZER, .ready = PTHREAD_COND_INITIALIZER,
           .space = PTHREAD_COND_INITIALIZER};
 
@@ -51,15 +51,79 @@ static int combine_status(int a, int b)
     return a == 2 || b == 2 ? 2 : a == 0 || b == 0 ? 0 : 1;
 }
 
+/* The old owner can hand an already complete, independent batch to another
+ * active writer. No extra thread, no data copy, no unbounded pending bytes.
+ * One writer drains at a time. Dispatch order between different files is
+ * unspecified as before; a file's complete records remain in its one batch.
+ * Small, over-budget, terminal and other-mode publications take the old path. */
+enum { BATCHES = 8, PENDING_BYTES = 1024 * 1024, HANDOFF_MIN = 4096 };
+struct publication { char *text, *label; size_t len, charge; };
+static struct {
+    pthread_mutex_t lock;
+    struct publication queue[BATCHES];
+    size_t first, count, bytes;
+    int draining;
+} publication = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+static int write_owned_batch(char *text, size_t n, const char *path)
+{
+    int status = 1;
+    if (n && fwrite(text, 1, n, stdout) != n) status = report_error(path, NULL);
+    free(text);
+    return status;
+}
+
+static int publish_owned_batch(char *text, size_t n, const char *path)
+{
+    if (!jobs.cooperative_output || n < HANDOFF_MIN || n > PENDING_BYTES)
+        return write_owned_batch(text, n, path);
+    pthread_mutex_lock(&publication.lock);
+    if (publication.draining) {
+        size_t label_size = strlen(path) + 1;
+        if (publication.count < BATCHES && n <= PENDING_BYTES - publication.bytes &&
+            label_size <= PENDING_BYTES - publication.bytes - n) {
+            char *owned_label = strdup(path);
+            if (owned_label) {
+                size_t at = (publication.first + publication.count) % BATCHES;
+                publication.queue[at] = (struct publication){text, owned_label, n, n + label_size};
+                ++publication.count;
+                publication.bytes += n + label_size;
+                pthread_mutex_unlock(&publication.lock);
+                return 1;
+            }
+        }
+        pthread_mutex_unlock(&publication.lock);
+        return write_owned_batch(text, n, path);
+    }
+    publication.draining = 1;
+    pthread_mutex_unlock(&publication.lock);
+
+    int status = write_owned_batch(text, n, path);
+    for (;;) {
+        pthread_mutex_lock(&publication.lock);
+        if (!publication.count) {
+            publication.draining = 0;
+            pthread_mutex_unlock(&publication.lock);
+            return status;
+        }
+        struct publication next = publication.queue[publication.first];
+        publication.first = (publication.first + 1) % BATCHES;
+        --publication.count;
+        publication.bytes -= next.charge;
+        pthread_mutex_unlock(&publication.lock);
+        status = combine_status(status, write_owned_batch(next.text, next.len, next.label));
+        free(next.label);
+    }
+}
+
 /* Same output boundary as the regular task path: at most eight files are
  * staged at a time, never a whole subtree. No partial line is interleaved. */
 static void flush_subtree(struct subtree_output *s, const char *path)
 {
     if (worker_output) {
-        if (fclose(worker_output) || (s->length && fwrite(s->text, 1, s->length, stdout) != s->length))
-            s->status = report_error(path, NULL);
+        if (fclose(worker_output)) s->status = report_error(path, NULL);
+        s->status = combine_status(s->status, publish_owned_batch(s->text, s->length, path));
         worker_output = NULL;
-        free(s->text);
     }
     s->text = NULL;
     s->files = s->length = 0;
@@ -338,8 +402,7 @@ static void *search_worker(void *unused)
             status = sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 128);
             if (next == available && worker_output) {
                 if (fclose(worker_output) != 0) status = report_error(path, NULL);
-                if (length && fwrite(text, 1, length, stdout) != length) status = report_error(path, NULL);
-                free(text);
+                status = combine_status(status, publish_owned_batch(text, length, path));
                 text = NULL;
                 length = 0;
                 worker_output = NULL;
@@ -368,6 +431,7 @@ int start_workers(const char *pattern, size_t plen, size_t flags)
     jobs.pattern = pattern;
     jobs.plen = plen;
     jobs.flags = flags;
+    jobs.cooperative_output = flags == 1 && !isatty(STDOUT_FILENO);
     jobs.done = 0;
     jobs.status = 1;
     root_dir_streak = 0;
