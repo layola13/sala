@@ -51,6 +51,8 @@
 @extern memrchr(buf: ptr, byte: i32, len: u64) -> ptr
 @extern count_newlines(buf: ptr, len: u64) -> u64
 @extern emit_line(out: ptr, path: ptr, prefix: i32, line: ptr, size: u64, number: u64, numbered: u64, newline: ptr) -> void
+@extern map_large_text(file: ptr, &size: ptr) -> ptr
+@extern fold_ascii_view(scratch: ptr, src: ptr, len: u64) -> ptr
 @extern fold_ascii_copy(buf: ptr, src: ptr, len: u64) -> void
 @extern anchor_offset(pattern: ptr, plen: u64) -> u64
 @extern recursive_anchor(pattern: ptr, plen: u64) -> u64

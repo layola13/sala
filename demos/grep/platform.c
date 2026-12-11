@@ -434,6 +434,28 @@ void fold_ascii_copy(unsigned char *buf, const unsigned char *src, size_t len)
 
 /* Prefer an uncommon byte in English text. The complete comparison decides
  * correctness, so the ordering only controls how many candidates survive. */
+/* Return the original span if ASCII folding cannot change a byte. Only
+ * scratch is written; the immutable original is always used for output. */
+__attribute__((target("avx2")))
+static int has_ascii_upper(const unsigned char *src, size_t n)
+{
+    const __m256i lo = _mm256_set1_epi8('A' - 1), hi = _mm256_set1_epi8('Z' + 1);
+    size_t i = 0;
+    for (; n - i >= 32; i += 32) {
+        const __m256i v = _mm256_loadu_si256((const __m256i *)(src + i));
+        if (_mm256_movemask_epi8(_mm256_and_si256(_mm256_cmpgt_epi8(v, lo), _mm256_cmpgt_epi8(hi, v)))) return 1;
+    }
+    for (; i < n; ++i) if (src[i] >= 'A' && src[i] <= 'Z') return 1;
+    return 0;
+}
+
+const unsigned char *fold_ascii_view(unsigned char *scratch, const unsigned char *src, size_t n)
+{
+    if (__builtin_cpu_supports("avx2") && !has_ascii_upper(src, n)) return src;
+    fold_ascii_copy(scratch, src, n);
+    return scratch;
+}
+
 size_t anchor_offset(const unsigned char *pattern, size_t len)
 {
     if (len > 32) return 0;
@@ -633,6 +655,13 @@ void *map_input(FILE *file, size_t *size)
     if (result == MAP_FAILED) return NULL;
     *size = info.st_size;
     return result;
+}
+
+void *map_large_text(FILE *file, size_t *size)
+{
+    struct stat info;
+    if (fstat(fileno(file), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 8 * 1024 * 1024) return NULL;
+    return map_input(file, size);
 }
 
 int release_input(void *buf, size_t size)

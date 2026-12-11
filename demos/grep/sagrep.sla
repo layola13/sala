@@ -163,6 +163,42 @@ fn copy_output(stage: ptr, out: ptr) -> i32 {
     return status;
 }
 
+// Single, unnumbered regular file: keep complete lines in each chunk and
+// retain the original bytes for output. The full-file binary decision is
+// made by the caller before any text is written.
+fn scan_folded_map(mapped: ptr, size: u64, out: ptr, pattern: ptr, plen: u64, flags: u64) -> i64 {
+    let nil: ptr = null_pointer();
+    let cap: u64 = 262144;
+    let work: ptr = malloc(cap);
+    if work == nil { return -1; };
+    let at: u64 = 0;
+    let hits: i64 = 0;
+    let anchor: u64 = anchor_offset(pattern, plen);
+    while at < size {
+        let src: ptr = OFFSET_PTR(mapped, at);
+        let left: u64 = size - at;
+        let span: u64 = left;
+        if left > 262144 {
+            let nl: ptr = memrchr(src, 10, 262144);
+            if nl == nil { nl = memchr(OFFSET_PTR(src, 262144), 10, left - 262144); };
+            if nl != nil { span = DISTANCE(nl, src) + 1; };
+        };
+        if span > cap {
+            let bigger: ptr = resize_buffer(work, span);
+            if bigger == nil { free(work); return -1; };
+            work = bigger;
+            cap = span;
+        };
+        let view: ptr = fold_ascii_view(work, src, span);
+        let found: i64 = scan_span(src, view, span, out, nil, 0, pattern, plen, flags, 1, anchor);
+        if found < 0 { free(work); return -1; };
+        hits = hits + found;
+        at = at + span;
+    }
+    free(work);
+    return hits;
+}
+
 fn scan_stream(file: ptr, path: ptr, prefix: i32, pattern: ptr, plen: u64, flags: u64, from_stdin: i32) -> i32 {
     let nil: ptr = null_pointer();
     let out: ptr = standard_output();
@@ -171,6 +207,17 @@ fn scan_stream(file: ptr, path: ptr, prefix: i32, pattern: ptr, plen: u64, flags
     let marker: [u8; 1] = [0u8; 1];
     let count_mode: u64 = flags & 88;
     let binary: i32 = 0;
+    if from_stdin == 0 && prefix == 0 && flags == 4 {
+        let folded_size: u64 = 0;
+        let mapped_case: ptr = map_large_text(file, &folded_size);
+        if mapped_case != nil {
+            let dest_case: ptr = out;
+            if memchr(mapped_case, 0, folded_size) != nil { binary = 1; dest_case = nil; };
+            let case_hits: i64 = scan_folded_map(mapped_case, folded_size, dest_case, pattern, plen, flags);
+            release_input(mapped_case, folded_size);
+            return finish_scan(case_hits, out, path, prefix, count_mode, binary);
+        };
+    };
     if from_stdin == 0 && (flags & 4) == 0 {
         let size: u64 = 0;
         let mapped: ptr = map_input(file, &size);
