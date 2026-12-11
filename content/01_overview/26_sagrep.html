@@ -18,6 +18,19 @@
 <li>Correctness: 21 GNU grep <code>-F</code> comparisons passed, and three real words searched over a source tree produced output identical to GNU grep and ripgrep (sorted diff empty).</li>
 </ul>
 
+<h2>Latest cloud result: two independent windows</h2>
+<p>The directory-relative LLVM version (67a5b7b2) passed four cells in A, three in B, and only <code>--files</code> in both. The 5,000-file search improved over the original in both, but its winning counts did not meet the rule. Source-recursive search remains unresolved. A lower median alone is not a pass.</p>
+<table><tr><th>Cell</th><th>A: new/Blood (wins)</th><th>B: new/Blood (wins)</th></tr>
+<tr><td>Low hit</td><td>0.765 (15/15)</td><td>0.788 (12/15)</td></tr>
+<tr><td>High hit</td><td>0.835 (13/15)</td><td>0.860 (12/15)</td></tr>
+<tr><td>High hit -c</td><td>0.835 (13/15)</td><td>0.830 (10/15)</td></tr>
+<tr><td>High hit -i</td><td>0.839 (11/15)</td><td>0.711 (15/15)</td></tr>
+<tr><td>Source -r</td><td>0.960 (9/15)</td><td>1.037 (6/15)</td></tr>
+<tr><td>5,000 files</td><td>0.883 (12/15)</td><td>0.871 (9/15)</td></tr>
+<tr><td>Source -l</td><td>0.802 (11/15)</td><td>0.715 (13/15)</td></tr>
+<tr><td>Source --files</td><td>0.511 (15/15)</td><td>0.582 (15/15)</td></tr></table>
+<p><a href="../../demos/grep/RESULT.md">Full results and A/A controls</a>.</p>
+
 <h2>Independent cloud run: LLVM vs Blood bgrep 0.1.7</h2>
 <p>Same warm corpus and complete piped stdout; 15 interleaved rounds per cell, ratio below one favors sagrep. The new source cleared the prespecified gate in <strong>4 of 8</strong> cells in this window. Low hit won only 11 times despite a favorable median. The 5,000-file search is the largest measured loss. Neither an 8/8 win nor a fix on the historical host has been demonstrated.</p>
 <table><tr><th>Cell</th><th>New/Blood wall ratio</th><th>New faster</th><th>New/original</th></tr>

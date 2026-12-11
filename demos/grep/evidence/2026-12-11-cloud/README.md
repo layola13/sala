@@ -52,3 +52,20 @@ python3 summarize_bench.py "$WORK/new-window-A/rows.csv" "$WORK/new-window-B/row
 | [path packets](packet-screen.csv) | owned path packets vs dense, 21 | 5,000-file ratio 1.074 vs prior, 1.320 vs Blood, 3/21 wins. Rejected; not product code. |
 
 [Worker-count census](worker-census.csv): separate 11-round diagnostic with regular-file output, **not** an acceptance window. At 1/2/4/6/8 workers, the 5,000-file medians were about 19.64/13.27/9.47/9.57/9.14 ms. Lowering all worker defaults is not supported. This census does not attribute time to individual syscalls.
+
+## Wider directories and independent full reruns
+
+The wide-root checkpoint [f7f12384](https://github.com/layola13/sala/commit/f7f12384b55a0c822c3a298ac9680d8d09337ee7) distributed independent sibling directories but did not queue borrowed file names. On the wide-tree path only, [67a5b7b2](https://github.com/layola13/sala/commit/67a5b7b2e0b9bf3b1157e1c6ffc820d5c9a4e5e7) opened a regular child relative to the live, worker-owned directory during synchronous consumption. Mixed roots, explicit operands and one worker retain their normal resolution behavior; no claim is made for input trees concurrently modified during the benchmark. The dedicated regression is `python3 check_recursive_shapes.py --binary "$WORK/new-sagrep" --work "$SAGREP_CORPUS_DIR"`.
+
+| Raw window | What the data say |
+|---|---|
+| [wide directories](subtrees-screen.csv), 21 | Small-file time 0.841× vs dense, 0.981× vs Blood (11/21). Retained on the trial branch; no all-cell win. |
+| [early dispatch](fanout-screen.csv), 21 | Small files 1.101× vs the wide-directory version: rejected. |
+| Wide [A](wide-A.csv) / [B](wide-B.csv), 15 each | Wide candidate vs original/Blood; only low-hit, file list with matches and all-file listing met the gate in both windows. |
+| [directory-relative](dirrelative-screen.csv), 25 | Small files 0.935× vs wide, 0.925× vs Blood (17/25). Retained for broader testing, not a release declaration. |
+| [private stream reuse](output-reuse-screen.csv), 25 | Source recursive 1.103× vs directory-relative, small 0.998×: rejected. |
+| Directory-relative [A](relative-A.csv) / [B](relative-B.csv), 15 each | The final 67a5b7b2 source was compared with fb058a32 and Blood in each round; see [all cells](../../RESULT.md). Only `--files` clears both independent windows. |
+| [A/A noise](aa-noise.csv), 25 | Old and candidate were the **exact same SHA-256**, with Blood interleaved. The identical small-file binary differed by more than 10% in 14/25 pairs and source-recursive in 17/25. This does not waive the margin. |
+| [normal dynamic census](scan-census.csv) / [two-block matcher](pair64-screen.csv), 25 | The actual high-hit input completed 624,999 short-literal searches in the third AVX2 block. Despite this, sharing the branch across two blocks cost 11.2% in high output and 7.1% in ASCII-insensitive output vs parent. Rejected. The counts came from a separate, unscored in-process instrumentation build, after verifying its full output. |
+
+The final source under study is reproducible without tracing, global tuning or fetching a benchmark executable from this repository. All eight outputs/statuses were checked for each scored arm; no per-host result has been substituted for another.
