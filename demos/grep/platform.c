@@ -95,32 +95,43 @@ static void *span_worker(void *arg)
 }
 
 __attribute__((target("avx2")))
-static unsigned sparse_screen(const unsigned char *buf, size_t size, unsigned char anchor)
+static unsigned sparse_screen(const unsigned char *buf, size_t size, unsigned char anchor,
+                              size_t *first, size_t *after)
 {
+    /* Keep coarse bounds for candidate bytes while checking every byte for
+     * NUL. A rare hit need not rescan the whole worker window. */
     __m256i minimum = _mm256_set1_epi8(-1), minimum2 = minimum;
-    __m256i matches = _mm256_setzero_si256(), matches2 = matches;
-    __m256i key = _mm256_set1_epi8(anchor);
+    const __m256i key = _mm256_set1_epi8(anchor);
     size_t i = 0;
-    for (; size - i >= 128; i += 128) {
-        __m256i a = _mm256_loadu_si256((const __m256i *)(buf + i));
-        __m256i b = _mm256_loadu_si256((const __m256i *)(buf + i + 32));
-        __m256i c = _mm256_loadu_si256((const __m256i *)(buf + i + 64));
-        __m256i d = _mm256_loadu_si256((const __m256i *)(buf + i + 96));
-        minimum = _mm256_min_epu8(minimum, _mm256_min_epu8(a, b));
-        minimum2 = _mm256_min_epu8(minimum2, _mm256_min_epu8(c, d));
-        matches = _mm256_or_si256(matches, _mm256_or_si256(_mm256_cmpeq_epi8(a, key), _mm256_cmpeq_epi8(b, key)));
-        matches2 = _mm256_or_si256(matches2, _mm256_or_si256(_mm256_cmpeq_epi8(c, key), _mm256_cmpeq_epi8(d, key)));
+    *first = size;
+    *after = 0;
+    while (size - i >= 1024) {
+        const size_t tile = i;
+        __m256i m0 = _mm256_setzero_si256(), m1 = m0;
+        for (unsigned k = 0; k < 8; ++k, i += 128) {
+            const __m256i a = _mm256_loadu_si256((const __m256i *)(buf + i));
+            const __m256i b = _mm256_loadu_si256((const __m256i *)(buf + i + 32));
+            const __m256i c = _mm256_loadu_si256((const __m256i *)(buf + i + 64));
+            const __m256i e = _mm256_loadu_si256((const __m256i *)(buf + i + 96));
+            minimum = _mm256_min_epu8(minimum, _mm256_min_epu8(a, b));
+            minimum2 = _mm256_min_epu8(minimum2, _mm256_min_epu8(c, e));
+            m0 = _mm256_or_si256(m0, _mm256_or_si256(_mm256_cmpeq_epi8(a, key), _mm256_cmpeq_epi8(b, key)));
+            m1 = _mm256_or_si256(m1, _mm256_or_si256(_mm256_cmpeq_epi8(c, key), _mm256_cmpeq_epi8(e, key)));
+        }
+        if (_mm256_movemask_epi8(_mm256_or_si256(m0, m1))) {
+            if (*first == size) *first = tile;
+            *after = i;
+        }
     }
-    minimum = _mm256_min_epu8(minimum, minimum2);
-    matches = _mm256_or_si256(matches, matches2);
-    for (; size - i >= 32; i += 32) {
-        __m256i v = _mm256_loadu_si256((const __m256i *)(buf + i));
-        minimum = _mm256_min_epu8(minimum, v);
-        matches = _mm256_or_si256(matches, _mm256_cmpeq_epi8(v, key));
+    unsigned zero = _mm256_movemask_epi8(_mm256_cmpeq_epi8(
+        _mm256_min_epu8(minimum, minimum2), _mm256_setzero_si256())) != 0;
+    size_t tail = size - i;
+    if (tail && memchr(buf + i, 0, tail)) zero = 1;
+    if (tail && memchr(buf + i, anchor, tail)) {
+        if (*first == size) *first = i;
+        *after = size;
     }
-    unsigned result = (_mm256_movemask_epi8(_mm256_cmpeq_epi8(minimum, _mm256_setzero_si256())) != 0)
-        | ((_mm256_movemask_epi8(matches) != 0) << 1);
-    for (; i < size; ++i) result |= (buf[i] == 0) | ((buf[i] == anchor) << 1);
+    unsigned result = zero | ((*after != 0) << 1);
     return result;
 }
 
@@ -136,13 +147,26 @@ static long scan_sparse_chunks(const unsigned char *buf, size_t size, FILE *stag
             const unsigned char *nl = memchr(buf + window, '\n', size - window);
             if (nl) count = (size_t)(nl - buf) + 1;
         }
+        size_t first = 0, after = count;
         unsigned screen = __builtin_cpu_supports("avx2")
-            ? sparse_screen(buf, count, pattern[anchor & 255])
-            : (memchr(buf, 0, count) != NULL) | ((memchr(buf, pattern[anchor & 255], count) != NULL) << 1);
+            ? sparse_screen(buf, count, (unsigned char)pattern[anchor & 255], &first, &after)
+            : (memchr(buf, 0, count) != NULL) | ((memchr(buf, (unsigned char)pattern[anchor & 255], count) != NULL) << 1);
         *binary |= screen & 1;
-        if (screen & 2)
-            hits += sla__scan_span(buf, buf, count, *binary ? NULL : stage, NULL, 0,
-                                  pattern, plen, flags, 1, anchor);
+        if (screen & 2) {
+            /* Every matching literal contains its anchor on the same line.
+             * Include that entire line, even across tile boundaries; file
+             * NUL scanning is never trimmed. This path has no line numbering. */
+            if (first) {
+                const unsigned char *nl = memrchr(buf, '\n', first);
+                first = nl ? (size_t)(nl - buf) + 1 : 0;
+            }
+            if (after < count) {
+                const unsigned char *nl = memchr(buf + after, '\n', count - after);
+                after = nl ? (size_t)(nl - buf) + 1 : count;
+            }
+            hits += sla__scan_span(buf + first, buf + first, after - first, *binary ? NULL : stage,
+                                   NULL, 0, pattern, plen, flags, 1, anchor);
+        }
         buf += count;
         size -= count;
     }
