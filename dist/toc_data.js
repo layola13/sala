@@ -1186,6 +1186,11 @@ var TOC = [
     "t": "SA2 Worked Examples",
     "f": "content/24_sa2/03_examples.html",
     "c": []
+   },
+   {
+    "t": "Compact SA2: a checked example",
+    "f": "content/24_sa2/04_density.html",
+    "c": []
    }
   ]
  },

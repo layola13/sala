@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compact SA2: a checked example</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">Structured SA2 &gt; Compact SA2: a checked example</div>
+<h1>Compact SA2: a checked example</h1>
+<p>This page matches the experimental SA2 density branch, not the default compiler branch. Copy this complete program to <code>id.sa2</code>. Its exit status is 42 and it writes nothing.</p>
+<pre>id(x: i32) -&gt; i32: x
+
+@main() -&gt; i32:
+    v = call @id(42)
+    v
+</pre>
+<p>The short definition still specifies the parameter and result types. In a value-returning body the last simple integer or bound name can stand for <code>return</code>. It does not infer a parameter type, insert a cast, or introduce a new binding. More complex expressions still need a named intermediate or the existing explicit spelling.</p>
+<p>An explicit one-line branch such as <code>if flag =&gt; return 17 else =&gt; return 2</code> has one return operand per arm. Multi-statement arms keep braces. One trailing semicolon on a supported complete statement is optional; it does not join statements or change semicolons inside quoted strings.</p>
+<p>Run <code>sa check id.sa2</code>, then <code>sa build id.sa2 --no-incremental --release-fast -o id</code>; <code>./id; echo $?</code> prints 42 in a POSIX shell. For the native ASM route, first expand SA2 to ordinary SA, check that text, then use <code>sa build-asm id.sa -o id.s</code>, assemble and link for the target. The raw ASM command does not expand a .sa2 input on this branch.</p>
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/24_sa2/04_density.html">中文版</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA Help Documentation · Please credit the source when reposting<br>The SA compiler (<a href="https://github.com/layola13/sci">sci</a>) is released under the Apache License 2.0, with copyright held by the authors listed in NOTICE; the plugins and upstream components mentioned in this documentation remain under their respective original licenses.</footer>
+</body>
+</html>

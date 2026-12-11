@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>精简 SA2：可运行的例子</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA2 结构化语法 &gt; 精简 SA2：可运行的例子</div>
+<h1>精简 SA2：可运行的例子</h1>
+<p>本页对应实验性的 SA2 密度分支，不代表默认编译器分支。将以下完整程序存成 <code>id.sa2</code>。它不打印文字，预期进程退出码为 42。</p>
+<pre>id(x: i32) -&gt; i32: x
+
+@main() -&gt; i32:
+    v = call @id(42)
+    v
+</pre>
+<p>短函数仍须写参数类型和返回类型。在已有返回类型的函数末尾，已绑定的单个名字或简单整数可以代替显式 <code>return</code>。这不是自动证明变量类型、隐式转换或引入新绑定。更复杂的表达式仍须用中间变量或原有显式写法。</p>
+<p><code>if flag =&gt; return 17 else =&gt; return 2</code> 每臂只允许一个返回操作数；多语句分支仍用大括号。在已支持的完整语句末尾，可写一个分号，也可不写；分号不能连接两条语句，也不改字符串内的分号。</p>
+<p>先跑 <code>sa check id.sa2</code>，再跑 <code>sa build id.sa2 --no-incremental --release-fast -o id</code>。在 POSIX shell 中执行 <code>./id; echo $?</code> 应看到 42。使用原生 ASM 时，先把 SA2 展开为普通 SA、校验这份文本，再运行 <code>sa build-asm id.sa -o id.s</code> 并为目标平台汇编、链接。本分支的原始 ASM 命令不会自行展开 .sa2。</p>
+</body>
+</html>
