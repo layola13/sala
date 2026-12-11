@@ -7,11 +7,15 @@ if [ "$#" -ne 1 ]; then
     printf 'usage: sh build.sh llvm|asm\n' >&2
     exit 2
 fi
-scratch=$(mktemp -d /tmp/sagrep-build.XXXXXXXX)
+root=$PWD
+scratch_root=${SAGREP_WORKDIR:-${TMPDIR:-"$root/.sagrep-work"}}
+mkdir -p "$scratch_root"
+scratch_root=$(cd "$scratch_root" && pwd -P)
+scratch=$(mktemp -d "$scratch_root/sagrep-build.XXXXXXXX")
+export TMPDIR="$scratch"
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
 cp sagrep.sla platform.sai platform.c asm-prepare.py "$scratch/"
-root=$PWD
 cd "$scratch"
 export SA_PLUGIN_DEV=1
 export SLA_NO_FRESHNESS_CACHE=1

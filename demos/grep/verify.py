@@ -10,11 +10,11 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
-SCI = Path('/media/vdb/beacon-work/sci/src')
+SCI = Path(os.environ.get('SAGREP_SCI_SRC', '/media/vdb/beacon-work/sci/src')).resolve()
 WORDS = ('allocator', 'pub fn', 'error.OutOfMemory')
 ENV = dict(os.environ, LC_ALL='C')
 ENV.pop('RIPGREP_CONFIG_PATH', None)
-CORPUS = ROOT / 'corpus'
+CORPUS = Path(os.environ.get('SAGREP_CORPUS_DIR', ROOT / 'corpus')).resolve()
 RG = ['rg', '-F', '--color=never', '--no-heading', '--no-unicode']
 
 
