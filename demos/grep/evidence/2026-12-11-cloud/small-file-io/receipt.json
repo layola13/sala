@@ -1,0 +1,35 @@
+{
+  "official_product_code": "839c000a4cbd03c3a394fe382ed2620a00b454df",
+  "official_product_sha256": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e",
+  "stage_instrumented_sha256": "6819790cee7fd64019136ca1117cff6ca15070fbd0804edc1fe7dd87817d1a46",
+  "first_reader_binary_sha256": "5cc07942cefb57dcd2c2e42492f9c660e1f6da59c35097b4d84b22171fd89d94",
+  "first_reader_source_sha256": "2220a5cc3f840629ed7ed3a287bcf297f05175c4c5c00924886d3b43dc1a79e5",
+  "replay_reader_binary_sha256": "455b619d3620a166c4d867218895e318e00657f05e02aac640dba4b00f7f81d2",
+  "replay_reader_source_sha256": "efe95a502fe3516060e86d31c9ac0673b6dbfc145076ace05ce87f5acc8fa877",
+  "fixture": {
+    "files": 5000,
+    "bytes": 4433000,
+    "manifest_sha256": "928b5990652770115f66bcb77e2b06e82e13bcb6190f8a4caed9f3661e38594f",
+    "file_sha256": null
+  },
+  "aa_timing": {
+    "old": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e",
+    "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+    "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+  },
+  "artifacts": {
+    "controls.json": "6ee3aeac1e992f1c4a0f2d57a774da33720472df148039cec2c48f9d7c3ca7f3",
+    "identical-product.csv": "09047be40093556fa9b1b85860ac84dead94dc709becad3255cd7a0319b90f87",
+    "reader-A.csv": "d1163351c8a7f8d06eda5935e72174b8dbb5acb3bdb7db5e1182fc00b49a04de",
+    "reader-B.csv": "9bdffaf99a65a22e67658c0a75c07c6ffcc80216cfc09e13353b9319a5a26bd8",
+    "reader-plan.txt": "899a1f50e64c344080b4f662df8204fb820644eda256e511c6368a50df0ebb8b",
+    "reader-replay-A.csv": "3527760d22c5cf66c76504174d6961b149fd5e7fd7d374f64215ce6bfa93cedf",
+    "reader-replay-B.csv": "39872eee88de7419b97a4a3d1e625f6da0b7b3f8f6a578d99fc9fce190832912",
+    "reader.c": "efe95a502fe3516060e86d31c9ac0673b6dbfc145076ace05ce87f5acc8fa877",
+    "reader_windows.py": "43bc6f147c56aa6576e7e4162b6961014c442f9ed1bda48f402945a12149158f",
+    "stage-events.csv": "8e58d81145c88a2870bfda4e52955f18d90ca4c8f0834d1608bb6ea39c9abcf8",
+    "stage-runs.csv": "38b544ea5343f91c7e4ebe9c0e754bcd014a9e4524a0c485d7745d100618d911",
+    "stage.patch": "acf8740bf71323a653a70edc3976b0984f99638491d5dafed403539eb842c4a0",
+    "stage_probe.py": "e1ebc1bbe1d8b9fbf038c8fdbc635c6afb66660fc4a1963ead76e5522034ee4f"
+  }
+}

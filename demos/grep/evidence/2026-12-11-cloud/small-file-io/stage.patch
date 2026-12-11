@@ -1,0 +1,199 @@
+--- a/demos/grep/platform.c
++++ b/demos/grep/platform.c
+@@ -4,6 +4,7 @@
+ #include <fcntl.h>
+ #include <immintrin.h>
+ #include <pthread.h>
++#include <time.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -23,6 +24,35 @@
+ int report_error(const char *path, const char *reason);
+ const unsigned char *find_literal(const unsigned char *, size_t, const unsigned char *, size_t, size_t);
+ 
++enum { E_PATH, E_AT, E_READ, E_EOF, E_READERR, E_CLOSE, E_READDIR,
++       E_LITERAL, E_OUT, E_IDLE, E_SPACE, E_EVENTS };
++static const char *event_label[E_EVENTS] = {"open_path","open_at","read_data","read_eof","read_error","close_fd","readdir","first_match","publish","consumer_wait","producer_space"};
++struct event_acc { unsigned long long calls, elapsed, units; };
++static _Thread_local struct event_acc local_events[E_EVENTS];
++static struct event_acc all_events[E_EVENTS];
++static pthread_mutex_t event_lock=PTHREAD_MUTEX_INITIALIZER;
++static int stage_times;
++static unsigned long long startup_ts, producer_ts, finish_ts, end_ts;
++static unsigned long long raw_clock(void) {
++    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
++    return (unsigned long long)t.tv_sec*1000000000ull+(unsigned long long)t.tv_nsec;
++}
++static unsigned long long mark_begin(void) { return stage_times ? raw_clock() : 0; }
++static void mark_end(unsigned index,unsigned long long start,size_t units) {
++    if(!stage_times)return; int saved=errno;
++    unsigned long long elapsed=raw_clock()-start;
++    ++local_events[index].calls;local_events[index].units+=units;local_events[index].elapsed+=elapsed;errno=saved;
++}
++static void drain_events(void) {
++    if(!stage_times)return;
++    pthread_mutex_lock(&event_lock);
++    for(unsigned i=0;i<E_EVENTS;++i){
++        all_events[i].calls+=local_events[i].calls;
++        all_events[i].units+=local_events[i].units;
++        all_events[i].elapsed+=local_events[i].elapsed;
++    }
++    pthread_mutex_unlock(&event_lock);
++}
+ enum { SEARCH_WORKERS = 8, SEARCH_QUEUE = 64 };
+ struct path_task { char *path; int directory; };
+ static struct {
+@@ -71,7 +101,11 @@
+ static int write_owned_batch(char *text, size_t n, const char *path)
+ {
+     int status = 1;
+-    if (n && fwrite(text, 1, n, stdout) != n) status = report_error(path, NULL);
++    if (n) {
++        unsigned long long stamp=mark_begin();
++        size_t wrote=fwrite(text,1,n,stdout);mark_end(E_OUT,stamp,wrote);
++        if(wrote!=n)status=report_error(path,NULL);
++    }
+     free(text);
+     return status;
+ }
+@@ -138,7 +172,9 @@
+ void *read_small_path(const char *path, size_t *size)
+ {
+     int flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK;
++    unsigned long long stamp=mark_begin();
+     int fd = path == near_path ? openat(near_fd, near_name, flags) : open(path, flags);
++    mark_end(path == near_path ? E_AT : E_PATH,stamp,fd>=0);
+     if (fd < 0) return NULL;
+     return read_small_fd(fd, size);
+ }
+@@ -147,13 +183,18 @@
+ {
+     size_t len = 0;
+     while (len < sizeof small_input) {
++        unsigned long long stamp=mark_begin();
+         ssize_t got = read(fd, small_input + len, sizeof small_input - len);
++        mark_end(got>0 ? E_READ : got==0 ? E_EOF : E_READERR,stamp,got>0?(size_t)got:0);
+         if (got == 0) break;
+         if (got < 0 && errno == EINTR) continue;
+         if (got < 0) { len = sizeof small_input; break; }
+         len += got;
+     }
+-    if (close(fd) || len == sizeof small_input) return NULL;
++    unsigned long long stamp=mark_begin();
++    int rc=close(fd);
++    mark_end(E_CLOSE,stamp,!rc);
++    if (rc || len == sizeof small_input) return NULL;
+     *size = len;
+     return small_input;
+ }
+@@ -168,7 +209,9 @@
+     if (!subtree || entry_type != DT_REG) return -1;
+     int parentfd = dirfd(parent);
+     if (parentfd < 0) return -1;
++    unsigned long long stamp=mark_begin();
+     int fd = openat(parentfd, name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
++    mark_end(E_AT,stamp,fd>=0);
+     if (fd < 0) return -1;
+     size_t size = 0;
+     if (!read_small_fd(fd, &size)) return -1;
+@@ -382,7 +425,9 @@
+     pthread_mutex_lock(&jobs.mutex);
+     for (;;) {
+         if (next == available) {
+-            while (!jobs.count && !jobs.done) pthread_cond_wait(&jobs.ready, &jobs.mutex);
++            while (!jobs.count && !jobs.done) {
++                unsigned long long stamp=mark_begin();pthread_cond_wait(&jobs.ready,&jobs.mutex);mark_end(E_IDLE,stamp,1);
++            }
+             if (!jobs.count) break;
+             available = (jobs.count + 1) / 2;
+             if (available > sizeof batch / sizeof *batch) available = sizeof batch / sizeof *batch;
+@@ -450,11 +495,13 @@
+         jobs.status = 2;
+         pthread_mutex_unlock(&jobs.mutex);
+     }
++    drain_events();
+     return NULL;
+ }
+ 
+ int start_workers(const char *pattern, size_t plen, size_t flags)
+ {
++    startup_ts=mark_begin();
+     long requested = thread_limit((flags & 16) ? 4 : SEARCH_WORKERS);
+     if (requested <= 1) return 0;
+     jobs.pattern = pattern;
+@@ -467,6 +514,7 @@
+     for (; jobs.workers < requested; ++jobs.workers) {
+         if (pthread_create(&jobs.threads[jobs.workers], NULL, search_worker, NULL)) break;
+     }
++    producer_ts=mark_begin();
+     return jobs.workers;
+ }
+ 
+@@ -474,8 +522,9 @@
+ {
+     if (!pending_count) return;
+     pthread_mutex_lock(&jobs.mutex);
+-    while (SEARCH_QUEUE - jobs.count < pending_count)
+-        pthread_cond_wait(&jobs.space, &jobs.mutex);
++    while (SEARCH_QUEUE - jobs.count < pending_count) {
++        unsigned long long stamp=mark_begin();pthread_cond_wait(&jobs.space,&jobs.mutex);mark_end(E_SPACE,stamp,1);
++    }
+     for (size_t i = 0; i < pending_count; ++i) {
+         jobs.paths[(jobs.head + jobs.count) % SEARCH_QUEUE] = pending_paths[i];
+         ++jobs.count;
+@@ -526,13 +575,14 @@
+ int finish_workers(void)
+ {
+     if (!jobs.workers) return 1;
++    finish_ts=mark_begin();
+     submit_pending();
+     pthread_mutex_lock(&jobs.mutex);
+     jobs.done = 1;
+     pthread_cond_broadcast(&jobs.ready);
+     pthread_mutex_unlock(&jobs.mutex);
+     for (int i = 0; i < jobs.workers; ++i) pthread_join(jobs.threads[i], NULL);
+-    jobs.workers = 0;
++    jobs.workers = 0;end_ts=mark_begin();
+     return jobs.status;
+ }
+ 
+@@ -542,7 +592,14 @@
+      * The caller's complete output is still flushed before returning. */
+     static char stdio_output[128 * 1024];
+     if (!isatty(STDOUT_FILENO)) (void)setvbuf(stdout, stdio_output, _IOFBF, sizeof stdio_output);
+-    return sla__sagrep_run(argc, argv); /* checks fflush and ferror itself */
++    stage_times=getenv("SAGREP_LOCAL_STAGE_CLOCK")!=NULL;
++    int status=sla__sagrep_run(argc,argv);drain_events();
++    if(stage_times){
++        for(unsigned i=0;i<E_EVENTS;++i)fprintf(stderr,"EV %s %llu %llu %llu\n",event_label[i],all_events[i].calls,all_events[i].elapsed,all_events[i].units);
++        unsigned long long c0=raw_clock();for(unsigned i=0;i<10000;++i)(void)raw_clock();unsigned long long calibration=raw_clock()-c0;
++        fprintf(stderr,"PH %llu %llu %llu %llu\n",producer_ts ? producer_ts-startup_ts:0, finish_ts ? finish_ts-producer_ts:0,end_ts ? end_ts-finish_ts:0,calibration);
++    }
++    return status;
+ }
+ 
+ char *arg_at(char **argv, unsigned long index) { return argv[index]; }
+@@ -781,7 +838,10 @@
+                                      const unsigned char *pattern, size_t plen, size_t anchor)
+ {
+     if (memchr(pattern, '\n', plen)) return NULL;
+-    return find_literal(buf, len, pattern, plen, anchor);
++    unsigned long long stamp=mark_begin();
++    const unsigned char *hit=find_literal(buf,len,pattern,plen,anchor);
++    mark_end(E_LITERAL,stamp,hit!=NULL);
++    return hit;
+ }
+ 
+ __attribute__((target("avx2")))
+@@ -950,8 +1010,10 @@
+ 
+ char *next_name(DIR *dir)
+ {
++    unsigned long long stamp=mark_begin();
+     errno = 0;
+     struct dirent *entry = readdir(dir);
++    mark_end(E_READDIR,stamp,entry!=NULL);
+     if (entry) entry_type = entry->d_type;
+     return entry ? entry->d_name : NULL;
+ }

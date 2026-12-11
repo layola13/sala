@@ -29,7 +29,7 @@
 <tr><td>5,000 小文件</td><td>0.901 (11/15)</td><td>0.835 (13/15)</td><td>0.756 / 0.742</td></tr>
 <tr><td>源码 -l</td><td>0.699 (15/15)</td><td>0.725 (13/15)</td><td>0.953 / 1.051</td></tr>
 <tr><td>源码 --files</td><td>0.494 (15/15)</td><td>0.535 (15/15)</td><td>1.025 / 1.020</td></tr></table>
-<p>小于 1 表示新 sagrep 更快。预先门槛要求每格至少 2% 裕量且 13/15 胜，另外七格对初版不退超过 2%。相同二进制 A/A 也测到明显波动。<a href="../../../demos/grep/RESULT.md">完整记录</a>；<a href="../../../demos/grep/evidence/2026-12-11-cloud/README.md">逐轮数据、控制组与复跑步骤</a>。</p>
+<p>小于 1 表示新 sagrep 更快。预先门槛要求每格至少 2% 裕量且 13/15 胜，另外七格对初版不退超过 2%。相同二进制 A/A 也测到明显波动。<a href="../../../demos/grep/RESULT.md">完整记录</a>；<a href="../../../demos/grep/evidence/2026-12-11-cloud/README.md">逐轮数据、控制组与复跑步骤</a>。<a href="../../../demos/grep/evidence/2026-12-11-cloud/small-file-io/README.md">小文件读路径归因</a>未证明改成多进程有稳定整次收益。</p>
 
 <h2>历史报告：干净盒（不是本次云机）</h2>
 <p>方法：24 干净盒（8 核 AMD EPYC，load &lt; 1），15 轮，同窗中位数，sagrep 墙钟除以 bgrep 0.1.7 墙钟（小于 1.0 表示 sagrep 更快）。对 ripgrep 14.1.0，sagrep 全部测量格都更快。</p>

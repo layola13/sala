@@ -29,7 +29,7 @@
 <tr><td>5,000 files</td><td>0.901 (11/15)</td><td>0.835 (13/15)</td><td>0.756 / 0.742</td></tr>
 <tr><td>Source -l</td><td>0.699 (15/15)</td><td>0.725 (13/15)</td><td>0.953 / 1.051</td></tr>
 <tr><td>Source --files</td><td>0.494 (15/15)</td><td>0.535 (15/15)</td><td>1.025 / 1.020</td></tr></table>
-<p>Less than one favors new sagrep. The rule was set before changing the code: at least 2% margin and 13/15 wins, with no more than 2% median regression in the other seven cells. A/A controls show considerable jitter even between identical executable bytes. <a href="../../demos/grep/RESULT.md">Full record</a> and <a href="../../demos/grep/evidence/2026-12-11-cloud/README.md">all raw rounds, controls, and reproduction</a>.</p>
+<p>Less than one favors new sagrep. The rule was set before changing the code: at least 2% margin and 13/15 wins, with no more than 2% median regression in the other seven cells. A/A controls show considerable jitter even between identical executable bytes. <a href="../../demos/grep/RESULT.md">Full record</a> and <a href="../../demos/grep/evidence/2026-12-11-cloud/README.md">all raw rounds, controls, and reproduction</a>. A <a href="../../demos/grep/evidence/2026-12-11-cloud/small-file-io/README.md">small-file diagnostic</a> did not justify changing the worker architecture.</p>
 
 <h2>Earlier report: clean box (not the cloud rerun)</h2>
 <p>Method: clean 25024 box (8-core AMD EPYC, load &lt; 1), 15 repeats, same-window medians, sagrep wall time divided by bgrep 0.1.7 wall time (below 1.0 means sagrep is faster). Against ripgrep 14.1.0 sagrep was faster in every measured cell.</p>
