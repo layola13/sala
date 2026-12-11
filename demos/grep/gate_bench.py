@@ -13,6 +13,8 @@ import sys
 CELLS = ("low", "high", "count", "insensitive", "recursive", "small", "list", "files")
 ARMS = {"old", "candidate", "blood"}
 BLOOD = "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7"
+ORIGINAL = "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39"
+CONTRACT = Path(__file__).resolve().parent / "evidence" / "2026-12-11-cloud"
 
 
 def require(condition, explanation):
@@ -43,10 +45,13 @@ def load_window(path):
     require(info.get("raw_sha256", digest) == digest, f"{raw}: row digest mismatch")
     require(info["rounds"] == 15 and len(info["cells"]) == 8 and set(info["cells"]) == set(CELLS),
             f"{raw}: this gate requires 15 individual launches per arm in each of eight cells")
+    require(fixture == json.loads((CONTRACT / "fixtures.json").read_text()),
+            f"{raw}: corpus differs from the pinned four-input contract")
     bins = info["bins"]
-    require(set(bins) == ARMS and bins["blood"] == BLOOD and len(set(bins.values())) == 3 and
+    require(set(bins) == ARMS and bins["blood"] == BLOOD and bins["old"] == ORIGINAL and
+            len(set(bins.values())) == 3 and
             all(len(x) == 64 and all(c in "0123456789abcdef" for c in x) for x in bins.values()),
-            f"{raw}: three distinct verified binary identities including Blood 0.1.7 are required")
+            f"{raw}: three distinct binary identities including the exact original and Blood 0.1.7 are required")
     cpu = tuple(sorted(info["cpu"]))
     require(cpu and len(cpu) == len(set(cpu)), f"{raw}: invalid searcher CPU set")
     rows = {cell: {} for cell in CELLS}
@@ -72,6 +77,8 @@ def load_window(path):
     for cell in CELLS:
         require(len(rows[cell]) == 15 and all(set(r) == ARMS for r in rows[cell].values()),
                 f"{raw}: incomplete {cell}")
+    expected = {k: tuple(v) for k, v in json.loads((CONTRACT / "output-controls.json").read_text()).items()}
+    require(answers == expected, f"{raw}: outputs differ from the fixed eight-cell control digests")
     return Window(bins, (cpu, info["drain_cpu"]), fixture, answers, rows, digest)
 
 
