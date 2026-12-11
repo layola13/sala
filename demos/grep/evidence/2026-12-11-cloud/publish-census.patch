@@ -1,0 +1,64 @@
+--- a/demos/grep/platform.c
++++ b/demos/grep/platform.c
+@@ -4,6 +4,8 @@
+ #include <fcntl.h>
+ #include <immintrin.h>
+ #include <pthread.h>
++#include <stdatomic.h>
++#include <time.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -20,6 +22,23 @@
+ int report_error(const char *path, const char *reason);
+ const unsigned char *find_literal(const unsigned char *, size_t, const unsigned char *, size_t, size_t);
+ 
++static _Atomic unsigned long long publish_count, publish_bytes, wait_total, write_total, wait_max;
++static unsigned long long ns_now(void)
++{
++    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
++    return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec;
++}
++static size_t observe_output(const void *src, size_t unused_size, size_t size, FILE *out)
++{
++    (void)unused_size; unsigned long long a=ns_now(); flockfile(out);
++    unsigned long long b=ns_now(); size_t written=fwrite_unlocked(src,1,size,out);
++    unsigned long long c=ns_now(); funlockfile(out);
++    atomic_fetch_add(&publish_count,1); atomic_fetch_add(&publish_bytes,written);
++    atomic_fetch_add(&wait_total,b-a); atomic_fetch_add(&write_total,c-b);
++    unsigned long long largest=atomic_load(&wait_max);
++    while (largest < b-a && !atomic_compare_exchange_weak(&wait_max,&largest,b-a)) {}
++    return written;
++}
+ enum { SEARCH_WORKERS = 8, SEARCH_QUEUE = 64 };
+ struct path_task { char *path; int directory; };
+ static struct {
+@@ -56,7 +75,7 @@
+ static void flush_subtree(struct subtree_output *s, const char *path)
+ {
+     if (worker_output) {
+-        if (fclose(worker_output) || (s->length && fwrite(s->text, 1, s->length, stdout) != s->length))
++        if (fclose(worker_output) || (s->length && observe_output(s->text, 1, s->length, stdout) != s->length))
+             s->status = report_error(path, NULL);
+         worker_output = NULL;
+         free(s->text);
+@@ -338,7 +357,7 @@
+             status = sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 128);
+             if (next == available && worker_output) {
+                 if (fclose(worker_output) != 0) status = report_error(path, NULL);
+-                if (length && fwrite(text, 1, length, stdout) != length) status = report_error(path, NULL);
++                if (length && observe_output(text, 1, length, stdout) != length) status = report_error(path, NULL);
+                 free(text);
+                 text = NULL;
+                 length = 0;
+@@ -447,7 +466,9 @@
+      * The caller's complete output is still flushed before returning. */
+     static char stdio_output[128 * 1024];
+     if (!isatty(STDOUT_FILENO)) (void)setvbuf(stdout, stdio_output, _IOFBF, sizeof stdio_output);
+-    return sla__sagrep_run(argc, argv); /* checks fflush and ferror itself */
++    int status=sla__sagrep_run(argc,argv);
++    fprintf(stderr,"PUBLISH %llu %llu %llu %llu %llu\n",atomic_load(&publish_count), atomic_load(&publish_bytes),atomic_load(&wait_total),atomic_load(&write_total),atomic_load(&wait_max));
++    return status;
+ }
+ 
+ char *arg_at(char **argv, unsigned long index) { return argv[index]; }

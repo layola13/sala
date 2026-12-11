@@ -1,0 +1,37 @@
+--- a/demos/grep/platform.c
++++ b/demos/grep/platform.c
+@@ -4,6 +4,7 @@
+ #include <fcntl.h>
+ #include <immintrin.h>
+ #include <pthread.h>
++#include <stdatomic.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -162,6 +163,7 @@
+  * name. A miss needs no rendered pathname. On a hit the caller immediately
+  * consumes the same TLS bytes before advancing the directory. All other
+  * objects, read failures and oversized files stay on the ordinary path. */
++static _Atomic size_t early_misses, direct_hits;
+ int has_local_directory(void) { return subtree != NULL; }
+ long prepare_local_regular(DIR *parent, const char *name, const unsigned char *pattern, size_t plen)
+ {
+@@ -173,7 +175,8 @@
+     size_t size = 0;
+     if (!read_small_fd(fd, &size)) return -1;
+     size_t anchor = recursive_anchor(pattern, plen);
+-    if (!first_text_match(small_input, size, pattern, plen, anchor)) return -2;
++    if (!first_text_match(small_input, size, pattern, plen, anchor)) { atomic_fetch_add(&early_misses, 1); return -2; }
++    atomic_fetch_add(&direct_hits, 1);
+     return (long)size;
+ }
+ 
+@@ -542,7 +545,7 @@
+      * The caller's complete output is still flushed before returning. */
+     static char stdio_output[128 * 1024];
+     if (!isatty(STDOUT_FILENO)) (void)setvbuf(stdout, stdio_output, _IOFBF, sizeof stdio_output);
+-    return sla__sagrep_run(argc, argv); /* checks fflush and ferror itself */
++    int status=sla__sagrep_run(argc,argv);fprintf(stderr,"EARLY %zu %zu\n",atomic_load(&early_misses),atomic_load(&direct_hits));return status;
+ }
+ 
+ char *arg_at(char **argv, unsigned long index) { return argv[index]; }

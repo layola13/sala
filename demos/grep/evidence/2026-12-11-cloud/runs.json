@@ -500,5 +500,318 @@
     ],
     "time": "start to final EOF/done",
     "raw_sha256": "f6e495c98b3741ca3a975b872a643757b1df911518a16d7b826d55a2b3f56fe1"
+  },
+  "coop-output-screen": {
+    "bins": {
+      "old": "ca96783d1a996eab1c89bc4c7cd04c61e002174429906b159c8d1ceabd2e54f2",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "215143849e32b22d8985361630dff0ffe53a34f5e8e7aaab2685e40c35086ae6"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 25,
+    "cells": [
+      "recursive",
+      "small",
+      "list"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "52cf113a106f404fdab5f138c5fcd7efdd819e2671e7e26b4bcb83bb9b4afd6e"
+  },
+  "coop-confirm": {
+    "bins": {
+      "old": "ca96783d1a996eab1c89bc4c7cd04c61e002174429906b159c8d1ceabd2e54f2",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "215143849e32b22d8985361630dff0ffe53a34f5e8e7aaab2685e40c35086ae6"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 30,
+    "cells": [
+      "recursive",
+      "small"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "4139abdba2234be82687f902709bf0ec5264d3e1014cb17171d3c677eac8ecea"
+  },
+  "coop-A": {
+    "bins": {
+      "old": "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "215143849e32b22d8985361630dff0ffe53a34f5e8e7aaab2685e40c35086ae6"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 15,
+    "cells": [
+      "low",
+      "high",
+      "count",
+      "insensitive",
+      "recursive",
+      "small",
+      "list",
+      "files"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "da8ec9b86628e0d632d7a8b817251cc8aef84780e352dde4ed026d0c57493e5f"
+  },
+  "coop-B": {
+    "bins": {
+      "old": "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "215143849e32b22d8985361630dff0ffe53a34f5e8e7aaab2685e40c35086ae6"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 15,
+    "cells": [
+      "low",
+      "high",
+      "count",
+      "insensitive",
+      "recursive",
+      "small",
+      "list",
+      "files"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "d0780ac2c0b47b479309e1f84a0e6a34d2cfb69e1781e777c33928e224b2b4ea"
+  },
+  "local-miss-screen": {
+    "bins": {
+      "old": "215143849e32b22d8985361630dff0ffe53a34f5e8e7aaab2685e40c35086ae6",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 30,
+    "cells": [
+      "small",
+      "recursive",
+      "list"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "9a19ec6e5735843379fd56b4cfc4e5eeae6030a098f0b8da0cadce7fd57598b1"
+  },
+  "local-miss-confirm": {
+    "bins": {
+      "old": "215143849e32b22d8985361630dff0ffe53a34f5e8e7aaab2685e40c35086ae6",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 30,
+    "cells": [
+      "small",
+      "recursive"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "3f31a730f3a8e46c6d02632af2c24eac9df74a78de0809b660d5ad9209edb77e"
+  },
+  "local-A": {
+    "bins": {
+      "old": "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 15,
+    "cells": [
+      "low",
+      "high",
+      "count",
+      "insensitive",
+      "recursive",
+      "small",
+      "list",
+      "files"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "eb30b6cb34c27fb93d1e8ede1df0e3f09e6adb9fd576f4ede9c67d85b02d67c8"
+  },
+  "local-B": {
+    "bins": {
+      "old": "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 15,
+    "cells": [
+      "low",
+      "high",
+      "count",
+      "insensitive",
+      "recursive",
+      "small",
+      "list",
+      "files"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "1723da808671eabe2fefcc0e0d747a0adfa1ca3ba144668674b6206b6387029d"
+  },
+  "count-words-screen": {
+    "bins": {
+      "old": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "089a458bcf482ab77d4d565015f8facabdaa311a8110500a16a645ed202e00c5"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 36,
+    "cells": [
+      "count",
+      "high"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "c8008e2b306f520f20255f469a4916c226a3e494f1dd9e82c92c510398c33e53"
+  },
+  "block-A": {
+    "bins": {
+      "old": "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 75,
+    "cells": [
+      "low",
+      "high",
+      "count",
+      "insensitive",
+      "recursive",
+      "small",
+      "list",
+      "files"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "0f0abebd19a4a0c2a452dd5a0097b6e0dc9331faddc56a327e2d17a5fba29c9b"
+  },
+  "block-B": {
+    "bins": {
+      "old": "4503d0ca6464bd90949b4411b20d9db8afd328104d3ac70a250ef7d5fed9fd39",
+      "blood": "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7",
+      "candidate": "b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e"
+    },
+    "cpu": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "drain_cpu": 8,
+    "rounds": 75,
+    "cells": [
+      "low",
+      "high",
+      "count",
+      "insensitive",
+      "recursive",
+      "small",
+      "list",
+      "files"
+    ],
+    "time": "start to final EOF/done",
+    "raw_sha256": "9573472afd4a7db52d7975ddb67769d12f1b313b3e5efb75b9c7e5852d990f56"
   }
 }

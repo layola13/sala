@@ -12,7 +12,7 @@ No ASM result or fresh ripgrep performance result is implied.
 
 ## Replay
 
-Use a work-disk directory (not a system temporary directory), a clean SCI clone containing the specified pinned commit, two prebuilt sagrep binaries, the verified Blood binary, Python 3.12+, GNU grep and ripgrep. On a machine without the nine indicated CPU IDs, choose a new documented affinity plan for all arms and label it as a distinct environment.
+Use a work-disk directory (not a system temporary directory), a clean SCI clone containing the specified pinned commit, two prebuilt sagrep binaries, the verified Blood binary, Python 3.12+, GNU grep and ripgrep. On a machine without these nine logical CPU IDs, set explicit `--cpus` (comma-separated searcher IDs) and `--drain-cpu`; sharing a CPU or changing the searcher count is a new environment. Record it separately for every arm. The cloud exposes exactly CPUs 0–8, not a second independent CPU pool.
 
 ```sh
 # From demos/grep; WORK is an absolute writable directory with sufficient space.
@@ -29,6 +29,9 @@ python3 verify.py check "$WORK/new-sagrep"
 SAGREP_THREADS=1 python3 verify.py check "$WORK/new-sagrep"
 python3 check_sparse_edges.py --binary "$WORK/new-sagrep" --work "$SAGREP_CORPUS_DIR"
 python3 check_dense_output.py --binary "$WORK/new-sagrep" --work "$SAGREP_CORPUS_DIR"
+python3 check_recursive_shapes.py --binary "$WORK/new-sagrep" --work "$SAGREP_CORPUS_DIR"
+python3 check_recursive_output.py --binary "$WORK/new-sagrep" --work "$SAGREP_CORPUS_DIR"
+python3 check_local_files.py --binary "$WORK/new-sagrep" --reference "$OLD" --work "$SAGREP_CORPUS_DIR"
 python3 paired_bench.py --old "$OLD" --candidate "$WORK/new-sagrep" --bgrep "$BLOOD" \
     --fixtures "$WORK/inputs" --out "$WORK/new-window-A" --rounds 15
 python3 paired_bench.py --old "$OLD" --candidate "$WORK/new-sagrep" --bgrep "$BLOOD" \
@@ -42,7 +45,7 @@ python3 summarize_bench.py "$WORK/new-window-A/rows.csv" "$WORK/new-window-B/row
 
 | Raw CSV | Compared product or trial | Result and decision |
 |---|---|---|
-| [baseline](baseline.csv) | fb058a32 vs Blood, 15 rounds | This host did not reproduce the old low-hit loss. High-density output, ASCII-insensitive and 5,000 files were slower. This first driver used child-side affinity setup and polling to reap the drainer; compare arms *within* the window only. Subsequent windows used the checked-in driver. |
+| [baseline](baseline.csv) | fb058a32 vs Blood, 15 rounds | This host did not reproduce the old low-hit loss. High-density output, ASCII-insensitive and 5,000 files were slower. This first driver used child-side affinity setup and polling to reap the drainer; compare arms *within* the window only. Subsequent timing windows used the [archived v2 driver](paired_original.py). The readable replay driver uses the same timing boundaries and default CPU placement; its full eight-cell output/status smoke matched all 24 historical controls. |
 | [low](low-screen.csv) | sparse tiles vs original, 24 | candidate/original 0.950, candidate/Blood 0.670, 24/24 ahead of Blood. Anchor trimming never skips the whole-file NUL decision. Retained. |
 | [buffer](buf-screen.csv) | 128 KiB redirected vs sparse, 9 | high candidate/prior 0.716; insensitive 0.783. Terminal behavior unmodified. Retained. |
 | [case](case-screen.csv) | bounded fold vs buffer, 12 | insensitive candidate/prior 0.836. Original case and byte offsets are preserved. Retained. |
@@ -69,3 +72,43 @@ The wide-root checkpoint [f7f12384](https://github.com/layola13/sala/commit/f7f1
 | [normal dynamic census](scan-census.csv) / [two-block matcher](pair64-screen.csv), 25 | The actual high-hit input completed 624,999 short-literal searches in the third AVX2 block. Despite this, sharing the branch across two blocks cost 11.2% in high output and 7.1% in ASCII-insensitive output vs parent. Rejected. The counts came from a separate, unscored in-process instrumentation build, after verifying its full output. |
 
 The final source under study is reproducible without tracing, global tuning or fetching a benchmark executable from this repository. All eight outputs/statuses were checked for each scored arm; no per-host result has been substituted for another.
+
+
+## Current checkpoint: performance, mechanism and remaining limits
+
+The product and its upstream source, compile flags and old/Blood identities are pinned above. Every product stage discussed here is a trial-branch commit, not a merge into the default branch. The actual current executable is [839c000a](https://github.com/layola13/sala/commit/839c000a4cbd03c3a394fe382ed2620a00b454df), SHA-256 `b86868b14ce869dbece41826f385c4e26dc606588bf0f1b1fe464029f1f3391e`. A fresh build at that commit was byte-identical. All per-arm identities are in [runs.json](runs.json). Summary of the final two primary windows: **8/8 favorable medians twice; 4 strict passes in each, only 2/8 common strict passes.**
+
+| Raw source | Finding / decision |
+|---|---|
+| [Recursive terms and sinks](recursive-attribution.csv) • [probe](recursive_attribution.py) | Four ordinary terms over the same pinned tree, actual empty / 18,514 / 449,820 / 1,223,526 bytes vs GNU grep, with both full pipe and ordinary-file output. No-match had no matching output to publish. Different terms also change selectivity: this does not by itself attribute all time to stdout. |
+| [Lock census](publish-census.csv) | Instrumentation is outside timed acceptance. In 11 real source/pipe runs, about 70 complete batches per process; median sum of worker wait time was 7.570 ms and write time 1.374 ms. No-match had zero publication time. These overlapping thread counters cannot be subtracted directly from process wall. |
+| [Cooperative output](coop-output-screen.csv) / [independent repeat](coop-confirm.csv) / [paired activation](coop-census.csv) | [66d04264](https://github.com/layola13/sala/commit/66d0426400ecaa6d48abfb5663dafd5c2073ebfa) let an existing worker drain already complete batches. 8 pending slots, 1 MiB of pending bytes/labels; no extra thread. 19 paired diagnostics: median 29 transfers / 674,694 bytes, cumulative stream-lock wait 9.613→6.157 ms. Uninstrumented source-recursion candidate/prior 0.984 in 25 rounds, then 0.941 in 30. Six normal fast/slow pipe cells verified every file's full records and order, including a line larger than the queue budget. |
+| [Cooperative full A](coop-A.csv) / [B](coop-B.csv) | Primary tests for the intermediate checkpoint. `-l` and `--files` met the strict gate in both, not all cells. |
+| [Worker-local misses](local-miss-screen.csv) / [confirmation](local-miss-confirm.csv) / [activation](local-miss-activation.json) | 839c000a avoided rendering 3,720 pathnames and reused 930 hit buffers in the wide 5,000-file tree at 8 workers; zero activations at one worker and on the mixed source root. Small-file candidate/prior 0.945 and 0.979 in separate 30-round windows; candidate/Blood 0.921 and 0.919. EOF, late binary results, long path, exactly 64 KiB and partial final lines were checked, not assumed. |
+| [Final primary A](local-A.csv) / [B](local-B.csv) | Independently restarted/rotated three arms, 15 rounds per cell. [Full gate table](../../RESULT.md) includes prior product, every loss and all official ratios. B source recursion showed an adverse 1.206× vs original. The small-file improvement vs original was 0.756× / 0.742×. |
+| [Count equality experiment](count-words-screen.csv) | A bounded full-coverage comparison for 8–16 byte literals passed 34 ordinary width/worker controls (including near matches). Thirty-six actual count pairs gave 1.007× vs its immediate parent, so it was rejected. Untouched high-hit output is not evidence of a count speedup. |
+
+### Secondary restart-block diagnostic: not the qualification test
+
+The [analysis rule](block-plan.txt) was set before running [A](block-A.csv) and [B](block-B.csv): each tool executed 75 independent complete processes per cell per window. Group consecutive five interleaved launches, sum each tool's wall time within each group, report median of 15 block ratios. No output, outlier, launch cost or losing round was dropped. Use `python3 summarize_blocks.py <rows.csv>...` from the demo directory. Results below show the direction across restarts; they cannot override the single-process gate.
+
+| Cell | A: new/Blood (faster blocks) | B: new/Blood (faster blocks) | New/original A / B |
+|---|---:|---:|---:|
+| Low hit | 0.847 (13/15) | 0.833 (12/15) | 0.942 / 0.897 |
+| High hit | 0.824 (12/15) | 0.848 (12/15) | 0.620 / 0.625 |
+| High hit -c | 0.880 (11/15) | 0.861 (15/15) | 1.001 / 0.993 |
+| High hit -i | 0.782 (14/15) | 0.819 (12/15) | 0.485 / 0.574 |
+| Source -r | 0.853 (14/15) | 0.942 (9/15) | 0.934 / 0.972 |
+| 5,000 files | 0.945 (11/15) | 0.947 (12/15) | 0.840 / 0.800 |
+| Source -l | 0.767 (15/15) | 0.720 (15/15) | 0.995 / 0.958 |
+| Source --files | 0.564 (14/15) | 0.540 (15/15) | 0.998 / 0.977 |
+
+### Replaying scoped instrumentation
+
+Apply the optional diagnostic patches only in separate clean worktrees of the indicated trial commit; never use instrumented executables for throughput. From a clone in each worktree use `git apply --check /absolute/path/to/the.patch`, `git apply /absolute/path/to/the.patch`, then the same `sh build.sh llvm` in `demos/grep`. The patches were checked against their exact source bytes.
+
+- [Matched-block census](scan-census.patch) and [older stream-lock counters](publish-census.patch): code at `67a5b7b2`. Each emits final counters to stderr after the real program returns. Run `sagrep -r -F -- allocator .` from the generated `src` tree; compare complete stdout against the unmodified product. To exercise the sparse/mixed/full cases in the table, [recursive_attribution.py](recursive_attribution.py) accepts the same `--old --candidate --bgrep --fixtures --out` paths as the main driver; it is a **separate sink/selectivity diagnostic**. Never feed a counter-emitting binary to the main driver, which intentionally rejects nonempty stderr.
+- [Paired handoff counters](coop-census.patch): code at `66d04264`. The aggregated waits measure time before acquiring the stream lock, not time waiting for all OS scheduling events.
+- [Early miss / same-buffer counts](local-miss-census.patch): code at `839c000a`. Use `SAGREP_THREADS=1` and `8` in each of the generated `small` and `src` roots and check the same complete sorted records. The early path is not a guess based on filename/size; it reads the file to EOF and verifies the literal before classifying a miss. No borrowed directory entry crosses a worker boundary.
+
+**Unclosed:** the strict two-window 8/8 claim and the original historical-host regression. On this cloud, A/A differences routinely exceed the 2% non-regression budget. Repeat the exact uninstrumented three arms on dedicated CPU/IO resources and keep both windows, even if unfavorable. A slower case should first be separated into search, directory traversal or ordered publication before another code change. The comparison does not assert speed on changing files or untested platforms, and no ASM work was performed.

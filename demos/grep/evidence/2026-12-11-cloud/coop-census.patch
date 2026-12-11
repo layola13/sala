@@ -1,0 +1,54 @@
+--- a/demos/grep/platform.c
++++ b/demos/grep/platform.c
+@@ -4,6 +4,8 @@
+ #include <fcntl.h>
+ #include <immintrin.h>
+ #include <pthread.h>
++#include <stdatomic.h>
++#include <time.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -57,6 +59,10 @@
+  * unspecified as before; a file's complete records remain in its one batch.
+  * Small, over-budget, terminal and other-mode publications take the old path. */
+ enum { BATCHES = 8, PENDING_BYTES = 1024 * 1024, HANDOFF_MIN = 4096 };
++static _Atomic unsigned long long use[6];
++static unsigned long long now(void) {
++    struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (unsigned long long)t.tv_sec*1000000000ull+t.tv_nsec;
++}
+ struct publication { char *text, *label; size_t len, charge; };
+ static struct {
+     pthread_mutex_t lock;
+@@ -68,7 +74,12 @@
+ static int write_owned_batch(char *text, size_t n, const char *path)
+ {
+     int status = 1;
+-    if (n && fwrite(text, 1, n, stdout) != n) status = report_error(path, NULL);
++    if(n) {
++        unsigned long long a=now();flockfile(stdout);unsigned long long b=now();
++        size_t m=fwrite_unlocked(text,1,n,stdout);unsigned long long c=now();funlockfile(stdout);
++        atomic_fetch_add(&use[0],1);atomic_fetch_add(&use[1],m);atomic_fetch_add(&use[2],b-a);atomic_fetch_add(&use[3],c-b);
++        if(m!=n)status=report_error(path,NULL);
++    }
+     free(text);
+     return status;
+ }
+@@ -86,7 +97,7 @@
+             if (owned_label) {
+                 size_t at = (publication.first + publication.count) % BATCHES;
+                 publication.queue[at] = (struct publication){text, owned_label, n, n + label_size};
+-                ++publication.count;
++                ++publication.count;atomic_fetch_add(&use[4],1);atomic_fetch_add(&use[5],n);
+                 publication.bytes += n + label_size;
+                 pthread_mutex_unlock(&publication.lock);
+                 return 1;
+@@ -511,7 +522,7 @@
+      * The caller's complete output is still flushed before returning. */
+     static char stdio_output[128 * 1024];
+     if (!isatty(STDOUT_FILENO)) (void)setvbuf(stdout, stdio_output, _IOFBF, sizeof stdio_output);
+-    return sla__sagrep_run(argc, argv); /* checks fflush and ferror itself */
++    int status=sla__sagrep_run(argc,argv);fputs("COOP",stderr);for(unsigned i=0;i<6;++i)fprintf(stderr," %llu",atomic_load(&use[i]));fputc('\n',stderr);return status;
+ }
+ 
+ char *arg_at(char **argv, unsigned long index) { return argv[index]; }

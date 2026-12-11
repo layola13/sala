@@ -1,47 +1,131 @@
-"""Owned-disk ordinary grep comparison. All timed stdout is really drained."""
-import argparse,csv,hashlib,itertools,json,os,resource,shutil,statistics,subprocess,time
-from pathlib import Path as P
-pa=argparse.ArgumentParser();pa.add_argument('--old',type=P,required=True);pa.add_argument('--candidate',type=P);pa.add_argument('--bgrep',type=P,required=True);pa.add_argument('--fixtures',type=P,required=True);pa.add_argument('--out',type=P,required=True);pa.add_argument('--rounds',type=int,default=15);pa.add_argument('--cells',default='low,high,count,insensitive,recursive,small,list,files');pa.add_argument('--offset',type=int,default=0);a=pa.parse_args()
-root=a.fixtures.resolve();out=a.out.resolve();out.mkdir(parents=True,exist_ok=False);td=out/'scratch';td.mkdir();home=out/'home';home.mkdir()
-cpus=set(range(0,8));assert cpus <= os.sched_getaffinity(0) and 8 in os.sched_getaffinity(0)
-os.sched_setaffinity(0,cpus)
-env={k:v for k,v in os.environ.items() if not k.startswith(('RIPGREP_','BGREP_','SAGREP_'))};env.update(LC_ALL='C',HOME=str(home),TMPDIR=str(td))
-sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest();bins={'old':a.old.resolve(strict=True),'blood':a.bgrep.resolve(strict=True)};
-if a.candidate:bins['candidate']=a.candidate.resolve(strict=True)
-assert sha(bins['blood'])=='e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7' and subprocess.check_output([bins['blood'],'--version'],env=env).split()[:2]==[b'bgrep',b'0.1.7']
-keys=['low','high','count','insensitive','recursive','small','list','files'];desired=a.cells.split(',');assert len(set(desired))==len(desired) and set(desired)<=set(keys)
-def command(k,c):
- f={'low':'low.txt','high':'high.txt','count':'high.txt','insensitive':'high.txt'}.get(c);rec=f is None
- opts=[] if k!='blood' or c=='files' else ['-F','--no-config','--no-unicode','--color=never','--no-heading']
- if rec:
-  folder=root/('small' if c=='small' else 'src')
-  if c=='files':return folder,[bins[k],'--files',*(['--hidden','--no-ignore','-j8']if k=='blood'else []),'--','.']
-  return folder,[bins[k],*opts,*(['-l']if c=='list'else []),*(['--hidden','--no-ignore','--with-filename','-j','8']if k=='blood'else ['-r']),'--','allocator','.']
- return root,[bins[k],*opts,*({'count':['-c'],'insensitive':['-i']}.get(c,[])),'--','NEEDLE-XYZ'if c=='insensitive'else 'needle-xyz',f]
-def affinity(cs):return lambda:os.sched_setaffinity(0,cs)
-def canon(c,s):return b'\n'.join(sorted(l.removeprefix(b'./')for l in s.split(b'\n'))) if c in keys[4:]else s
-ident={k:sha(v)for k,v in bins.items()};(out/'inputs.json').write_text(json.dumps({'bins':ident,'cpu':sorted(cpus),'drain_cpu':8,'fixtures':json.loads((root/'manifest.json').read_text()),'rounds':a.rounds,'cells':desired,'time':'start to final EOF/done'},indent=2)+'\n')
-with (out/'rows.csv').open('w',newline='')as ff:
- w=csv.DictWriter(ff,lineterminator='\n',fieldnames='cell round order arm utc wall_ns user_s sys_s major_faults minor_faults load1 exit expected_stdout_bytes canonical_sha256'.split());w.writeheader()
- for cell in desired:
-  gold=None;checkdir=out/'check';checkdir.mkdir(exist_ok=True)
-  for tag in bins:
-   cwd,cmd=command(tag,cell);q=subprocess.run(cmd,cwd=cwd,env=env,preexec_fn=affinity(cpus),capture_output=True,timeout=90)
-   assert q.returncode==0 and q.stderr==b'',(cell,tag,q.returncode,q.stderr[:120]);h=hashlib.sha256(canon(cell,q.stdout)).hexdigest()
-   if gold is None:gold=(len(q.stdout),h)
-   else:assert h==gold[1],(cell,tag,h,gold)
-  del q
-  perms=(list(itertools.permutations(['old','blood','candidate']))if 'candidate'in bins else [('old','blood'),('blood','old')])
-  for i in range(-1,a.rounds):
-   order=perms[(i+keys.index(cell)+a.offset)%len(perms)]
-   for j,tag in enumerate(order,1):
-    cwd,cmd=command(tag,cell);drain=subprocess.Popen(['dd','of=/dev/null','bs=1M','status=none'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,env=env,preexec_fn=affinity({8}))
-    utc=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime());load=os.getloadavg()[0];start=time.perf_counter_ns()
-    try:
-     with (checkdir/'stderr.log').open('wb')as ef:child=subprocess.Popen(cmd,cwd=cwd,env=env,stdout=drain.stdin,stderr=ef);drain.stdin.close();_,status,u=os.wait4(child.pid,0);child.returncode=os.waitstatus_to_exitcode(status)
-     assert drain.wait()==0 and child.returncode==0 and not (checkdir/'stderr.log').stat().st_size,(cell,tag,child.returncode)
-     dt=time.perf_counter_ns()-start
-    finally:
-     if drain.poll()is None:drain.terminate();drain.wait()
-    if i>=0:w.writerow(dict(cell=cell,round=i+1,order=j,arm=tag,utc=utc,wall_ns=dt,user_s=u.ru_utime,sys_s=u.ru_stime,major_faults=u.ru_majflt,minor_faults=u.ru_minflt,load1=load,exit=child.returncode,expected_stdout_bytes=gold[0],canonical_sha256=gold[1]));ff.flush()
-  print('completed',cell,a.rounds,'rounds',flush=True)
+#!/usr/bin/env python3
+"""Compare complete Linux processes and drain every timed byte. Work directories must be new."""
+import argparse
+import csv
+import hashlib
+import itertools
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+if not __debug__:
+    raise SystemExit("Correctness guards require Python without -O or PYTHONOPTIMIZE.")
+
+CELLS = ["low", "high", "count", "insensitive", "recursive", "small", "list", "files"]
+BLOOD_SHA = "e1aa45f3da3e555dc3f527d966c91f3a3d182172fea065641beec6cd7240e8a7"
+FIELDS = ("cell round order arm utc wall_ns user_s sys_s major_faults minor_faults "
+          "load1 exit expected_stdout_bytes canonical_sha256").split()
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def argv(tag, cell, root, binary):
+    blood = tag == "blood"
+    options = ["-F", "--no-config", "--no-unicode", "--color=never", "--no-heading"] if blood else []
+    if cell in CELLS[4:]:
+        folder = root / ("small" if cell == "small" else "src")
+        if cell == "files":
+            return folder, [binary, "--files", *(["--hidden", "--no-ignore", "-j8"] if blood else []), "--", "."]
+        recursive = ["--hidden", "--no-ignore", "--with-filename", "-j", "8"] if blood else ["-r"]
+        return folder, [binary, *options, *(["-l"] if cell == "list" else []), *recursive, "--", "allocator", "."]
+    flags = {"count": ["-c"], "insensitive": ["-i"]}.get(cell, [])
+    pattern = "NEEDLE-XYZ" if cell == "insensitive" else "needle-xyz"
+    return root, [binary, *options, *flags, "--", pattern, "low.txt" if cell == "low" else "high.txt"]
+
+
+def canonical_bytes(cell, output):
+    if cell in CELLS[4:]:
+        return b"\n".join(sorted(row.removeprefix(b"./") for row in output.split(b"\n")))
+    return output
+
+
+def pin(cpus):
+    return lambda: os.sched_setaffinity(0, cpus)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("old", "candidate", "bgrep", "fixtures", "out"):
+        p.add_argument("--" + name, type=Path, required=name != "candidate")
+    p.add_argument("--rounds", type=int, default=15)
+    p.add_argument("--cells", default=",".join(CELLS))
+    p.add_argument("--offset", type=int, default=0)
+    p.add_argument("--cpus", default="0,1,2,3,4,5,6,7", help="comma-separated searcher CPU IDs")
+    p.add_argument("--drain-cpu", type=int, default=8, help="report explicitly if this CPU is shared with a searcher")
+    a = p.parse_args()
+    root = a.fixtures.resolve(strict=True)
+    cpus = set(map(int, a.cpus.split(",")))
+    desired = a.cells.split(",")
+    assert cpus and (cpus | {a.drain_cpu}) <= os.sched_getaffinity(0), "requested CPUs are unavailable"
+    assert a.rounds >= 1 and len(set(desired)) == len(desired) and set(desired) <= set(CELLS)
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    td, home, check = out / "scratch", out / "home", out / "check"
+    for directory in (td, home, check):
+        directory.mkdir()
+    os.sched_setaffinity(0, cpus)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("RIPGREP_", "BGREP_", "SAGREP_"))}
+    env.update(LC_ALL="C", HOME=str(home), TMPDIR=str(td))
+    bins = {"old": a.old.resolve(strict=True), "blood": a.bgrep.resolve(strict=True)}
+    if a.candidate:
+        bins["candidate"] = a.candidate.resolve(strict=True)
+    assert digest(bins["blood"]) == BLOOD_SHA
+    assert subprocess.check_output([bins["blood"], "--version"], env=env).split()[:2] == [b"bgrep", b"0.1.7"]
+    meta = {"bins": {k: digest(v) for k, v in bins.items()}, "cpu": sorted(cpus), "drain_cpu": a.drain_cpu,
+            "drain_shared": a.drain_cpu in cpus, "fixtures": json.loads((root / "manifest.json").read_text()),
+            "rounds": a.rounds, "cells": desired, "time": "start to final EOF/done"}
+    (out / "inputs.json").write_text(json.dumps(meta, indent=2) + "\n")
+    orders = list(itertools.permutations(["old", "blood", "candidate"])) if a.candidate else [("old", "blood"), ("blood", "old")]
+    errors = check / "stderr.log"
+    with (out / "rows.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
+        writer.writeheader()
+        for cell in desired:
+            expected = None
+            for tag, binary in bins.items():
+                cwd, command = argv(tag, cell, root, binary)
+                q = subprocess.run(command, cwd=cwd, env=env, preexec_fn=pin(cpus), capture_output=True, timeout=90)
+                assert q.returncode == 0 and q.stderr == b"", (cell, tag, q.returncode, q.stderr[:120])
+                value = hashlib.sha256(canonical_bytes(cell, q.stdout)).hexdigest()
+                if expected is None:
+                    expected = (len(q.stdout), value)
+                else:
+                    assert value == expected[1], (cell, tag, value, expected)
+            del q
+            for i in range(-1, a.rounds):
+                order = orders[(i + CELLS.index(cell) + a.offset) % len(orders)]
+                for j, tag in enumerate(order, 1):
+                    cwd, command = argv(tag, cell, root, bins[tag])
+                    drain = subprocess.Popen(["dd", "of=/dev/null", "bs=1M", "status=none"], stdin=subprocess.PIPE,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                                             preexec_fn=pin({a.drain_cpu}))
+                    utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    load1, start = os.getloadavg()[0], time.perf_counter_ns()
+                    try:
+                        with errors.open("wb") as err:
+                            child = subprocess.Popen(command, cwd=cwd, env=env, stdout=drain.stdin, stderr=err)
+                            drain.stdin.close()
+                            _, status, usage = os.wait4(child.pid, 0)
+                            child.returncode = os.waitstatus_to_exitcode(status)
+                        assert drain.wait() == 0 and child.returncode == 0 and errors.stat().st_size == 0
+                        elapsed = time.perf_counter_ns() - start
+                    finally:
+                        if drain.poll() is None:
+                            drain.terminate()
+                            drain.wait()
+                    if i >= 0:
+                        writer.writerow(dict(cell=cell, round=i+1, order=j, arm=tag, utc=utc, wall_ns=elapsed,
+                                             user_s=usage.ru_utime, sys_s=usage.ru_stime, major_faults=usage.ru_majflt,
+                                             minor_faults=usage.ru_minflt, load1=load1, exit=child.returncode,
+                                             expected_stdout_bytes=expected[0], canonical_sha256=expected[1]))
+                        f.flush()
+            print("completed", cell, a.rounds, "rounds", flush=True)
+
+
+if __name__ == "__main__":
+    main()
