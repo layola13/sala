@@ -127,6 +127,11 @@ var TOC = [
     "t": "SA-Py Blueprint: Python Syntax, Dynamic Types, Zero GC (the psa Compiler)",
     "f": "content/01_overview/24_sapy_blueprint.html",
     "c": []
+   },
+   {
+    "t": "sagrep: a Literal-Search Tool Written in SA/SLA",
+    "f": "content/01_overview/26_sagrep.html",
+    "c": []
    }
   ]
  },

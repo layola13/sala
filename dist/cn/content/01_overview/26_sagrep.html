@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>sagrep：用 SA/SLA 写的字面量搜索工具</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">入门指南 &gt; sagrep</div>
+<h1>sagrep：用 SA/SLA 写的字面量搜索工具</h1>
+
+<div class="note"><span class="label">状态</span>演示在本仓库 <code>demos/grep/</code>（只有源码，不提交二进制）。2026-12-11 实测。优化已暂停、等指令；下表数字按实测写，不向上取整。</div>
+
+<h2>是什么</h2>
+<ul>
+<li>用 SA/SLA 写的字面量（固定字符串）搜索工具（<code>sagrep.sla</code>），另有小 C 平台垫片处理 argc/argv/stat。接口：<code>sagrep [opts] PATTERN [FILE...]</code>，无文件时读 stdin，选项 <code>-r/-n/-i/-c/-F/-l/--files</code>，输出与退出码按 grep 惯例，含二进制文件处理。</li>
+<li>构建：在 <code>demos/grep/</code> 跑 <code>sh build.sh llvm</code>（LLVM 后端）或 <code>sh build.sh asm</code>（asm 后端）。本页加入时已实际编译并运行该 SLA 源码验证。</li>
+<li>正确性：21 项 GNU grep <code>-F</code> 对照通过；三个真实词在源码树上搜索，输出与 GNU grep、ripgrep 一致（排序 diff 为空）。</li>
+</ul>
+
+<h2>性能（同窗、干净盒）</h2>
+<p>方法：24 干净盒（8 核 AMD EPYC，load &lt; 1），15 轮，同窗中位数，sagrep 墙钟除以 bgrep 0.1.7 墙钟（小于 1.0 表示 sagrep 更快）。对 ripgrep 14.1.0，sagrep 全部测量格都更快。</p>
+<table>
+<tr><th>格</th><th>sagrep / bgrep</th><th>结果</th></tr>
+<tr><td>100 MB 低命中</td><td>1.048x</td><td>输</td></tr>
+<tr><td>100 MB 高命中</td><td>0.904x</td><td>赢</td></tr>
+<tr><td>100 MB 高命中 -c</td><td>0.914x</td><td>赢</td></tr>
+<tr><td>100 MB 高命中 -i</td><td>0.931x</td><td>赢</td></tr>
+<tr><td>递归（源码树）</td><td>0.808x</td><td>赢</td></tr>
+<tr><td>5000 小文件</td><td>0.961x</td><td>赢</td></tr>
+<tr><td>-l</td><td>0.802x</td><td>赢</td></tr>
+<tr><td>--files</td><td>0.495x</td><td>赢</td></tr>
+</table>
+<p>如实总结：8 格赢 bgrep 0.1.7 七格；低命中格仍输约 5%。多格在噪声边缘、不同轮次曾互翻，因此这<strong>不是</strong> 100% 跑赢，也不如此声称。后续优化暂停、等指令。</p>
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../../content/01_overview/26_sagrep.html">English version</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA 帮助文档 · 转载请注明出处<br>SA 编译器（<a href="https://github.com/layola13/sci">sci</a>）为 Apache License 2.0 授权发布，版权归 NOTICE 所列作者所有；本文档提及的各插件与上游组件遵循各自原始许可证。</footer>
+</body>
+</html>

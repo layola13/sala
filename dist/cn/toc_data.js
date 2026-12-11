@@ -127,6 +127,11 @@ var TOC = [
     "t": "SA-Py 蓝图：Python 语法、动态类型、零 GC（psa 编译器）",
     "f": "content/01_overview/24_sapy_blueprint.html",
     "c": []
+   },
+   {
+    "t": "sagrep：用 SA/SLA 写的字面量搜索工具",
+    "f": "content/01_overview/26_sagrep.html",
+    "c": []
    }
   ]
  },
