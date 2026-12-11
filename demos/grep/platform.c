@@ -372,7 +372,11 @@ int finish_workers(void)
 
 int main(int argc, char **argv)
 {
-    return sla__sagrep_run(argc, argv);
+    /* Keep normal terminal line buffering; batch ordinary redirected output.
+     * The caller's complete output is still flushed before returning. */
+    static char stdio_output[128 * 1024];
+    if (!isatty(STDOUT_FILENO)) (void)setvbuf(stdout, stdio_output, _IOFBF, sizeof stdio_output);
+    return sla__sagrep_run(argc, argv); /* checks fflush and ferror itself */
 }
 
 char *arg_at(char **argv, unsigned long index) { return argv[index]; }
