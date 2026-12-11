@@ -1,3 +1,5 @@
+@extern begin_dense_output(file: ptr, n: u64) -> i32
+@extern finish_dense_output(started: i32) -> i32
 @extern arg_at(args: ptr, index: u64) -> ptr
 @extern standard_input() -> ptr
 @extern standard_output() -> ptr

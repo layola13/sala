@@ -213,7 +213,10 @@ fn scan_stream(file: ptr, path: ptr, prefix: i32, pattern: ptr, plen: u64, flags
         if mapped_case != nil {
             let dest_case: ptr = out;
             if memchr(mapped_case, 0, folded_size) != nil { binary = 1; dest_case = nil; };
+            let async_case: i32 = 0;
+            if dest_case != nil { async_case = begin_dense_output(dest_case, folded_size); };
             let case_hits: i64 = scan_folded_map(mapped_case, folded_size, dest_case, pattern, plen, flags);
+            if finish_dense_output(async_case) != 0 { case_hits = -1; };
             release_input(mapped_case, folded_size);
             return finish_scan(case_hits, out, path, prefix, count_mode, binary);
         };
@@ -235,7 +238,10 @@ fn scan_stream(file: ptr, path: ptr, prefix: i32, pattern: ptr, plen: u64, flags
                 destination = nil;
                 binary = 1;
             };
+            let async_plain: i32 = 0;
+            if prefix == 0 && flags == 0 && destination != nil { async_plain = begin_dense_output(destination, size); };
             matched = scan_span(mapped, mapped, size, destination, path, prefix, pattern, plen, flags, 1, anchor);
+            if finish_dense_output(async_plain) != 0 { matched = -1; };
             release_input(mapped, size);
             return finish_scan(matched, out, path, prefix, count_mode, binary);
         };

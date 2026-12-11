@@ -383,9 +383,122 @@ char *arg_at(char **argv, unsigned long index) { return argv[index]; }
 FILE *standard_input(void) { return stdin; }
 FILE *standard_output(void) { return worker_output ? worker_output : stdout; }
 
+/* A bounded producer/consumer for redirected dense text. Only the main
+ * search producer publishes into this stream. Its writer emits complete
+ * in-order byte blocks. Ordinary terminal and single-thread behavior stays
+ * on the existing FILE path. */
+enum { DENSE_SLOTS = 4, DENSE_BYTES = 128 * 1024 };
+struct dense_output {
+    pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t queued, room;
+    FILE *out;
+    unsigned write_index, read_index, count;
+    size_t used, length[DENSE_SLOTS];
+    int done, error, producer_error;
+    unsigned char blocks[DENSE_SLOTS][DENSE_BYTES];
+};
+static _Thread_local struct dense_output *active_dense;
+
+static void *drain_dense(void *arg)
+{
+    struct dense_output *s = arg;
+    pthread_mutex_lock(&s->lock);
+    for (;;) {
+        while (!s->count && !s->done) pthread_cond_wait(&s->queued, &s->lock);
+        if (!s->count) break;
+        unsigned i = s->read_index;
+        size_t n = s->length[i];
+        pthread_mutex_unlock(&s->lock);
+        int problem = fwrite(s->blocks[i], 1, n, s->out) != n ? (errno ? errno : EIO) : 0;
+        pthread_mutex_lock(&s->lock);
+        s->read_index = (i + 1) % DENSE_SLOTS;
+        --s->count;
+        if (problem) s->error = problem;
+        pthread_cond_signal(&s->room);
+        if (problem) break;
+    }
+    pthread_mutex_unlock(&s->lock);
+    return NULL;
+}
+
+int begin_dense_output(FILE *out, size_t n)
+{
+    if (out != stdout || n < 8 * 1024 * 1024 || active_dense || isatty(fileno(out)) || thread_limit(4) <= 1) return 0;
+    struct dense_output *s = calloc(1, sizeof *s);
+    if (!s) return 0;
+    s->out = out;
+    if (pthread_mutex_init(&s->lock, NULL)) goto released;
+    if (pthread_cond_init(&s->queued, NULL)) goto mutex_owned;
+    if (pthread_cond_init(&s->room, NULL)) goto queued_owned;
+    if (pthread_create(&s->thread, NULL, drain_dense, s)) goto room_owned;
+    active_dense = s;
+    return 1;
+room_owned:
+    pthread_cond_destroy(&s->room);
+queued_owned:
+    pthread_cond_destroy(&s->queued);
+mutex_owned:
+    pthread_mutex_destroy(&s->lock);
+released:
+    free(s);
+    return 0; /* no output was emitted by this path */
+}
+
+static void publish_dense(struct dense_output *s)
+{
+    if (!s->used || s->producer_error) return;
+    pthread_mutex_lock(&s->lock);
+    if (!s->error) {
+        s->length[s->write_index] = s->used;
+        s->write_index = (s->write_index + 1) % DENSE_SLOTS;
+        ++s->count;
+        pthread_cond_signal(&s->queued);
+        /* Do not fill the next slot until the consumer has released it. */
+        while (s->count == DENSE_SLOTS && !s->error) pthread_cond_wait(&s->room, &s->lock);
+    }
+    s->producer_error = s->error;
+    s->used = 0;
+    pthread_mutex_unlock(&s->lock);
+}
+
+static void append_dense(struct dense_output *s, const unsigned char *p, size_t n)
+{
+    while (n && !s->producer_error) {
+        size_t take = DENSE_BYTES - s->used;
+        if (take > n) take = n;
+        memcpy(s->blocks[s->write_index] + s->used, p, take);
+        s->used += take; p += take; n -= take;
+        if (s->used == DENSE_BYTES) publish_dense(s);
+    }
+}
+
+int finish_dense_output(int started)
+{
+    if (!started) return 0;
+    struct dense_output *s = active_dense;
+    active_dense = NULL;
+    publish_dense(s);
+    pthread_mutex_lock(&s->lock);
+    s->done = 1;
+    pthread_cond_signal(&s->queued);
+    pthread_mutex_unlock(&s->lock);
+    pthread_join(s->thread, NULL);
+    int failure = s->error;
+    pthread_cond_destroy(&s->room); pthread_cond_destroy(&s->queued);
+    pthread_mutex_destroy(&s->lock); free(s);
+    if (failure) { errno = failure; return -1; }
+    return 0;
+}
+
 void emit_line(FILE *out, const char *path, int prefix, const void *line, size_t size,
                size_t number, size_t numbered, const void *newline)
 {
+    if (active_dense && out == active_dense->out && !prefix && !numbered) {
+        append_dense(active_dense, line, size);
+        if (!newline) append_dense(active_dense, (const unsigned char *)"\n", 1);
+        return;
+    }
     /* Only the shared stdout fallback needs a lock. Normal recursive workers
      * write into a private stream and publish a whole file at once. */
     int shared = out == stdout && !worker_output && jobs.workers != 0;
