@@ -1181,11 +1181,6 @@ var TOC = [
     "t": "SA2 实例",
     "f": "content/24_sa2/03_examples.html",
     "c": []
-   },
-   {
-    "t": "精简 SA2：可运行的例子",
-    "f": "content/24_sa2/04_density.html",
-    "c": []
    }
   ]
  },
