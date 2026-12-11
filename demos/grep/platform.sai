@@ -10,7 +10,9 @@
 @extern release_input(buf: ptr, size: u64) -> i32
 @extern start_workers(pattern: ptr, plen: u64, flags: u64) -> i32
 @extern enqueue_root_dir(path: ptr, kind: i32) -> i32
-@extern enqueue_file(path: ptr, parent: ptr, name: ptr) -> i32
+@extern has_local_directory() -> i32
+@extern prepare_local_regular(parent: ptr, name: ptr, pattern: ptr, plen: u64) -> i64
+@extern enqueue_file(path: ptr, parent: ptr, name: ptr, prepared: i64) -> i32
 @extern finish_workers() -> i32
 @extern parallel_span(buf: ptr, size: u64, out: ptr, pattern: ptr, plen: u64, flags: u64, anchor: u64, &binary: ptr) -> i64
 @extern flockfile(file: ptr) -> void

@@ -296,26 +296,29 @@ fn merge_status(previous: i32, current: i32) -> i32 {
     return 1;
 }
 
+fn scan_small_data(buf: ptr, size: u64, path: ptr, prefix: i32, pattern: ptr, plen: u64, flags: u64, known_hit: i32) -> i32 {
+    let nil: ptr = null_pointer();
+    let out: ptr = standard_output();
+    let mode: u64 = flags & 88;
+    let anchor: u64 = 0;
+    let dest: ptr = nil;
+    if mode == 0 {
+        anchor = recursive_anchor(pattern, plen);
+        if known_hit == 0 && first_text_match(buf, size, pattern, plen, anchor) == nil { return 1; };
+        if memchr(buf, 0, size) != nil { return finish_scan(1, out, path, prefix, mode, 1); };
+        dest = out;
+    };
+    if mode != 0 { anchor = anchor_offset(pattern, plen); };
+    let hits: i64 = scan_span(buf, buf, size, dest, path, prefix, pattern, plen, flags, 1, anchor);
+    return finish_scan(hits, out, path, prefix, mode, 0);
+}
+
 fn scan_file(path: ptr, prefix: i32, pattern: ptr, plen: u64, flags: u64) -> i32 {
     let nil: ptr = null_pointer();
     if (flags & 132) == 128 {
         let size: u64 = 0;
         let buf: ptr = read_small_path(path, &size);
-        if buf != nil {
-            let out: ptr = standard_output();
-            let mode: u64 = flags & 88;
-            let anchor: u64 = 0;
-            let dest: ptr = nil;
-            if mode == 0 {
-                anchor = recursive_anchor(pattern, plen);
-                if first_text_match(buf, size, pattern, plen, anchor) == nil { return 1; };
-                if memchr(buf, 0, size) != nil { return finish_scan(1, out, path, prefix, mode, 1); };
-                dest = out;
-            };
-            if mode != 0 { anchor = anchor_offset(pattern, plen); };
-            let hits: i64 = scan_span(buf, buf, size, dest, path, prefix, pattern, plen, flags, 1, anchor);
-            return finish_scan(hits, out, path, prefix, mode, 0);
-        };
+        if buf != nil { return scan_small_data(buf, size, path, prefix, pattern, plen, flags, 0); };
     };
     let file: ptr = open_input(path);
     if file == nil { return report_error(path, nil); };
@@ -339,9 +342,13 @@ fn scan_path(path: ptr, prefix: i32, pattern: ptr, plen: u64, flags: u64, explic
     if explicit != 0 && (flags & 32) == 0 { start_workers(pattern, plen, flags); };
     let status: i32 = 1;
     let len: u64 = strlen(path);
+    let local: i32 = 0;
+    if flags == 1 { local = has_local_directory(); };
     let name: ptr = next_name(dir);
     while name != nil {
-        if dot_entry(name) == 0 {
+        let prepared: i64 = -1;
+        if local != 0 { prepared = prepare_local_regular(dir, name, pattern, plen); };
+        if prepared != -2 && dot_entry(name) == 0 {
             let name_len: u64 = strlen(name);
             let child: ptr = malloc(len + name_len + 2);
             if child == nil {
@@ -359,7 +366,7 @@ fn scan_path(path: ptr, prefix: i32, pattern: ptr, plen: u64, flags: u64, explic
             let kind_here: i32 = child_kind(child);
             let queued: i32 = 0;
             if explicit != 0 && flags == 1 { queued = enqueue_root_dir(child, kind_here); };
-            if kind_here == 0 { queued = enqueue_file(child, dir, name); };
+            if kind_here == 0 { queued = enqueue_file(child, dir, name, prepared); };
             if queued == 0 {
                 let result: i32 = scan_path(child, 1, pattern, plen, flags, 0, kind_here);
                 status = merge_status(status, result);

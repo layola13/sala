@@ -27,7 +27,7 @@ p = Path("sagrep.sa")
 s = p.read_text()
 old = "@sla__sagrep_run("
 assert s.count(old) == 1, "unexpected SLA export shape"
-for name in ("sagrep_run", "scan_file", "scan_span", "scan_path"):
+for name in ("sagrep_run", "scan_file", "scan_span", "scan_path", "scan_small_data"):
     marker = f"@sla__{name}("
     assert s.count(marker) >= 1, f"missing SLA function {name}"
     s = s.replace(f"\n{marker}", f"\n@export sla__{name}(", 1)

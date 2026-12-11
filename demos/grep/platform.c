@@ -14,6 +14,9 @@
 extern int sla__sagrep_run(int argc, char **argv);
 extern int sla__scan_file(const char *, int, const char *, size_t, size_t);
 extern int sla__scan_path(const char *, int, const char *, size_t, size_t, int, int);
+extern int sla__scan_small_data(const void *, size_t, const char *, int, const char *, size_t, size_t, int);
+size_t recursive_anchor(const unsigned char *, size_t);
+const unsigned char *first_text_match(const unsigned char *, size_t, const unsigned char *, size_t, size_t);
 extern long sla__scan_span(const void *, const void *, size_t, FILE *, const char *, int,
                            const char *, size_t, size_t, size_t, size_t);
 int list_path(FILE *out, const char *path);
@@ -130,11 +133,18 @@ static void flush_subtree(struct subtree_output *s, const char *path)
 }
 static size_t pending_count;
 
+static void *read_small_fd(int fd, size_t *size);
+
 void *read_small_path(const char *path, size_t *size)
 {
     int flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK;
     int fd = path == near_path ? openat(near_fd, near_name, flags) : open(path, flags);
     if (fd < 0) return NULL;
+    return read_small_fd(fd, size);
+}
+
+static void *read_small_fd(int fd, size_t *size)
+{
     size_t len = 0;
     while (len < sizeof small_input) {
         ssize_t got = read(fd, small_input + len, sizeof small_input - len);
@@ -146,6 +156,25 @@ void *read_small_path(const char *path, size_t *size)
     if (close(fd) || len == sizeof small_input) return NULL;
     *size = len;
     return small_input;
+}
+
+/* Only a worker traversing its own open directory may borrow readdir's
+ * name. A miss needs no rendered pathname. On a hit the caller immediately
+ * consumes the same TLS bytes before advancing the directory. All other
+ * objects, read failures and oversized files stay on the ordinary path. */
+int has_local_directory(void) { return subtree != NULL; }
+long prepare_local_regular(DIR *parent, const char *name, const unsigned char *pattern, size_t plen)
+{
+    if (!subtree || entry_type != DT_REG) return -1;
+    int parentfd = dirfd(parent);
+    if (parentfd < 0) return -1;
+    int fd = openat(parentfd, name, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return -1;
+    size_t size = 0;
+    if (!read_small_fd(fd, &size)) return -1;
+    size_t anchor = recursive_anchor(pattern, plen);
+    if (!first_text_match(small_input, size, pattern, plen, anchor)) return -2;
+    return (long)size;
 }
 
 static long thread_limit(long fallback)
@@ -456,14 +485,16 @@ static void submit_pending(void)
     pthread_mutex_unlock(&jobs.mutex);
 }
 
-int enqueue_file(char *path, DIR *parent, const char *name)
+int enqueue_file(char *path, DIR *parent, const char *name, long prepared)
 {
     if (subtree) {
         /* A directory-owned traversal never blocks on its own global queue. */
         if (!subtree->files) worker_output = open_memstream(&subtree->text, &subtree->length);
         near_fd = dirfd(parent);
         if (near_fd >= 0) { near_path = path; near_name = name; }
-        const int result = sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 128);
+        const int result = prepared >= 0
+            ? sla__scan_small_data(small_input, (size_t)prepared, path, 1, jobs.pattern, jobs.plen, jobs.flags | 128, 1)
+            : sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 128);
         near_path = near_name = NULL;
         subtree->status = combine_status(subtree->status, result);
         if (++subtree->files == 8) flush_subtree(subtree, path);
