@@ -359,7 +359,7 @@ fn scan_path(path: ptr, prefix: i32, pattern: ptr, plen: u64, flags: u64, explic
             let kind_here: i32 = child_kind(child);
             let queued: i32 = 0;
             if explicit != 0 && flags == 1 { queued = enqueue_root_dir(child, kind_here); };
-            if kind_here == 0 { queued = enqueue_file(child); };
+            if kind_here == 0 { queued = enqueue_file(child, dir, name); };
             if queued == 0 {
                 let result: i32 = scan_path(child, 1, pattern, plen, flags, 0, kind_here);
                 status = merge_status(status, result);

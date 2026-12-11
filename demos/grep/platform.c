@@ -36,6 +36,10 @@ static struct {
 
 static _Thread_local FILE *worker_output;
 static _Thread_local unsigned char entry_type;
+/* Borrowed only during the synchronous scan of a regular child in the
+ * current directory worker. Never placed in a queue or used after readdir. */
+static _Thread_local const char *near_path, *near_name;
+static _Thread_local int near_fd;
 static _Thread_local unsigned char small_input[64 * 1024];
 static struct path_task pending_paths[16];
 static int root_dir_streak; /* main producer only, reset per explicit root */
@@ -64,7 +68,8 @@ static size_t pending_count;
 
 void *read_small_path(const char *path, size_t *size)
 {
-    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    int flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK;
+    int fd = path == near_path ? openat(near_fd, near_name, flags) : open(path, flags);
     if (fd < 0) return NULL;
     size_t len = 0;
     while (len < sizeof small_input) {
@@ -387,12 +392,15 @@ static void submit_pending(void)
     pthread_mutex_unlock(&jobs.mutex);
 }
 
-int enqueue_file(char *path)
+int enqueue_file(char *path, DIR *parent, const char *name)
 {
     if (subtree) {
         /* A directory-owned traversal never blocks on its own global queue. */
         if (!subtree->files) worker_output = open_memstream(&subtree->text, &subtree->length);
+        near_fd = dirfd(parent);
+        if (near_fd >= 0) { near_path = path; near_name = name; }
         const int result = sla__scan_file(path, 1, jobs.pattern, jobs.plen, jobs.flags | 128);
+        near_path = near_name = NULL;
         subtree->status = combine_status(subtree->status, result);
         if (++subtree->files == 8) flush_subtree(subtree, path);
         free(path);
