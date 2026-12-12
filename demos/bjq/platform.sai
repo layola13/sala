@@ -1,0 +1,45 @@
+@extern arg_at(args: ptr, index: u64) -> ptr
+@extern standard_input() -> ptr
+@extern standard_output() -> ptr
+@extern open_input(path: ptr) -> ptr
+@extern read_all(file: ptr, &size: ptr) -> ptr
+@extern err_write(buf: ptr, len: u64) -> void
+@extern err_msg(kind: i32) -> void
+@extern cmp_number(a: ptr, alen: u64, b: ptr, blen: u64) -> i32
+@extern fmt_abs_number(src: ptr, len: u64, dst: ptr) -> i32
+@extern null_pointer() -> ptr
+@extern fclose(file: ptr) -> i32
+@extern fwrite(buf: ptr, size: u64, count: u64, file: ptr) -> u64
+@extern fflush(file: ptr) -> i32
+@extern fputc(byte: i32, file: ptr) -> i32
+@extern strlen(text: ptr) -> u64
+@extern malloc(size: u64) -> ptr
+@extern resize_buffer(buf: ptr, size: u64) -> ptr
+@extern free(buf: ptr) -> void
+@extern memcpy(dst: ptr, src: ptr, len: u64) -> ptr
+@extern memmove(dst: ptr, src: ptr, len: u64) -> ptr
+@extern memchr(buf: ptr, byte: i32, len: u64) -> ptr
+
+[MACRO] OFFSET_PTR %out, %base, %offset
+    %out = ptr_add %base, %offset
+[END_MACRO]
+
+[MACRO] AT_BYTE %out, %base, %offset
+    __byte_ptr_%out = ptr_add %base, %offset
+    %out = load __byte_ptr_%out+0 as u8
+    !__byte_ptr_%out
+[END_MACRO]
+
+[MACRO] SET_BYTE %base, %offset, %byte
+    __set_ptr_%base = ptr_add %base, %offset
+    store __set_ptr_%base+0, %byte as u8
+    !__set_ptr_%base
+[END_MACRO]
+
+[MACRO] LOAD64_AT %out, %ptr
+    %out = load %ptr+0 as u64
+[END_MACRO]
+
+[MACRO] STORE64_AT %ptr, %val
+    store %ptr+0, %val as u64
+[END_MACRO]

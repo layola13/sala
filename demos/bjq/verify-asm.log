@@ -1,0 +1,76 @@
+PASS headline-bjq-verify: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS identity-pretty: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS identity-compact: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS field-chain: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS field-missing: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS index: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS index-neg: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS index-oob: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS iterate: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS iterate-field: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS collect: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS collect-empty: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS pipe-length: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS length-string: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS length-null: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS length-num: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS select-truthy: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS select-eq-str: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS select-ne-null: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS select-le: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS objcons: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS objcons-multi: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS objcons-dupkey: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS comma: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS raw-string: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS raw-nonstring: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS literal-num: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS literal-str: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS literal-bool: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS bracket-field: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS iterate-object: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS dup-keys-input: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS pretty-obj: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS empty-obj: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS empty-arr: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS escapes: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS multi-value-stream: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS select-lt-num: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS nested-construct: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS err-field-on-array: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS err-iterate-null: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS err-iterate-number: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS err-bad-json: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS err-leading-zero: sajq_rc=5 bjq_rc=5 jq_rc=0 bjq_jq_agree=False
+PASS err-trailing-comma-json: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS err-control-in-string: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS err-bad-escape: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PROBE err-lone-surrogate: sajq_rc=5 bjq_rc=5 jq_rc=5 out_vs_bjq=MATCH bjq_jq_agree=True
+PASS err-filter-trailing: sajq_rc=3 bjq_rc=3 jq_rc=3 bjq_jq_agree=True
+PASS err-filter-empty: sajq_rc=3 bjq_rc=3 jq_rc=3 bjq_jq_agree=True
+PROBE gap-assign-op: sajq_rc=3 bjq_rc=0 jq_rc=0 out_vs_bjq=DIFF bjq_jq_agree=True
+  sajq=b''
+  bjq =b'{"a":1}\n'
+  jq  =b'{"a":1}\n'
+PASS err-filter-unclosed: sajq_rc=3 bjq_rc=3 jq_rc=3 bjq_jq_agree=True
+PASS err-length-bool: sajq_rc=5 bjq_rc=5 jq_rc=5 bjq_jq_agree=True
+PASS deep-nest-ok: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PROBE deep-nest-over: sajq_rc=5 bjq_rc=5 jq_rc=5 out_vs_bjq=MATCH bjq_jq_agree=True
+PASS num-forms: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PROBE num-trailing-zero: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-exponents: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-forms: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-big: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-16: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PASS nested-objcons: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS nested-objcons2: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PROBE num-length-17: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-5e16: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-small: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-mid: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PROBE num-length-15e16: sajq_rc=0 bjq_rc=0 jq_rc=0 out_vs_bjq=MATCH bjq_jq_agree=True
+PASS unicode-length: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS select-cross-type: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+PASS obj-eq-select: sajq_rc=0 bjq_rc=0 jq_rc=0 bjq_jq_agree=True
+sajq-asm: 71 cells, 0 FAIL, 13 probe cells
+VASM_RC:0

@@ -1,0 +1,1975 @@
+@import "platform.sai"
+
+// sajq: minimal JSON filter prototype (Blood bjq target probe, muse 50517).
+// Subset: identity, field/index/iterate paths, pipe, comma, select with
+// comparisons, object/array construction, length, literals; -c and -r.
+//
+// One arena allocation backs everything: st is the arena base, state slots
+// are u64s at offset 0, and each region sits at a fixed offset with a fixed
+// record capacity. Overflow sets error 5 instead of reallocating.
+//
+// Value node (32 bytes): [type, a, b, c]
+//   0 null, 1 false, 2 true, 3 number (a,b = span, c = 0 input / 1 filter),
+//   4 string (a,b = decoded span in strs), 5 array (a = child start, b = count),
+//   6 object (a = pair start, b = count). Pair (24 bytes): [key_off, key_len, val].
+// AST node (32 bytes): [kind, a, b, c]
+//   0 ident, 1 path (a = first seg), 2 seg_field (a,b = name span in ftext,
+//   c = next seg + 1), 3 seg_index (a = index bits, c = next + 1),
+//   4 seg_iter (c = next + 1), 5 pipe (a,b), 6 comma (a,b),
+//   7 select (a = cond), 8 cond_cmp (a = path, b = op, c = literal),
+//   9 cond_truthy (a = path), 10 objcons (a = astpair start, b = count),
+//   11 arrcons (a = inner + 1, 0 = empty), 12 length,
+//   13 lit_num (a,b = span in ftext), 14 lit_str (a,b = span in fstrs),
+//   15 lit_true, 16 lit_false, 17 lit_null.
+// Astpair (32 bytes): [key_off, key_len, key_src, filter] where key_src
+// 0 = span in ftext (ident), 1 = span in fstrs (decoded string key).
+// Ops: 0 ==, 1 !=, 2 >, 3 >=, 4 <, 5 <=.
+// State slots: 0 in_ptr_off (unused), 1 in_len, 2 pos, 5 nodes_len,
+// 8 childs_len, 11 pairs_len, 14 strs_len, 17 scratch_len, 20 asts_len,
+// 21 ftext is passed via slot 51 (ptr bits), 22 flen, 23 fpos,
+// 26/29/32 list lens, 33 flags (1 compact, 2 raw), 34 err, 35 null_idx,
+// 36 depth, 37 out_file (ptr bits), 40 astpairs_len, 41 true_idx,
+// 42 false_idx, 43..46 tmp, 47 fstrs_len, 48 in_file (ptr bits),
+// 49 root_ast, 50 arena_ok, 51 ftext ptr bits, 52 in ptr bits.
+
+fn st_get(st: ptr, slot: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(st, slot * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn st_set(st: ptr, slot: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(st, slot * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn ld64(base: ptr, idx: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(base, idx * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn sd64(base: ptr, idx: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(base, idx * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn region(st: ptr, off: u64) -> ptr {
+    return OFFSET_PTR(st, off);
+}
+
+fn nodes_buf(st: ptr) -> ptr { return region(st, 4096); }
+fn childs_buf(st: ptr) -> ptr { return region(st, 67108864); }
+fn pairs_buf(st: ptr) -> ptr { return region(st, 100663296); }
+fn strs_buf(st: ptr) -> ptr { return region(st, 150994944); }
+fn scratch_buf(st: ptr) -> ptr { return region(st, 285212672); }
+fn asts_buf(st: ptr) -> ptr { return region(st, 301989888); }
+fn astpairs_buf(st: ptr) -> ptr { return region(st, 310378496); }
+fn fstrs_buf(st: ptr) -> ptr { return region(st, 314572800); }
+fn list_buf(st: ptr, sel: u64) -> ptr {
+    return region(st, 318767104 + sel * 16777216);
+}
+
+fn in_ptr(st: ptr) -> ptr {
+    return st_get(st, 52) as ptr;
+}
+
+fn ftext_ptr(st: ptr) -> ptr {
+    return st_get(st, 51) as ptr;
+}
+
+fn out_file(st: ptr) -> ptr {
+    return st_get(st, 37) as ptr;
+}
+
+// Record push helpers return the new index, or 0 with err set on overflow
+// (index 0 is the preallocated null node / first ast slot, callers check err).
+fn node_new(st: ptr, typ: u64, a: u64, b: u64, c: u64) -> u64 {
+    let len: u64 = st_get(st, 5);
+    if len >= 2000000 {
+        st_set(st, 34, 5);
+        return st_get(st, 35);
+    };
+    let nodes: ptr = nodes_buf(st);
+    sd64(nodes, len * 4, typ);
+    sd64(nodes, len * 4 + 1, a);
+    sd64(nodes, len * 4 + 2, b);
+    sd64(nodes, len * 4 + 3, c);
+    st_set(st, 5, len + 1);
+    return len;
+}
+
+fn node_get(st: ptr, idx: u64, field: u64) -> u64 {
+    let nodes: ptr = nodes_buf(st);
+    return ld64(nodes, idx * 4 + field);
+}
+
+fn ast_new(st: ptr, kind: u64, a: u64, b: u64, c: u64) -> u64 {
+    let len: u64 = st_get(st, 20);
+    if len >= 262144 {
+        st_set(st, 34, 3);
+        return 0;
+    };
+    let asts: ptr = asts_buf(st);
+    sd64(asts, len * 4, kind);
+    sd64(asts, len * 4 + 1, a);
+    sd64(asts, len * 4 + 2, b);
+    sd64(asts, len * 4 + 3, c);
+    st_set(st, 20, len + 1);
+    return len;
+}
+
+fn ast_get(st: ptr, idx: u64, field: u64) -> u64 {
+    let asts: ptr = asts_buf(st);
+    return ld64(asts, idx * 4 + field);
+}
+
+fn ast_set(st: ptr, idx: u64, field: u64, v: u64) -> i32 {
+    let asts: ptr = asts_buf(st);
+    sd64(asts, idx * 4 + field, v);
+    return 0;
+}
+
+fn strs_byte(st: ptr, byte: u64) -> i32 {
+    let len: u64 = st_get(st, 14);
+    if len >= 134217728 {
+        st_set(st, 34, 5);
+        return 0;
+    };
+    SET_BYTE(strs_buf(st), len, byte);
+    st_set(st, 14, len + 1);
+    return 1;
+}
+
+fn strs_span(st: ptr, src: ptr, n: u64) -> i32 {
+    let len: u64 = st_get(st, 14);
+    if len + n > 134217728 {
+        st_set(st, 34, 5);
+        return 0;
+    };
+    let dst: ptr = OFFSET_PTR(strs_buf(st), len);
+    memcpy(dst, src, n);
+    st_set(st, 14, len + n);
+    return 1;
+}
+
+fn fstrs_byte(st: ptr, byte: u64) -> i32 {
+    let len: u64 = st_get(st, 47);
+    if len >= 4194304 {
+        st_set(st, 34, 3);
+        return 0;
+    };
+    SET_BYTE(fstrs_buf(st), len, byte);
+    st_set(st, 47, len + 1);
+    return 1;
+}
+
+fn scratch_push(st: ptr, v: u64) -> i32 {
+    let len: u64 = st_get(st, 17);
+    if len >= 2000000 {
+        st_set(st, 34, 5);
+        return 0;
+    };
+    sd64(scratch_buf(st), len, v);
+    st_set(st, 17, len + 1);
+    return 1;
+}
+
+fn scratch_get(st: ptr, idx: u64) -> u64 {
+    return ld64(scratch_buf(st), idx);
+}
+
+fn list_push(st: ptr, sel: u64, v: u64) -> i32 {
+    let len_slot: u64 = 26 + sel * 3;
+    let len: u64 = st_get(st, len_slot);
+    if len >= 2000000 {
+        st_set(st, 34, 5);
+        return 0;
+    };
+    sd64(list_buf(st, sel), len, v);
+    st_set(st, len_slot, len + 1);
+    return 1;
+}
+
+fn list_get(st: ptr, sel: u64, idx: u64) -> u64 {
+    return ld64(list_buf(st, sel), idx);
+}
+
+fn list_len(st: ptr, sel: u64) -> u64 {
+    return st_get(st, 26 + sel * 3);
+}
+
+fn list_set_len(st: ptr, sel: u64, n: u64) -> i32 {
+    st_set(st, 26 + sel * 3, n);
+    return 0;
+}
+
+// Move list2 segment [end, len) down to mark, dropping [mark, end).
+// Temp-list users call this after producing results that may have been
+// appended to list2 itself (when the output list is list2).
+fn list2_compact(st: ptr, mark: u64, end: u64) -> i32 {
+    let len: u64 = list_len(st, 2);
+    let n: u64 = len - end;
+    let i: u64 = 0;
+    while i < n {
+        sd64(list_buf(st, 2), mark + i, list_get(st, 2, end + i));
+        i = i + 1;
+    }
+    list_set_len(st, 2, mark + n);
+    return 0;
+}
+
+fn is_ws(byte: u64) -> i32 {
+    if byte == 32 || byte == 9 || byte == 10 || byte == 13 { return 1; };
+    return 0;
+}
+
+fn is_digit(byte: u64) -> i32 {
+    if byte >= 48 && byte <= 57 { return 1; };
+    return 0;
+}
+
+fn is_ident_start(byte: u64) -> i32 {
+    if byte >= 65 && byte <= 90 { return 1; };
+    if byte >= 97 && byte <= 122 { return 1; };
+    if byte == 95 { return 1; };
+    return 0;
+}
+
+fn is_ident_char(byte: u64) -> i32 {
+    if is_ident_start(byte) != 0 { return 1; };
+    return is_digit(byte);
+}
+
+fn hex_val(byte: u64) -> i64 {
+    if byte >= 48 && byte <= 57 { return (byte - 48) as i64; };
+    if byte >= 97 && byte <= 102 { return (byte - 87) as i64; };
+    if byte >= 65 && byte <= 70 { return (byte - 55) as i64; };
+    return -1;
+}
+
+fn utf8_encode_strs(st: ptr, cp: u64) -> i32 {
+    if cp < 128 { return strs_byte(st, cp); };
+    if cp < 2048 {
+        strs_byte(st, 192 + cp / 64);
+        return strs_byte(st, 128 + cp % 64);
+    };
+    if cp < 65536 {
+        strs_byte(st, 224 + cp / 4096);
+        strs_byte(st, 128 + (cp / 64) % 64);
+        return strs_byte(st, 128 + cp % 64);
+    };
+    strs_byte(st, 240 + cp / 262144);
+    strs_byte(st, 128 + (cp / 4096) % 64);
+    strs_byte(st, 128 + (cp / 64) % 64);
+    return strs_byte(st, 128 + cp % 64);
+}
+
+fn utf8_encode_fstrs(st: ptr, cp: u64) -> i32 {
+    if cp < 128 { return fstrs_byte(st, cp); };
+    if cp < 2048 {
+        fstrs_byte(st, 192 + cp / 64);
+        return fstrs_byte(st, 128 + cp % 64);
+    };
+    if cp < 65536 {
+        fstrs_byte(st, 224 + cp / 4096);
+        fstrs_byte(st, 128 + (cp / 64) % 64);
+        return fstrs_byte(st, 128 + cp % 64);
+    };
+    fstrs_byte(st, 240 + cp / 262144);
+    fstrs_byte(st, 128 + (cp / 4096) % 64);
+    fstrs_byte(st, 128 + (cp / 64) % 64);
+    return fstrs_byte(st, 128 + cp % 64);
+}
+
+// ---- JSON parsing (strict RFC 8259) ----
+
+fn in_byte(st: ptr, pos: u64) -> u64 {
+    let b: u64 = AT_BYTE(in_ptr(st), pos);
+    return b;
+}
+
+fn skip_ws(st: ptr) -> i32 {
+    let len: u64 = st_get(st, 1);
+    let pos: u64 = st_get(st, 2);
+    while pos < len && is_ws(in_byte(st, pos)) != 0 { pos = pos + 1; }
+    st_set(st, 2, pos);
+    return 0;
+}
+
+// Decode a JSON string whose opening quote is at pos in (base,len).
+// Decoded bytes go to strs (to_fstrs == 0) or fstrs (to_fstrs == 1).
+// Results: slot 43 = span off, 44 = span len, 45 = pos after closing quote.
+// Returns 1 on success, 0 on error (err slot set by caller context).
+fn decode_string(st: ptr, base: ptr, len: u64, pos: u64, to_fstrs: u64) -> i32 {
+    let start_len: u64 = st_get(st, 14);
+    if to_fstrs != 0 { start_len = st_get(st, 47); };
+    let p: u64 = pos + 1;
+    let ok: i32 = 1;
+    while ok != 0 {
+        if p >= len { ok = 0; break; };
+        let byte: u64 = AT_BYTE(base, p);
+        if byte == 34 { p = p + 1; break; };
+        if byte < 32 { ok = 0; break; };
+        if byte != 92 {
+            if to_fstrs != 0 { fstrs_byte(st, byte); };
+            if to_fstrs == 0 { strs_byte(st, byte); };
+            p = p + 1;
+            continue;
+        };
+        p = p + 1;
+        if p >= len { ok = 0; break; };
+        let esc: u64 = AT_BYTE(base, p);
+        p = p + 1;
+        if esc == 34 || esc == 92 || esc == 47 {
+            if to_fstrs != 0 { fstrs_byte(st, esc); };
+            if to_fstrs == 0 { strs_byte(st, esc); };
+            continue;
+        };
+        if esc == 98 {
+            if to_fstrs != 0 { fstrs_byte(st, 8); };
+            if to_fstrs == 0 { strs_byte(st, 8); };
+            continue;
+        };
+        if esc == 102 {
+            if to_fstrs != 0 { fstrs_byte(st, 12); };
+            if to_fstrs == 0 { strs_byte(st, 12); };
+            continue;
+        };
+        if esc == 110 {
+            if to_fstrs != 0 { fstrs_byte(st, 10); };
+            if to_fstrs == 0 { strs_byte(st, 10); };
+            continue;
+        };
+        if esc == 114 {
+            if to_fstrs != 0 { fstrs_byte(st, 13); };
+            if to_fstrs == 0 { strs_byte(st, 13); };
+            continue;
+        };
+        if esc == 116 {
+            if to_fstrs != 0 { fstrs_byte(st, 9); };
+            if to_fstrs == 0 { strs_byte(st, 9); };
+            continue;
+        };
+        if esc != 117 { ok = 0; break; };
+        if p + 4 > len { ok = 0; break; };
+        let cp: u64 = 0;
+        let i: u64 = 0;
+        while i < 4 {
+            let hv: i64 = hex_val(AT_BYTE(base, p + i));
+            if hv < 0 { ok = 0; break; };
+            cp = cp * 16 + (hv as u64);
+            i = i + 1;
+        }
+        if ok == 0 { break; };
+        p = p + 4;
+        if cp >= 55296 && cp <= 56319 {
+            // High surrogate: require a following low surrogate escape.
+            if p + 6 > len { ok = 0; break; };
+            if AT_BYTE(base, p) != 92 || AT_BYTE(base, p + 1) != 117 { ok = 0; break; };
+            let lo: u64 = 0;
+            i = 0;
+            while i < 4 {
+                let hv2: i64 = hex_val(AT_BYTE(base, p + 2 + i));
+                if hv2 < 0 { ok = 0; break; };
+                lo = lo * 16 + (hv2 as u64);
+                i = i + 1;
+            }
+            if ok == 0 { break; };
+            if lo < 56320 || lo > 57343 { ok = 0; break; };
+            cp = 65536 + (cp - 55296) * 1024 + (lo - 56320);
+            p = p + 6;
+        };
+        if cp >= 56320 && cp <= 57343 { ok = 0; break; };
+        if to_fstrs != 0 { utf8_encode_fstrs(st, cp); };
+        if to_fstrs == 0 { utf8_encode_strs(st, cp); };
+    }
+    if ok == 0 { return 0; };
+    let end_len: u64 = st_get(st, 14);
+    if to_fstrs != 0 { end_len = st_get(st, 47); };
+    st_set(st, 43, start_len);
+    st_set(st, 44, end_len - start_len);
+    st_set(st, 45, p);
+    return 1;
+}
+
+fn parse_number(st: ptr) -> u64 {
+    let len: u64 = st_get(st, 1);
+    let start: u64 = st_get(st, 2);
+    let p: u64 = start;
+    if p < len && in_byte(st, p) == 45 { p = p + 1; };
+    if p >= len { st_set(st, 34, 5); return st_get(st, 35); };
+    if in_byte(st, p) == 48 {
+        p = p + 1;
+        if p < len && is_digit(in_byte(st, p)) != 0 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+    };
+    if p < len && in_byte(st, p) >= 49 && in_byte(st, p) <= 57 {
+        while p < len && is_digit(in_byte(st, p)) != 0 { p = p + 1; }
+    };
+    if p == start || (p == start + 1 && in_byte(st, start) == 45) {
+        st_set(st, 34, 5);
+        return st_get(st, 35);
+    };
+    if p < len && in_byte(st, p) == 46 {
+        p = p + 1;
+        if p >= len || is_digit(in_byte(st, p)) == 0 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        while p < len && is_digit(in_byte(st, p)) != 0 { p = p + 1; }
+    };
+    if p < len && (in_byte(st, p) == 101 || in_byte(st, p) == 69) {
+        p = p + 1;
+        if p < len && (in_byte(st, p) == 43 || in_byte(st, p) == 45) { p = p + 1; };
+        if p >= len || is_digit(in_byte(st, p)) == 0 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        while p < len && is_digit(in_byte(st, p)) != 0 { p = p + 1; }
+    };
+    st_set(st, 2, p);
+    return node_new(st, 3, start, p, 0);
+}
+
+fn match_word(st: ptr, word: u64, wlen: u64) -> i32 {
+    // word encodes up to 5 bytes little-endian (true/false/null).
+    let len: u64 = st_get(st, 1);
+    let pos: u64 = st_get(st, 2);
+    if pos + wlen > len { return 0; };
+    let i: u64 = 0;
+    let w: u64 = word;
+    while i < wlen {
+        if in_byte(st, pos + i) != w % 256 { return 0; };
+        w = w / 256;
+        i = i + 1;
+    }
+    st_set(st, 2, pos + wlen);
+    return 1;
+}
+
+// Compact pairs[start..start+count) in place: keep first key position,
+// last value wins (jq object semantics). Returns the new count.
+fn dedupe_pairs(st: ptr, start: u64, count: u64) -> u64 {
+    let w: u64 = 0;
+    let i: u64 = 0;
+    while i < count {
+        let koff: u64 = ld64(pairs_buf(st), (start + i) * 3);
+        let klen: u64 = ld64(pairs_buf(st), (start + i) * 3 + 1);
+        let kp: ptr = OFFSET_PTR(strs_buf(st), koff);
+        let dup: i32 = 0;
+        let j: u64 = 0;
+        while j < w {
+            let wkoff: u64 = ld64(pairs_buf(st), (start + j) * 3);
+            let wklen: u64 = ld64(pairs_buf(st), (start + j) * 3 + 1);
+            if wklen == klen && bytes_eq(OFFSET_PTR(strs_buf(st), wkoff), kp, klen) != 0 {
+                sd64(pairs_buf(st), (start + j) * 3 + 2, ld64(pairs_buf(st), (start + i) * 3 + 2));
+                dup = 1;
+            };
+            j = j + 1;
+        }
+        if dup == 0 {
+            sd64(pairs_buf(st), (start + w) * 3, koff);
+            sd64(pairs_buf(st), (start + w) * 3 + 1, klen);
+            sd64(pairs_buf(st), (start + w) * 3 + 2, ld64(pairs_buf(st), (start + i) * 3 + 2));
+            w = w + 1;
+        };
+        i = i + 1;
+    }
+    return w;
+}
+
+fn parse_value(st: ptr) -> u64 {
+    let depth: u64 = st_get(st, 36);
+    if depth > 512 {
+        st_set(st, 34, 5);
+        return st_get(st, 35);
+    };
+    skip_ws(st);
+    let len: u64 = st_get(st, 1);
+    let pos: u64 = st_get(st, 2);
+    if pos >= len {
+        st_set(st, 34, 5);
+        return st_get(st, 35);
+    };
+    let byte: u64 = in_byte(st, pos);
+    if byte == 110 {
+        if match_word(st, 1819047278, 4) == 0 { st_set(st, 34, 5); };
+        return st_get(st, 35);
+    };
+    if byte == 116 {
+        if match_word(st, 1702195828, 4) == 0 { st_set(st, 34, 5); };
+        return st_get(st, 41);
+    };
+    if byte == 102 {
+        if match_word(st, 435728179558, 5) == 0 { st_set(st, 34, 5); };
+        return st_get(st, 42);
+    };
+    if byte == 34 {
+        if decode_string(st, in_ptr(st), len, pos, 0) == 0 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        st_set(st, 2, st_get(st, 45));
+        return node_new(st, 4, st_get(st, 43), st_get(st, 44), 0);
+    };
+    if byte == 91 { return parse_array(st); };
+    if byte == 123 { return parse_object(st); };
+    return parse_number(st);
+}
+
+fn parse_array(st: ptr) -> u64 {
+    st_set(st, 36, st_get(st, 36) + 1);
+    st_set(st, 2, st_get(st, 2) + 1);
+    let mark: u64 = st_get(st, 17);
+    skip_ws(st);
+    let len: u64 = st_get(st, 1);
+    let pos: u64 = st_get(st, 2);
+    if pos < len && in_byte(st, pos) == 93 {
+        st_set(st, 2, pos + 1);
+        st_set(st, 36, st_get(st, 36) - 1);
+        return node_new(st, 5, st_get(st, 8), 0, 0);
+    };
+    let done: i32 = 0;
+    while done == 0 {
+        let v: u64 = parse_value(st);
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+        scratch_push(st, v);
+        skip_ws(st);
+        pos = st_get(st, 2);
+        if pos >= len { st_set(st, 34, 5); return st_get(st, 35); };
+        if in_byte(st, pos) == 44 {
+            st_set(st, 2, pos + 1);
+            continue;
+        };
+        if in_byte(st, pos) == 93 {
+            st_set(st, 2, pos + 1);
+            done = 1;
+            continue;
+        };
+        st_set(st, 34, 5);
+        return st_get(st, 35);
+    }
+    let count: u64 = st_get(st, 17) - mark;
+    let start: u64 = st_get(st, 8);
+    if start + count > 4000000 { st_set(st, 34, 5); return st_get(st, 35); };
+    let i: u64 = 0;
+    while i < count {
+        sd64(childs_buf(st), start + i, scratch_get(st, mark + i));
+        i = i + 1;
+    }
+    st_set(st, 8, start + count);
+    st_set(st, 17, mark);
+    st_set(st, 36, st_get(st, 36) - 1);
+    return node_new(st, 5, start, count, 0);
+}
+
+fn parse_object(st: ptr) -> u64 {
+    st_set(st, 36, st_get(st, 36) + 1);
+    st_set(st, 2, st_get(st, 2) + 1);
+    let mark: u64 = st_get(st, 17);
+    skip_ws(st);
+    let len: u64 = st_get(st, 1);
+    let pos: u64 = st_get(st, 2);
+    if pos < len && in_byte(st, pos) == 125 {
+        st_set(st, 2, pos + 1);
+        st_set(st, 36, st_get(st, 36) - 1);
+        return node_new(st, 6, st_get(st, 11), 0, 0);
+    };
+    let done: i32 = 0;
+    while done == 0 {
+        skip_ws(st);
+        pos = st_get(st, 2);
+        if pos >= len || in_byte(st, pos) != 34 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        if decode_string(st, in_ptr(st), len, pos, 0) == 0 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        st_set(st, 2, st_get(st, 45));
+        scratch_push(st, st_get(st, 43));
+        scratch_push(st, st_get(st, 44));
+        skip_ws(st);
+        pos = st_get(st, 2);
+        if pos >= len || in_byte(st, pos) != 58 {
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        st_set(st, 2, pos + 1);
+        let v: u64 = parse_value(st);
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+        scratch_push(st, v);
+        skip_ws(st);
+        pos = st_get(st, 2);
+        if pos >= len { st_set(st, 34, 5); return st_get(st, 35); };
+        if in_byte(st, pos) == 44 {
+            st_set(st, 2, pos + 1);
+            continue;
+        };
+        if in_byte(st, pos) == 125 {
+            st_set(st, 2, pos + 1);
+            done = 1;
+            continue;
+        };
+        st_set(st, 34, 5);
+        return st_get(st, 35);
+    }
+    let count: u64 = (st_get(st, 17) - mark) / 3;
+    let start: u64 = st_get(st, 11);
+    if start + count > 2000000 { st_set(st, 34, 5); return st_get(st, 35); };
+    let i: u64 = 0;
+    while i < count {
+        sd64(pairs_buf(st), (start + i) * 3, scratch_get(st, mark + i * 3));
+        sd64(pairs_buf(st), (start + i) * 3 + 1, scratch_get(st, mark + i * 3 + 1));
+        sd64(pairs_buf(st), (start + i) * 3 + 2, scratch_get(st, mark + i * 3 + 2));
+        i = i + 1;
+    }
+    st_set(st, 11, start + count);
+    st_set(st, 17, mark);
+    st_set(st, 36, st_get(st, 36) - 1);
+    let uniq: u64 = dedupe_pairs(st, start, count);
+    return node_new(st, 6, start, uniq, 0);
+}
+
+// ---- Filter parsing ----
+
+fn f_byte(st: ptr, pos: u64) -> u64 {
+    let b: u64 = AT_BYTE(ftext_ptr(st), pos);
+    return b;
+}
+
+fn f_skip_ws(st: ptr) -> i32 {
+    let len: u64 = st_get(st, 22);
+    let pos: u64 = st_get(st, 23);
+    while pos < len && is_ws(f_byte(st, pos)) != 0 { pos = pos + 1; }
+    st_set(st, 23, pos);
+    return 0;
+}
+
+fn f_peek(st: ptr) -> u64 {
+    let pos: u64 = st_get(st, 23);
+    if pos >= st_get(st, 22) { return 0; };
+    return f_byte(st, pos);
+}
+
+fn f_err(st: ptr) -> u64 {
+    st_set(st, 34, 3);
+    return 0;
+}
+
+// Read an identifier at fpos; results in slots 43 (off) and 44 (len).
+fn f_ident(st: ptr) -> i32 {
+    let len: u64 = st_get(st, 22);
+    let pos: u64 = st_get(st, 23);
+    if pos >= len || is_ident_start(f_byte(st, pos)) == 0 { return 0; };
+    let start: u64 = pos;
+    while pos < len && is_ident_char(f_byte(st, pos)) != 0 { pos = pos + 1; }
+    st_set(st, 43, start);
+    st_set(st, 44, pos - start);
+    st_set(st, 23, pos);
+    return 1;
+}
+
+// Compare ftext span (off,len) with a little-endian encoded word.
+fn span_eq_word(st: ptr, off: u64, n: u64, word: u64, wlen: u64) -> i32 {
+    if n != wlen { return 0; };
+    let i: u64 = 0;
+    let w: u64 = word;
+    while i < n {
+        if f_byte(st, off + i) != w % 256 { return 0; };
+        w = w / 256;
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn parse_filter(st: ptr) -> u64 {
+    return parse_pipe(st);
+}
+
+fn parse_pipe(st: ptr) -> u64 {
+    let left: u64 = parse_comma(st);
+    if st_get(st, 34) != 0 { return 0; };
+    let done: i32 = 0;
+    while done == 0 {
+        f_skip_ws(st);
+        if f_peek(st) != 124 { done = 1; continue; };
+        st_set(st, 23, st_get(st, 23) + 1);
+        let right: u64 = parse_comma(st);
+        if st_get(st, 34) != 0 { return 0; };
+        left = ast_new(st, 5, left, right, 0);
+    }
+    return left;
+}
+
+fn parse_comma(st: ptr) -> u64 {
+    let left: u64 = parse_term(st);
+    if st_get(st, 34) != 0 { return 0; };
+    let done: i32 = 0;
+    while done == 0 {
+        f_skip_ws(st);
+        if f_peek(st) != 44 { done = 1; continue; };
+        st_set(st, 23, st_get(st, 23) + 1);
+        let right: u64 = parse_term(st);
+        if st_get(st, 34) != 0 { return 0; };
+        left = ast_new(st, 6, left, right, 0);
+    }
+    return left;
+}
+
+// Object-construction values: pipe of terms, comma ends the pair.
+fn parse_value_filter(st: ptr) -> u64 {
+    let left: u64 = parse_term(st);
+    if st_get(st, 34) != 0 { return 0; };
+    let done: i32 = 0;
+    while done == 0 {
+        f_skip_ws(st);
+        if f_peek(st) != 124 { done = 1; continue; };
+        st_set(st, 23, st_get(st, 23) + 1);
+        let right: u64 = parse_term(st);
+        if st_get(st, 34) != 0 { return 0; };
+        left = ast_new(st, 5, left, right, 0);
+    }
+    return left;
+}
+
+// Parse one bracket segment after '[': ']' iter, int index, or string field.
+// Returns seg ast index; fpos ends after ']'.
+fn parse_bracket_seg(st: ptr) -> u64 {
+    let len: u64 = st_get(st, 22);
+    st_set(st, 23, st_get(st, 23) + 1);
+    f_skip_ws(st);
+    let pos: u64 = st_get(st, 23);
+    if pos < len && f_byte(st, pos) == 93 {
+        st_set(st, 23, pos + 1);
+        return ast_new(st, 4, 0, 0, 0);
+    };
+    if pos < len && f_byte(st, pos) == 34 {
+        if decode_string(st, ftext_ptr(st), len, pos, 1) == 0 { return f_err(st); };
+        st_set(st, 23, st_get(st, 45));
+        let koff: u64 = st_get(st, 43);
+        let klen: u64 = st_get(st, 44);
+        f_skip_ws(st);
+        if f_peek(st) != 93 { return f_err(st); };
+        st_set(st, 23, st_get(st, 23) + 1);
+        // String fields reuse seg_field with c packing: name in fstrs is
+        // marked by b high bit via separate kind 18 (seg_field_str).
+        return ast_new(st, 18, koff, klen, 0);
+    };
+    let neg: u64 = 0;
+    if pos < len && f_byte(st, pos) == 45 {
+        neg = 1;
+        pos = pos + 1;
+    };
+    if pos >= len || is_digit(f_byte(st, pos)) == 0 { return f_err(st); };
+    let val: u64 = 0;
+    while pos < len && is_digit(f_byte(st, pos)) != 0 {
+        val = val * 10 + (f_byte(st, pos) - 48);
+        pos = pos + 1;
+    }
+    st_set(st, 23, pos);
+    f_skip_ws(st);
+    if f_peek(st) != 93 { return f_err(st); };
+    st_set(st, 23, st_get(st, 23) + 1);
+    let idx: u64 = val;
+    if neg != 0 { idx = 0 - val; };
+    return ast_new(st, 3, idx, 0, 0);
+}
+
+// Parse a '.'-led path. fpos at '.'. Returns PATH ast or IDENT ast.
+fn parse_path(st: ptr) -> u64 {
+    let len: u64 = st_get(st, 22);
+    st_set(st, 23, st_get(st, 23) + 1);
+    let first: u64 = 0;
+    let last: u64 = 0;
+    let have: i32 = 0;
+    let done: i32 = 0;
+    while done == 0 {
+        let pos: u64 = st_get(st, 23);
+        let seg: u64 = 0;
+        let got: i32 = 0;
+        if pos < len && is_ident_start(f_byte(st, pos)) != 0 {
+            if f_ident(st) == 0 { return f_err(st); };
+            seg = ast_new(st, 2, st_get(st, 43), st_get(st, 44), 0);
+            got = 1;
+        };
+        if got == 0 && pos < len && f_byte(st, pos) == 91 {
+            seg = parse_bracket_seg(st);
+            if st_get(st, 34) != 0 { return 0; };
+            got = 1;
+        };
+        if got == 0 { done = 1; continue; };
+        if have != 0 {
+            ast_set(st, last, 3, seg + 1);
+        };
+        if have == 0 {
+            first = seg;
+            have = 1;
+        };
+        last = seg;
+        // Continue with '.ident' or '[...]' segments.
+        pos = st_get(st, 23);
+        if pos < len && f_byte(st, pos) == 46 {
+            if pos + 1 < len && is_ident_start(f_byte(st, pos + 1)) != 0 {
+                st_set(st, 23, pos + 1);
+                continue;
+            };
+            done = 1;
+            continue;
+        };
+        if pos < len && f_byte(st, pos) == 91 { continue; };
+        done = 1;
+    }
+    if have == 0 { return ast_new(st, 0, 0, 0, 0); };
+    return ast_new(st, 1, first, 0, 0);
+}
+
+fn parse_number_literal(st: ptr) -> u64 {
+    let len: u64 = st_get(st, 22);
+    let start: u64 = st_get(st, 23);
+    let p: u64 = start;
+    if p < len && f_byte(st, p) == 45 { p = p + 1; };
+    if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
+    if f_byte(st, p) == 48 {
+        p = p + 1;
+        if p < len && is_digit(f_byte(st, p)) != 0 { return f_err(st); };
+    };
+    if p < len && f_byte(st, p) >= 49 && f_byte(st, p) <= 57 {
+        while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
+    };
+    if p < len && f_byte(st, p) == 46 {
+        p = p + 1;
+        if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
+        while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
+    };
+    if p < len && (f_byte(st, p) == 101 || f_byte(st, p) == 69) {
+        p = p + 1;
+        if p < len && (f_byte(st, p) == 43 || f_byte(st, p) == 45) { p = p + 1; };
+        if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
+        while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
+    };
+    st_set(st, 23, p);
+    return ast_new(st, 13, start, p, 0);
+}
+
+fn parse_literal(st: ptr) -> u64 {
+    f_skip_ws(st);
+    let pos: u64 = st_get(st, 23);
+    let len: u64 = st_get(st, 22);
+    if pos >= len { return f_err(st); };
+    let byte: u64 = f_byte(st, pos);
+    if byte == 34 {
+        if decode_string(st, ftext_ptr(st), len, pos, 1) == 0 { return f_err(st); };
+        st_set(st, 23, st_get(st, 45));
+        return ast_new(st, 14, st_get(st, 43), st_get(st, 44), 0);
+    };
+    if byte == 45 || is_digit(byte) != 0 { return parse_number_literal(st); };
+    if f_ident(st) != 0 {
+        let off: u64 = st_get(st, 43);
+        let n: u64 = st_get(st, 44);
+        if span_eq_word(st, off, n, 1702195828, 4) != 0 { return ast_new(st, 15, 0, 0, 0); };
+        if span_eq_word(st, off, n, 435728179558, 5) != 0 { return ast_new(st, 16, 0, 0, 0); };
+        if span_eq_word(st, off, n, 1819047278, 4) != 0 { return ast_new(st, 17, 0, 0, 0); };
+        return f_err(st);
+    };
+    return f_err(st);
+}
+
+fn parse_cond(st: ptr) -> u64 {
+    f_skip_ws(st);
+    if f_peek(st) != 46 { return f_err(st); };
+    let path: u64 = parse_path(st);
+    if st_get(st, 34) != 0 { return 0; };
+    f_skip_ws(st);
+    let pos: u64 = st_get(st, 23);
+    let len: u64 = st_get(st, 22);
+    if pos >= len { return ast_new(st, 9, path, 0, 0); };
+    let b0: u64 = f_byte(st, pos);
+    let op: u64 = 99;
+    let oplen: u64 = 0;
+    if b0 == 61 && pos + 1 < len && f_byte(st, pos + 1) == 61 { op = 0; oplen = 2; };
+    if b0 == 33 && pos + 1 < len && f_byte(st, pos + 1) == 61 { op = 1; oplen = 2; };
+    if b0 == 62 && pos + 1 < len && f_byte(st, pos + 1) == 61 { op = 3; oplen = 2; };
+    if b0 == 60 && pos + 1 < len && f_byte(st, pos + 1) == 61 { op = 5; oplen = 2; };
+    if b0 == 62 && oplen == 0 { op = 2; oplen = 1; };
+    if b0 == 60 && oplen == 0 { op = 4; oplen = 1; };
+    if op == 99 {
+        if b0 == 41 { return ast_new(st, 9, path, 0, 0); };
+        return f_err(st);
+    };
+    st_set(st, 23, pos + oplen);
+    let lit: u64 = parse_literal(st);
+    if st_get(st, 34) != 0 { return 0; };
+    return ast_new(st, 8, path, op, lit);
+}
+
+fn parse_objcons(st: ptr) -> u64 {
+    st_set(st, 23, st_get(st, 23) + 1);
+    // Collect pairs on the scratch stack first: nested object constructions
+    // append their own astpairs during value parsing, so this object's
+    // pairs are copied into the arena only once they are all known.
+    let mark: u64 = st_get(st, 17);
+    f_skip_ws(st);
+    if f_peek(st) == 125 {
+        st_set(st, 23, st_get(st, 23) + 1);
+        return ast_new(st, 10, st_get(st, 40), 0, 0);
+    };
+    let done: i32 = 0;
+    while done == 0 {
+        f_skip_ws(st);
+        let key_off: u64 = 0;
+        let key_len: u64 = 0;
+        let key_src: u64 = 0;
+        let shorthand: i32 = 0;
+        if f_peek(st) == 34 {
+            let pos: u64 = st_get(st, 23);
+            if decode_string(st, ftext_ptr(st), st_get(st, 22), pos, 1) == 0 { return f_err(st); };
+            st_set(st, 23, st_get(st, 45));
+            key_off = st_get(st, 43);
+            key_len = st_get(st, 44);
+            key_src = 1;
+        };
+        if f_peek(st) != 34 {
+            if f_ident(st) == 0 { return f_err(st); };
+            key_off = st_get(st, 43);
+            key_len = st_get(st, 44);
+            key_src = 0;
+            shorthand = 1;
+        };
+        f_skip_ws(st);
+        let filt: u64 = 0;
+        let had_colon: i32 = 0;
+        if f_peek(st) == 58 {
+            st_set(st, 23, st_get(st, 23) + 1);
+            filt = parse_value_filter(st);
+            if st_get(st, 34) != 0 { return 0; };
+            had_colon = 1;
+        };
+        if had_colon == 0 {
+            if shorthand == 0 { return f_err(st); };
+            let seg: u64 = ast_new(st, 2, key_off, key_len, 0);
+            filt = ast_new(st, 1, seg, 0, 0);
+        };
+        scratch_push(st, key_off);
+        scratch_push(st, key_len);
+        scratch_push(st, key_src);
+        scratch_push(st, filt);
+        f_skip_ws(st);
+        if f_peek(st) == 44 {
+            st_set(st, 23, st_get(st, 23) + 1);
+            continue;
+        };
+        if f_peek(st) == 125 {
+            st_set(st, 23, st_get(st, 23) + 1);
+            done = 1;
+            continue;
+        };
+        return f_err(st);
+    }
+    let count: u64 = (st_get(st, 17) - mark) / 4;
+    let start: u64 = st_get(st, 40);
+    if start + count > 131072 { return f_err(st); };
+    let i: u64 = 0;
+    while i < count * 4 {
+        sd64(astpairs_buf(st), start * 4 + i, scratch_get(st, mark + i));
+        i = i + 1;
+    }
+    st_set(st, 40, start + count);
+    st_set(st, 17, mark);
+    return ast_new(st, 10, start, count, 0);
+}
+
+fn parse_term(st: ptr) -> u64 {
+    f_skip_ws(st);
+    let pos: u64 = st_get(st, 23);
+    let len: u64 = st_get(st, 22);
+    if pos >= len { return f_err(st); };
+    let byte: u64 = f_byte(st, pos);
+    if byte == 46 { return parse_path(st); };
+    if byte == 40 {
+        st_set(st, 23, pos + 1);
+        let inner: u64 = parse_filter(st);
+        if st_get(st, 34) != 0 { return 0; };
+        f_skip_ws(st);
+        if f_peek(st) != 41 { return f_err(st); };
+        st_set(st, 23, st_get(st, 23) + 1);
+        return inner;
+    };
+    if byte == 123 { return parse_objcons(st); };
+    if byte == 91 {
+        st_set(st, 23, pos + 1);
+        f_skip_ws(st);
+        if f_peek(st) == 93 {
+            st_set(st, 23, st_get(st, 23) + 1);
+            return ast_new(st, 11, 0, 0, 0);
+        };
+        let inner: u64 = parse_filter(st);
+        if st_get(st, 34) != 0 { return 0; };
+        f_skip_ws(st);
+        if f_peek(st) != 93 { return f_err(st); };
+        st_set(st, 23, st_get(st, 23) + 1);
+        return ast_new(st, 11, inner + 1, 0, 0);
+    };
+    if byte == 34 || byte == 45 || is_digit(byte) != 0 { return parse_literal(st); };
+    if is_ident_start(byte) != 0 {
+        if f_ident(st) == 0 { return f_err(st); };
+        let off: u64 = st_get(st, 43);
+        let n: u64 = st_get(st, 44);
+        if span_eq_word(st, off, n, 1702195828, 4) != 0 { return ast_new(st, 15, 0, 0, 0); };
+        if span_eq_word(st, off, n, 435728179558, 5) != 0 { return ast_new(st, 16, 0, 0, 0); };
+        if span_eq_word(st, off, n, 1819047278, 4) != 0 { return ast_new(st, 17, 0, 0, 0); };
+        // select: s e l e c t
+        if span_eq_word(st, off, n, 127970252186995, 6) != 0 {
+            f_skip_ws(st);
+            if f_peek(st) != 40 { return f_err(st); };
+            st_set(st, 23, st_get(st, 23) + 1);
+            let cond: u64 = parse_cond(st);
+            if st_get(st, 34) != 0 { return 0; };
+            f_skip_ws(st);
+            if f_peek(st) != 41 { return f_err(st); };
+            st_set(st, 23, st_get(st, 23) + 1);
+            return ast_new(st, 7, cond, 0, 0);
+        };
+        // length: l e n g t h
+        if span_eq_word(st, off, n, 114849160783212, 6) != 0 { return ast_new(st, 12, 0, 0, 0); };
+        return f_err(st);
+    };
+    return f_err(st);
+}
+
+// ---- Evaluation ----
+
+fn truthy(st: ptr, v: u64) -> i32 {
+    let t: u64 = node_get(st, v, 0);
+    if t == 0 || t == 1 { return 0; };
+    return 1;
+}
+
+fn bytes_eq(a: ptr, b: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(a, i) != AT_BYTE(b, i) { return 0; };
+        i = i + 1;
+    }
+    return 1;
+}
+
+// Find object field by name bytes (name_ptr/name_len). Last pair wins.
+// Returns value node index, or null_idx when absent.
+fn obj_field(st: ptr, obj: u64, name: ptr, nlen: u64) -> u64 {
+    let start: u64 = node_get(st, obj, 1);
+    let count: u64 = node_get(st, obj, 2);
+    let i: u64 = count;
+    while i > 0 {
+        i = i - 1;
+        let koff: u64 = ld64(pairs_buf(st), (start + i) * 3);
+        let klen: u64 = ld64(pairs_buf(st), (start + i) * 3 + 1);
+        if klen == nlen {
+            let kp: ptr = OFFSET_PTR(strs_buf(st), koff);
+            if bytes_eq(kp, name, nlen) != 0 {
+                return ld64(pairs_buf(st), (start + i) * 3 + 2);
+            };
+        };
+    }
+    return st_get(st, 35);
+}
+
+fn runtime_err(st: ptr) -> i32 {
+    st_set(st, 34, 5);
+    return 0;
+}
+
+// Apply one path segment to val, appending results to outsel, then recurse
+// into the next segment when present.
+fn eval_seg(st: ptr, seg: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, seg, 0);
+    let next1: u64 = ast_get(st, seg, 3);
+    let t: u64 = node_get(st, val, 0);
+    if kind == 2 || kind == 18 {
+        let name: ptr = ftext_ptr(st);
+        let noff: u64 = ast_get(st, seg, 1);
+        let nlen: u64 = ast_get(st, seg, 2);
+        if kind == 18 { name = fstrs_buf(st); };
+        name = OFFSET_PTR(name, noff);
+        let res: u64 = st_get(st, 35);
+        if t == 6 { res = obj_field(st, val, name, nlen); };
+        if t != 6 && t != 0 { return runtime_err(st); };
+        if next1 == 0 { return list_push(st, outsel, res); };
+        return eval_seg(st, next1 - 1, res, outsel);
+    };
+    if kind == 3 {
+        let idx: u64 = ast_get(st, seg, 1);
+        let res: u64 = st_get(st, 35);
+        if t == 5 {
+            let start: u64 = node_get(st, val, 1);
+            let count: u64 = node_get(st, val, 2);
+            let at: u64 = idx;
+            if idx > 9223372036854775807 { at = count - (0 - idx); };
+            if idx <= 9223372036854775807 && idx < count {
+                res = ld64(childs_buf(st), start + idx);
+            };
+            if idx > 9223372036854775807 && (0 - idx) <= count && count > 0 {
+                res = ld64(childs_buf(st), start + at);
+            };
+        };
+        if t != 5 && t != 0 { return runtime_err(st); };
+        if next1 == 0 { return list_push(st, outsel, res); };
+        return eval_seg(st, next1 - 1, res, outsel);
+    };
+    if kind == 4 {
+        if t == 5 {
+            let start: u64 = node_get(st, val, 1);
+            let count: u64 = node_get(st, val, 2);
+            let i: u64 = 0;
+            while i < count {
+                let elem: u64 = ld64(childs_buf(st), start + i);
+                if next1 == 0 { list_push(st, outsel, elem); };
+                if next1 != 0 { eval_seg(st, next1 - 1, elem, outsel); };
+                if st_get(st, 34) != 0 { return 0; };
+                i = i + 1;
+            }
+            return 1;
+        };
+        if t == 6 {
+            let start: u64 = node_get(st, val, 1);
+            let count: u64 = node_get(st, val, 2);
+            let i: u64 = 0;
+            while i < count {
+                let elem: u64 = ld64(pairs_buf(st), (start + i) * 3 + 2);
+                if next1 == 0 { list_push(st, outsel, elem); };
+                if next1 != 0 { eval_seg(st, next1 - 1, elem, outsel); };
+                if st_get(st, 34) != 0 { return 0; };
+                i = i + 1;
+            }
+            return 1;
+        };
+        return runtime_err(st);
+    };
+    return runtime_err(st);
+}
+
+fn type_rank(t: u64) -> u64 {
+    return t;
+}
+
+// Compare two values with jq ordering. Returns -1, 0, 1 as i64.
+fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
+    let tx: u64 = node_get(st, x, 0);
+    let ty: u64 = node_get(st, y, 0);
+    if tx != ty {
+        if type_rank(tx) < type_rank(ty) { return -1; };
+        return 1;
+    };
+    if tx == 3 {
+        let aoff: u64 = node_get(st, x, 1);
+        let aend: u64 = node_get(st, x, 2);
+        let boff: u64 = node_get(st, y, 1);
+        let bend: u64 = node_get(st, y, 2);
+        let abase: ptr = in_ptr(st);
+        if node_get(st, x, 3) == 1 { abase = ftext_ptr(st); };
+        if node_get(st, x, 3) == 2 { abase = strs_buf(st); };
+        let bbase: ptr = in_ptr(st);
+        if node_get(st, y, 3) == 1 { bbase = ftext_ptr(st); };
+        if node_get(st, y, 3) == 2 { bbase = strs_buf(st); };
+        let ap: ptr = OFFSET_PTR(abase, aoff);
+        let bp: ptr = OFFSET_PTR(bbase, boff);
+        let c: i32 = cmp_number(ap, aend - aoff, bp, bend - boff);
+        return c as i64;
+    };
+    if tx == 4 {
+        let aoff: u64 = node_get(st, x, 1);
+        let alen: u64 = node_get(st, x, 2);
+        let boff: u64 = node_get(st, y, 1);
+        let blen: u64 = node_get(st, y, 2);
+        let ap: ptr = OFFSET_PTR(strs_buf(st), aoff);
+        let bp: ptr = OFFSET_PTR(strs_buf(st), boff);
+        let n: u64 = alen;
+        if blen < n { n = blen; };
+        let i: u64 = 0;
+        while i < n {
+            let ab: u64 = AT_BYTE(ap, i);
+            let bb: u64 = AT_BYTE(bp, i);
+            if ab < bb { return -1; };
+            if ab > bb { return 1; };
+            i = i + 1;
+        }
+        if alen < blen { return -1; };
+        if alen > blen { return 1; };
+        return 0;
+    };
+    if tx == 5 {
+        let as0: u64 = node_get(st, x, 1);
+        let ac: u64 = node_get(st, x, 2);
+        let bs0: u64 = node_get(st, y, 1);
+        let bc: u64 = node_get(st, y, 2);
+        let n: u64 = ac;
+        if bc < n { n = bc; };
+        let i: u64 = 0;
+        while i < n {
+            let c: i64 = cmp_values(st, ld64(childs_buf(st), as0 + i), ld64(childs_buf(st), bs0 + i));
+            if c != 0 { return c; };
+            i = i + 1;
+        }
+        if ac < bc { return -1; };
+        if ac > bc { return 1; };
+        return 0;
+    };
+    if tx == 6 {
+        // Equality first: same key set with equal values.
+        let xs: u64 = node_get(st, x, 1);
+        let xc: u64 = node_get(st, x, 2);
+        let ys: u64 = node_get(st, y, 1);
+        let yc: u64 = node_get(st, y, 2);
+        if xc != yc {
+            if xc < yc { return -1; };
+            return 1;
+        };
+        let i: u64 = 0;
+        while i < xc {
+            let koff: u64 = ld64(pairs_buf(st), (xs + i) * 3);
+            let klen: u64 = ld64(pairs_buf(st), (xs + i) * 3 + 1);
+            let kp: ptr = OFFSET_PTR(strs_buf(st), koff);
+            let yv: u64 = obj_field(st, y, kp, klen);
+            let xv: u64 = ld64(pairs_buf(st), (xs + i) * 3 + 2);
+            // Missing key in y with non-null x value means unequal; obj_field
+            // returns null for absent, so also confirm the key exists.
+            let found: i32 = 0;
+            let j: u64 = 0;
+            while j < yc {
+                let ykoff: u64 = ld64(pairs_buf(st), (ys + j) * 3);
+                let yklen: u64 = ld64(pairs_buf(st), (ys + j) * 3 + 1);
+                if yklen == klen && bytes_eq(OFFSET_PTR(strs_buf(st), ykoff), kp, klen) != 0 { found = 1; };
+                j = j + 1;
+            }
+            if found == 0 { return 1; };
+            let c: i64 = cmp_values(st, xv, yv);
+            if c != 0 { return c; };
+            i = i + 1;
+        }
+        return 0;
+    };
+    return 0;
+}
+
+fn eval_literal(st: ptr, ast: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    if kind == 13 {
+        let v: u64 = node_new(st, 3, ast_get(st, ast, 1), ast_get(st, ast, 2), 1);
+        return list_push(st, outsel, v);
+    };
+    if kind == 14 {
+        let off: u64 = ast_get(st, ast, 1);
+        let n: u64 = ast_get(st, ast, 2);
+        let start: u64 = st_get(st, 14);
+        let src: ptr = OFFSET_PTR(fstrs_buf(st), off);
+        strs_span(st, src, n);
+        let v: u64 = node_new(st, 4, start, n, 0);
+        return list_push(st, outsel, v);
+    };
+    if kind == 15 { return list_push(st, outsel, st_get(st, 41)); };
+    if kind == 16 { return list_push(st, outsel, st_get(st, 42)); };
+    return list_push(st, outsel, st_get(st, 35));
+}
+
+fn eval_cond(st: ptr, cond: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, cond, 0);
+    let path: u64 = ast_get(st, cond, 1);
+    let mark: u64 = list_len(st, 2);
+    eval(st, path, val, 2);
+    if st_get(st, 34) != 0 { return 0; };
+    let end: u64 = list_len(st, 2);
+    if kind == 9 {
+        let i: u64 = mark;
+        while i < end {
+            if truthy(st, list_get(st, 2, i)) != 0 { list_push(st, outsel, val); };
+            i = i + 1;
+        }
+        list2_compact(st, mark, end);
+        return 1;
+    };
+    // cond_cmp: build the literal value once.
+    let lit_ast: u64 = ast_get(st, cond, 3);
+    let lit_mark: u64 = list_len(st, 1);
+    eval_literal(st, lit_ast, 1);
+    let lit: u64 = list_get(st, 1, lit_mark);
+    list_set_len(st, 1, lit_mark);
+    let op: u64 = ast_get(st, cond, 2);
+    let i: u64 = mark;
+    while i < end {
+        let c: i64 = cmp_values(st, list_get(st, 2, i), lit);
+        let keep: i32 = 0;
+        if op == 0 && c == 0 { keep = 1; };
+        if op == 1 && c != 0 { keep = 1; };
+        if op == 2 && c > 0 { keep = 1; };
+        if op == 3 && c >= 0 { keep = 1; };
+        if op == 4 && c < 0 { keep = 1; };
+        if op == 5 && c <= 0 { keep = 1; };
+        if keep != 0 { list_push(st, outsel, val); };
+        i = i + 1;
+    }
+    list2_compact(st, mark, end);
+    return 1;
+}
+
+// Recursive object construction over astpairs; chosen pairs accumulate on
+// the scratch stack as (key_off_in_strs, key_len, value) triples.
+fn build_obj(st: ptr, pair_start: u64, pair_idx: u64, pair_count: u64, val: u64, outsel: u64, mark: u64) -> i32 {
+    if pair_idx >= pair_count {
+        let start: u64 = st_get(st, 11);
+        if start + pair_count > 2000000 { return runtime_err(st); };
+        let i: u64 = 0;
+        while i < pair_count {
+            sd64(pairs_buf(st), (start + i) * 3, scratch_get(st, mark + i * 3));
+            sd64(pairs_buf(st), (start + i) * 3 + 1, scratch_get(st, mark + i * 3 + 1));
+            sd64(pairs_buf(st), (start + i) * 3 + 2, scratch_get(st, mark + i * 3 + 2));
+            i = i + 1;
+        }
+        st_set(st, 11, start + pair_count);
+        let uniq: u64 = dedupe_pairs(st, start, pair_count);
+        let obj: u64 = node_new(st, 6, start, uniq, 0);
+        return list_push(st, outsel, obj);
+    };
+    let ap: u64 = pair_start + pair_idx;
+    let key_off: u64 = ld64(astpairs_buf(st), ap * 4);
+    let key_len: u64 = ld64(astpairs_buf(st), ap * 4 + 1);
+    let key_src: u64 = ld64(astpairs_buf(st), ap * 4 + 2);
+    let filt: u64 = ld64(astpairs_buf(st), ap * 4 + 3);
+    let ksrc: ptr = ftext_ptr(st);
+    if key_src != 0 { ksrc = fstrs_buf(st); };
+    ksrc = OFFSET_PTR(ksrc, key_off);
+    let koff: u64 = st_get(st, 14);
+    strs_span(st, ksrc, key_len);
+    let lmark: u64 = list_len(st, 2);
+    eval(st, filt, val, 2);
+    if st_get(st, 34) != 0 { return 0; };
+    let lend: u64 = list_len(st, 2);
+    let i: u64 = lmark;
+    while i < lend {
+        scratch_push(st, koff);
+        scratch_push(st, key_len);
+        scratch_push(st, list_get(st, 2, i));
+        build_obj(st, pair_start, pair_idx + 1, pair_count, val, outsel, mark);
+        st_set(st, 17, st_get(st, 17) - 3);
+        if st_get(st, 34) != 0 { return 0; };
+        i = i + 1;
+    }
+    list2_compact(st, lmark, lend);
+    return 1;
+}
+
+fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    let kind: u64 = ast_get(st, ast, 0);
+    if kind == 0 { return list_push(st, outsel, val); };
+    if kind == 1 { return eval_seg(st, ast_get(st, ast, 1), val, outsel); };
+    if kind == 5 {
+        let mark: u64 = list_len(st, 2);
+        eval(st, ast_get(st, ast, 1), val, 2);
+        if st_get(st, 34) != 0 { return 0; };
+        let end: u64 = list_len(st, 2);
+        let i: u64 = mark;
+        while i < end {
+            eval(st, ast_get(st, ast, 2), list_get(st, 2, i), outsel);
+            if st_get(st, 34) != 0 { return 0; };
+            i = i + 1;
+        }
+        list2_compact(st, mark, end);
+        return 1;
+    };
+    if kind == 6 {
+        eval(st, ast_get(st, ast, 1), val, outsel);
+        if st_get(st, 34) != 0 { return 0; };
+        return eval(st, ast_get(st, ast, 2), val, outsel);
+    };
+    if kind == 7 { return eval_cond(st, ast_get(st, ast, 1), val, outsel); };
+    if kind == 10 {
+        let mark: u64 = st_get(st, 17);
+        let r: i32 = build_obj(st, ast_get(st, ast, 1), 0, ast_get(st, ast, 2), val, outsel, mark);
+        st_set(st, 17, mark);
+        return r;
+    };
+    if kind == 11 {
+        let inner1: u64 = ast_get(st, ast, 1);
+        let start: u64 = st_get(st, 8);
+        if inner1 == 0 {
+            let arr: u64 = node_new(st, 5, start, 0, 0);
+            return list_push(st, outsel, arr);
+        };
+        let mark: u64 = list_len(st, 2);
+        eval(st, inner1 - 1, val, 2);
+        if st_get(st, 34) != 0 { return 0; };
+        let end: u64 = list_len(st, 2);
+        let count: u64 = end - mark;
+        if start + count > 4000000 { return runtime_err(st); };
+        let i: u64 = 0;
+        while i < count {
+            sd64(childs_buf(st), start + i, list_get(st, 2, mark + i));
+            i = i + 1;
+        }
+        st_set(st, 8, start + count);
+        list_set_len(st, 2, mark);
+        let arr: u64 = node_new(st, 5, start, count, 0);
+        return list_push(st, outsel, arr);
+    };
+    if kind == 12 {
+        let t: u64 = node_get(st, val, 0);
+        if t == 0 { return list_push(st, outsel, make_count(st, 0)); };
+        if t == 3 {
+            let aoff: u64 = node_get(st, val, 1);
+            let aend: u64 = node_get(st, val, 2);
+            let src: u64 = node_get(st, val, 3);
+            let base: ptr = in_ptr(st);
+            if src == 1 { base = ftext_ptr(st); };
+            if src == 2 || src == 3 { base = strs_buf(st); };
+            let sp: ptr = OFFSET_PTR(base, aoff);
+            let start: u64 = st_get(st, 14);
+            if start + 64 > 134217728 { return runtime_err(st); };
+            let dst: ptr = OFFSET_PTR(strs_buf(st), start);
+            let n: i32 = fmt_abs_number(sp, aend - aoff, dst);
+            st_set(st, 14, start + (n as u64));
+            return list_push(st, outsel, node_new(st, 3, start, start + (n as u64), 3));
+        };
+        if t == 4 {
+            let off: u64 = node_get(st, val, 1);
+            let n: u64 = node_get(st, val, 2);
+            let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+            let count: u64 = 0;
+            let i: u64 = 0;
+            while i < n {
+                let b: u64 = AT_BYTE(sp, i);
+                if b < 128 || b >= 192 { count = count + 1; };
+                i = i + 1;
+            }
+            return list_push(st, outsel, make_count(st, count));
+        };
+        if t == 5 { return list_push(st, outsel, make_count(st, node_get(st, val, 2))); };
+        if t == 6 { return list_push(st, outsel, make_count(st, node_get(st, val, 2))); };
+        return runtime_err(st);
+    };
+    if kind >= 13 && kind <= 17 { return eval_literal(st, ast, outsel); };
+    return runtime_err(st);
+}
+
+// Materialize a non-negative integer count as a number node whose span is
+// written into strs (c = 2 marks strs as the span source).
+fn make_count(st: ptr, count: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    let digits: u64 = 0;
+    let tmp: u64 = count;
+    if tmp == 0 {
+        strs_byte(st, 48);
+        return node_new(st, 3, start, start + 1, 2);
+    };
+    let mark: u64 = st_get(st, 17);
+    while tmp > 0 {
+        scratch_push(st, 48 + tmp % 10);
+        tmp = tmp / 10;
+        digits = digits + 1;
+    }
+    let i: u64 = digits;
+    while i > 0 {
+        i = i - 1;
+        strs_byte(st, scratch_get(st, mark + i));
+    }
+    st_set(st, 17, mark);
+    return node_new(st, 3, start, start + digits, 2);
+}
+
+// ---- Printing ----
+
+fn out_bytes(st: ptr, buf: ptr, n: u64) -> i32 {
+    fwrite(buf, 1, n, out_file(st));
+    return 0;
+}
+
+fn out_byte(st: ptr, byte: u64) -> i32 {
+    fputc(byte as i32, out_file(st));
+    return 0;
+}
+
+fn out_indent(st: ptr, depth: u64) -> i32 {
+    let i: u64 = 0;
+    while i < depth * 2 {
+        out_byte(st, 32);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn print_escaped(st: ptr, off: u64, n: u64) -> i32 {
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    out_byte(st, 34);
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(sp, i);
+        if b == 34 { out_byte(st, 92); out_byte(st, 34); };
+        if b == 92 { out_byte(st, 92); out_byte(st, 92); };
+        if b == 8 { out_byte(st, 92); out_byte(st, 98); };
+        if b == 12 { out_byte(st, 92); out_byte(st, 102); };
+        if b == 10 { out_byte(st, 92); out_byte(st, 110); };
+        if b == 13 { out_byte(st, 92); out_byte(st, 114); };
+        if b == 9 { out_byte(st, 92); out_byte(st, 116); };
+        if b < 32 && b != 8 && b != 12 && b != 10 && b != 13 && b != 9 {
+            out_byte(st, 92);
+            out_byte(st, 117);
+            out_byte(st, 48);
+            out_byte(st, 48);
+            let hi: u64 = b / 16;
+            let lo: u64 = b % 16;
+            if hi < 10 { out_byte(st, 48 + hi); };
+            if hi >= 10 { out_byte(st, 87 + hi); };
+            if lo < 10 { out_byte(st, 48 + lo); };
+            if lo >= 10 { out_byte(st, 87 + lo); };
+        };
+        if b >= 32 && b != 34 && b != 92 { out_byte(st, b); };
+        i = i + 1;
+    }
+    out_byte(st, 34);
+    return 0;
+}
+
+// Print a number token with jq/decNumber literal normalization:
+// coefficient digits keep literal precision; scientific form when the
+// adjusted exponent reaches the precision or drops below -6.
+fn print_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
+    let p: u64 = aoff;
+    let neg: i32 = 0;
+    if p < aend && AT_BYTE(base, p) == 45 {
+        neg = 1;
+        p = p + 1;
+    };
+    let int_start: u64 = p;
+    while p < aend && is_digit(AT_BYTE(base, p)) != 0 { p = p + 1; }
+    let int_end: u64 = p;
+    let frac_start: u64 = p;
+    let frac_end: u64 = p;
+    if p < aend && AT_BYTE(base, p) == 46 {
+        p = p + 1;
+        frac_start = p;
+        while p < aend && is_digit(AT_BYTE(base, p)) != 0 { p = p + 1; }
+        frac_end = p;
+    };
+    let expv: i64 = 0;
+    if p < aend && (AT_BYTE(base, p) == 101 || AT_BYTE(base, p) == 69) {
+        p = p + 1;
+        let eneg: i32 = 0;
+        if p < aend && AT_BYTE(base, p) == 43 { p = p + 1; };
+        if p < aend && AT_BYTE(base, p) == 45 {
+            eneg = 1;
+            p = p + 1;
+        };
+        while p < aend && is_digit(AT_BYTE(base, p)) != 0 {
+            expv = expv * 10 + ((AT_BYTE(base, p) - 48) as i64);
+            p = p + 1;
+        }
+        if eneg != 0 { expv = 0 - expv; };
+    };
+    // Collect digits (int then frac) into scratch, strip leading zeros.
+    let mark: u64 = st_get(st, 17);
+    let i: u64 = int_start;
+    while i < int_end {
+        scratch_push(st, AT_BYTE(base, i));
+        i = i + 1;
+    }
+    i = frac_start;
+    while i < frac_end {
+        scratch_push(st, AT_BYTE(base, i));
+        i = i + 1;
+    }
+    let total: u64 = st_get(st, 17) - mark;
+    let lead: u64 = 0;
+    while lead < total && scratch_get(st, mark + lead) == 48 { lead = lead + 1; }
+    let fraclen: i64 = (frac_end - frac_start) as i64;
+    if neg != 0 { out_byte(st, 45); };
+    if lead >= total {
+        // Zero: exponent decides fraction zeros (0, 0.0, 0.00...).
+        out_byte(st, 48);
+        let zexp: i64 = expv - fraclen;
+        if zexp < 0 {
+            out_byte(st, 46);
+            let z: i64 = 0 - zexp;
+            let zi: i64 = 0;
+            while zi < z {
+                out_byte(st, 48);
+                zi = zi + 1;
+            }
+        };
+        st_set(st, 17, mark);
+        return 0;
+    };
+    let prec: u64 = total - lead;
+    let exp10: i64 = expv - fraclen;
+    let adj: i64 = exp10 + (prec as i64) - 1;
+    if adj >= (prec as i64) || adj < -6 {
+        out_byte(st, scratch_get(st, mark + lead));
+        if prec > 1 {
+            out_byte(st, 46);
+            i = 1;
+            while i < prec {
+                out_byte(st, scratch_get(st, mark + lead + i));
+                i = i + 1;
+            }
+        };
+        out_byte(st, 69);
+        if adj < 0 {
+            out_byte(st, 45);
+            print_i64_digits(st, 0 - adj);
+        };
+        if adj >= 0 {
+            out_byte(st, 43);
+            print_i64_digits(st, adj);
+        };
+        st_set(st, 17, mark);
+        return 0;
+    };
+    if exp10 >= 0 {
+        i = 0;
+        while i < prec {
+            out_byte(st, scratch_get(st, mark + lead + i));
+            i = i + 1;
+        }
+        let z: i64 = 0;
+        while z < exp10 {
+            out_byte(st, 48);
+            z = z + 1;
+        }
+        st_set(st, 17, mark);
+        return 0;
+    };
+    let point: i64 = (prec as i64) + exp10;
+    if point > 0 {
+        i = 0;
+        while i < (point as u64) {
+            out_byte(st, scratch_get(st, mark + lead + i));
+            i = i + 1;
+        }
+        out_byte(st, 46);
+        while i < prec {
+            out_byte(st, scratch_get(st, mark + lead + i));
+            i = i + 1;
+        }
+        st_set(st, 17, mark);
+        return 0;
+    };
+    out_byte(st, 48);
+    out_byte(st, 46);
+    let z: i64 = 0 - point;
+    let zi: i64 = 0;
+    while zi < z {
+        out_byte(st, 48);
+        zi = zi + 1;
+    }
+    i = 0;
+    while i < prec {
+        out_byte(st, scratch_get(st, mark + lead + i));
+        i = i + 1;
+    }
+    st_set(st, 17, mark);
+    return 0;
+}
+
+fn print_i64_digits(st: ptr, v: i64) -> i32 {
+    let mark: u64 = st_get(st, 17);
+    let tmp: i64 = v;
+    if tmp == 0 {
+        out_byte(st, 48);
+        return 0;
+    };
+    let n: u64 = 0;
+    while tmp > 0 {
+        scratch_push(st, 48 + ((tmp % 10) as u64));
+        tmp = tmp / 10;
+        n = n + 1;
+    }
+    let i: u64 = n;
+    while i > 0 {
+        i = i - 1;
+        out_byte(st, scratch_get(st, mark + i));
+    }
+    st_set(st, 17, mark);
+    return 0;
+}
+
+fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
+    let t: u64 = node_get(st, v, 0);
+    let compact: u64 = st_get(st, 33) & 1;
+    if t == 0 {
+        let mark: u64 = st_get(st, 17);
+        scratch_push(st, 110);
+        scratch_push(st, 117);
+        scratch_push(st, 108);
+        scratch_push(st, 108);
+        let i: u64 = 0;
+        while i < 4 {
+            out_byte(st, scratch_get(st, mark + i));
+            i = i + 1;
+        }
+        st_set(st, 17, mark);
+        return 0;
+    };
+    if t == 1 {
+        out_byte(st, 102);
+        out_byte(st, 97);
+        out_byte(st, 108);
+        out_byte(st, 115);
+        out_byte(st, 101);
+        return 0;
+    };
+    if t == 2 {
+        out_byte(st, 116);
+        out_byte(st, 114);
+        out_byte(st, 117);
+        out_byte(st, 101);
+        return 0;
+    };
+    if t == 3 {
+        let aoff: u64 = node_get(st, v, 1);
+        let aend: u64 = node_get(st, v, 2);
+        let src: u64 = node_get(st, v, 3);
+        let base: ptr = in_ptr(st);
+        if src == 1 { base = ftext_ptr(st); };
+        if src == 2 || src == 3 { base = strs_buf(st); };
+        if src == 3 {
+            let p: ptr = OFFSET_PTR(base, aoff);
+            return out_bytes(st, p, aend - aoff);
+        };
+        return print_number(st, base, aoff, aend);
+    };
+    if t == 4 {
+        return print_escaped(st, node_get(st, v, 1), node_get(st, v, 2));
+    };
+    if t == 5 {
+        let start: u64 = node_get(st, v, 1);
+        let count: u64 = node_get(st, v, 2);
+        out_byte(st, 91);
+        if count == 0 {
+            out_byte(st, 93);
+            return 0;
+        };
+        let i: u64 = 0;
+        while i < count {
+            if i > 0 { out_byte(st, 44); };
+            if compact == 0 {
+                out_byte(st, 10);
+                out_indent(st, depth + 1);
+            };
+            print_value(st, ld64(childs_buf(st), start + i), depth + 1);
+            i = i + 1;
+        }
+        if compact == 0 {
+            out_byte(st, 10);
+            out_indent(st, depth);
+        };
+        out_byte(st, 93);
+        return 0;
+    };
+    if t == 6 {
+        let start: u64 = node_get(st, v, 1);
+        let count: u64 = node_get(st, v, 2);
+        out_byte(st, 123);
+        if count == 0 {
+            out_byte(st, 125);
+            return 0;
+        };
+        let i: u64 = 0;
+        while i < count {
+            if i > 0 { out_byte(st, 44); };
+            if compact == 0 {
+                out_byte(st, 10);
+                out_indent(st, depth + 1);
+            };
+            let koff: u64 = ld64(pairs_buf(st), (start + i) * 3);
+            let klen: u64 = ld64(pairs_buf(st), (start + i) * 3 + 1);
+            print_escaped(st, koff, klen);
+            out_byte(st, 58);
+            if compact == 0 { out_byte(st, 32); };
+            print_value(st, ld64(pairs_buf(st), (start + i) * 3 + 2), depth + 1);
+            i = i + 1;
+        }
+        if compact == 0 {
+            out_byte(st, 10);
+            out_indent(st, depth);
+        };
+        out_byte(st, 125);
+        return 0;
+    };
+    return 0;
+}
+
+fn print_result(st: ptr, v: u64) -> i32 {
+    let raw: u64 = st_get(st, 33) & 2;
+    if raw != 0 && node_get(st, v, 0) == 4 {
+        let off: u64 = node_get(st, v, 1);
+        let n: u64 = node_get(st, v, 2);
+        let p: ptr = OFFSET_PTR(strs_buf(st), off);
+        out_bytes(st, p, n);
+        out_byte(st, 10);
+        return 0;
+    };
+    print_value(st, v, 0);
+    out_byte(st, 10);
+    return 0;
+}
+
+// ---- Driver ----
+
+fn reset_value_arenas(st: ptr) -> i32 {
+    st_set(st, 5, 0);
+    st_set(st, 8, 0);
+    st_set(st, 11, 0);
+    st_set(st, 14, 0);
+    st_set(st, 17, 0);
+    st_set(st, 36, 0);
+    list_set_len(st, 0, 0);
+    list_set_len(st, 1, 0);
+    list_set_len(st, 2, 0);
+    let n: u64 = node_new(st, 0, 0, 0, 0);
+    st_set(st, 35, n);
+    let f: u64 = node_new(st, 1, 0, 0, 0);
+    st_set(st, 42, f);
+    let t: u64 = node_new(st, 2, 0, 0, 0);
+    st_set(st, 41, t);
+    return 0;
+}
+
+// Process one input buffer as a stream of JSON values.
+// Returns 0 on success, 5 on parse/runtime error.
+fn process_stream(st: ptr) -> i32 {
+    let status: i32 = 0;
+    let done: i32 = 0;
+    while done == 0 {
+        skip_ws(st);
+        if st_get(st, 2) >= st_get(st, 1) { done = 1; continue; };
+        reset_value_arenas(st);
+        st_set(st, 34, 0);
+        let root: u64 = parse_value(st);
+        if st_get(st, 34) != 0 {
+            err_msg(2);
+            return 5;
+        };
+        eval(st, st_get(st, 49), root, 0);
+        if st_get(st, 34) != 0 {
+            err_msg(3);
+            status = 5;
+            st_set(st, 34, 0);
+            continue;
+        };
+        let n: u64 = list_len(st, 0);
+        let i: u64 = 0;
+        while i < n {
+            print_result(st, list_get(st, 0, i));
+            i = i + 1;
+        }
+    }
+    return status;
+}
+
+fn sajq_run(argc: i32, argv: ptr) -> i32 {
+    let nil: ptr = null_pointer();
+    let st: ptr = malloc(402653184);
+    if st == nil { return 5; };
+    let i: u64 = 0;
+    while i < 64 {
+        st_set(st, i, 0);
+        i = i + 1;
+    }
+    st_set(st, 37, standard_output() as u64);
+    let total: u64 = argc as u64;
+    let index: u64 = 1;
+    let flags: u64 = 0;
+    let parsing_flags: i32 = 1;
+    while index < total && parsing_flags != 0 {
+        let arg: ptr = arg_at(argv, index);
+        if AT_BYTE(arg, 0) != 45 || AT_BYTE(arg, 1) == 0 { parsing_flags = 0; continue; };
+        if AT_BYTE(arg, 1) == 45 && AT_BYTE(arg, 2) == 0 {
+            index = index + 1;
+            parsing_flags = 0;
+            continue;
+        };
+        let off: u64 = 1;
+        let bad: i32 = 0;
+        while AT_BYTE(arg, off) != 0 {
+            let o: u64 = AT_BYTE(arg, off);
+            if o == 99 { flags = flags | 1; };
+            if o == 114 { flags = flags | 2; };
+            if o != 99 && o != 114 { bad = 1; };
+            off = off + 1;
+        }
+        if bad != 0 {
+            err_msg(0);
+            return 2;
+        };
+        index = index + 1;
+    }
+    st_set(st, 33, flags);
+    if index >= total {
+        err_msg(0);
+        return 2;
+    };
+    let ftext: ptr = arg_at(argv, index);
+    index = index + 1;
+    st_set(st, 51, ftext as u64);
+    st_set(st, 22, strlen(ftext));
+    st_set(st, 23, 0);
+    st_set(st, 20, 0);
+    st_set(st, 40, 0);
+    st_set(st, 47, 0);
+    st_set(st, 34, 0);
+    let root_ast: u64 = parse_filter(st);
+    if st_get(st, 34) != 0 {
+        err_msg(1);
+        return 3;
+    };
+    f_skip_ws(st);
+    if st_get(st, 23) < st_get(st, 22) {
+        err_msg(1);
+        return 3;
+    };
+    st_set(st, 49, root_ast);
+    let status: i32 = 0;
+    if index >= total {
+        let size: u64 = 0;
+        let buf: ptr = read_all(standard_input(), &size);
+        if buf == nil { return 5; };
+        st_set(st, 52, buf as u64);
+        st_set(st, 1, size);
+        st_set(st, 2, 0);
+        status = process_stream(st);
+    };
+    while index < total {
+        let path: ptr = arg_at(argv, index);
+        let file: ptr = open_input(path);
+        if file == nil {
+            err_msg(4);
+            status = 5;
+            index = index + 1;
+            continue;
+        };
+        let size: u64 = 0;
+        let buf: ptr = read_all(file, &size);
+        fclose(file);
+        if buf == nil {
+            err_msg(4);
+            status = 5;
+            index = index + 1;
+            continue;
+        };
+        st_set(st, 52, buf as u64);
+        st_set(st, 1, size);
+        st_set(st, 2, 0);
+        let r: i32 = process_stream(st);
+        if r != 0 { status = r; };
+        free(buf);
+        index = index + 1;
+    }
+    fflush(standard_output());
+    return status;
+}
