@@ -257,7 +257,7 @@ def main():
             timings = []
             for index in range(args.repeats + 1):
                 start = time.perf_counter_ns()
-                run(['sh', 'build.sh', backend], ROOT, capture_output=True, check=True)
+                run(['python3', 'build.py', backend], ROOT, capture_output=True, check=True)
                 if index:
                     timings.append((time.perf_counter_ns() - start) / 1e6)
             print(f'{backend}: {statistics.median(timings):.2f} ms median', flush=True)

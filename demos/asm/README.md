@@ -4,8 +4,10 @@ A literal-search tool written in SA/SLA (`sagrep.sla`), with a small C platform 
 
 ## Build
 
-    sh build.sh llvm    # LLVM backend -> ./sagrep
-    sh build.sh asm     # asm backend -> ./sagrep-asm
+    python3 build.py llvm   # LLVM backend -> ./sagrep
+    python3 build.py asm    # asm backend -> ./sagrep-asm
+
+`build.py` mirrors `build.sh` step for step; either entry point works (`sh build.sh llvm|asm`).
 
 Toolchain paths default to the 25027 box layout and can be overridden with `SA_SLA` (SLA frontend) and `SA_NATIVE` (native backend) environment variables.
 
@@ -20,4 +22,4 @@ Reads stdin when no file is given. Output and exit codes follow grep conventions
 
 ## Verification
 
-`verify.py` runs correctness comparisons against GNU grep and same-window benchmarks against ripgrep / bgrep. `RESULT.md` is the measurement record. See the sala topic "sagrep" for the honest performance summary: on a clean 8-core box it beats ripgrep 14.1.0 in every measured cell and bgrep 0.1.7 in 7 of 8 cells; the low-hit cell still loses and optimisation is paused pending instruction. It is not claimed to beat bgrep everywhere.
+`verify.py` runs correctness comparisons against GNU grep and same-window benchmarks against ripgrep / bgrep. `RESULT.md` is the measurement record. The opening chapter of `RESULT.md` is the asm sagrep vs bgrep 0.1.7 comparison measured on an idle 8-core box (25024, 2026-12-12): the asm binary wins all eight benchmark cells, while a paired zero-hit pure-miss scan cell still loses to bgrep by 12.8% and is reported there as a known weak spot. It is not claimed to beat bgrep on every corpus.
