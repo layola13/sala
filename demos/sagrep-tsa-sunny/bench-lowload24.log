@@ -1,0 +1,42 @@
+grep (GNU grep) 3.11
+ripgrep 14.1.0
+x86_64 AMD EPYC 7B12, 8 logical CPUs, affinity 8
+load before: (0.4140625, 0.375, 0.37255859375)
+| Corpus | Tool | Median wall (ms) | MB/s | wall / rg |
+|---|---|---:|---:|---:|
+| 100 MB low | sagrep24e | 13.310 | 7513.1 | 0.84× |
+| 100 MB low | grep | 15.575 | 6420.3 | 0.99× |
+| 100 MB low | rg | 15.757 | 6346.6 | 1.00× |
+| 100 MB low | sagrep24e -j1 | 21.445 | 4663.1 | 1.36× |
+| 100 MB high | sagrep24e | 65.408 | 1528.9 | 0.73× |
+| 100 MB high | grep | 93.178 | 1073.2 | 1.04× |
+| 100 MB high | rg | 89.832 | 1113.2 | 1.00× |
+| 100 MB high | sagrep24e -j1 | 90.216 | 1108.5 | 1.00× |
+| 100 MB high / -c | sagrep24e | 17.171 | 5823.8 | 0.31× |
+| 100 MB high / -c | grep | 43.911 | 2277.3 | 0.80× |
+| 100 MB high / -c | rg | 55.120 | 1814.2 | 1.00× |
+| 100 MB high / -c | sagrep24e -j1 | 44.906 | 2226.9 | 0.81× |
+| 100 MB high / -i | sagrep24e | 87.049 | 1148.8 | 0.61× |
+| 100 MB high / -i | grep | 91.783 | 1089.5 | 0.64× |
+| 100 MB high / -i | rg | 142.631 | 701.1 | 1.00× |
+| 100 MB high / -i | sagrep24e -j1 | 173.461 | 576.5 | 1.22× |
+| sci src / -r | sagrep24e | 8.132 | 1221.2 | 0.84× |
+| sci src / -r | grep | 14.019 | 708.4 | 1.45× |
+| sci src / -r | rg | 9.673 | 1026.6 | 1.00× |
+| sci src / -r | rg -j1 | 12.479 | 795.8 | 1.29× |
+| sci src / -r | sagrep24e -j1 | 15.109 | 657.3 | 1.56× |
+| 5000 small files / -r | sagrep24e | 11.416 | 388.3 | 0.61× |
+| 5000 small files / -r | grep | 31.090 | 142.6 | 1.67× |
+| 5000 small files / -r | rg | 18.632 | 237.9 | 1.00× |
+| 5000 small files / -r | rg -j1 | 37.518 | 118.2 | 2.01× |
+| 5000 small files / -r | sagrep24e -j1 | 26.546 | 167.0 | 1.42× |
+| sci src / -l | sagrep24e | 6.859 | — | 0.79× |
+| sci src / -l | grep | 8.988 | — | 1.04× |
+| sci src / -l | rg | 8.680 | — | 1.00× |
+| sci src / -l | rg -j1 | 9.690 | — | 1.12× |
+| sci src / -l | sagrep24e -j1 | 9.566 | — | 1.10× |
+| sci src / --files | sagrep24e | 3.349 | — | 0.54× |
+| sci src / --files | rg | 6.148 | — | 1.00× |
+| sci src / --files | rg -j1 | 2.962 | — | 0.48× |
+sci src: 525 files, 9931009 bytes
+load after: (1.40771484375, 0.6044921875, 0.44873046875)

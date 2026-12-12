@@ -32,5 +32,20 @@
 <tr><td>--files</td><td>0.495x</td><td>wins</td></tr>
 </table>
 <p>Honest summary: 7 of 8 cells beat bgrep 0.1.7; the low-hit cell still loses by about 5%. Several cells are within noise of parity and have flipped sign between runs, so this is <strong>not</strong> a 100% win and is not claimed as one. Further optimisation is paused pending instruction.</p>
+
+<h2>tsa frontend (TypeScript, 2026-12-12)</h2>
+<p>The same spec implemented in tsa (<code>sagrep.ts</code> via the tsgosa translator + HOST_PRELUDE; source in this repo under <code>demos/sagrep-tsa-sunny/</code>, translator landed on tsgosa main <code>e91e0686</code>). Method: low-load 25024 box (AMD EPYC 7B12, 8 cores, load 0.41), <code>verify.py bench --repeats 15</code>, same-window medians, ratio = sagrep-tsa wall / ripgrep 14.1.0 <code>-j8</code> wall. Correctness: <code>verify.py check</code> all pass.</p>
+<table>
+<tr><th>Cell</th><th>sagrep-tsa median</th><th>/ rg -j8</th></tr>
+<tr><td>100 MB low-hit</td><td>13.31 ms</td><td>0.84x</td></tr>
+<tr><td>100 MB high-hit</td><td>65.41 ms</td><td>0.73x</td></tr>
+<tr><td>100 MB high-hit -c</td><td>17.17 ms</td><td>0.31x</td></tr>
+<tr><td>100 MB high-hit -i</td><td>87.05 ms</td><td>0.61x</td></tr>
+<tr><td>sci/src -r</td><td>8.13 ms</td><td>0.84x</td></tr>
+<tr><td>5000 small files -r</td><td>11.42 ms</td><td>0.61x</td></tr>
+<tr><td>sci/src -l</td><td>6.86 ms</td><td>0.79x</td></tr>
+<tr><td>sci/src --files</td><td>3.35 ms</td><td>0.54x</td></tr>
+</table>
+<p>All eight cells &le;0.84x vs rg -j8. Honest notes: the 25024 sci corpus is 525 files / 9.93 MB (25027: 507 / 9.10 MB); the binary was built natively on 25024 with sa 0.1.8 and the generated .sa carries one cmdline libc open/read portability patch (kernel untouched); see <code>demos/sagrep-tsa-sunny/RESULT-SAGREP-LOWLOAD24.md</code>.</p>
 </body>
 </html>

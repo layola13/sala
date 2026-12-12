@@ -32,5 +32,20 @@
 <tr><td>--files</td><td>0.495x</td><td>赢</td></tr>
 </table>
 <p>如实总结：8 格赢 bgrep 0.1.7 七格；低命中格仍输约 5%。多格在噪声边缘、不同轮次曾互翻，因此这<strong>不是</strong> 100% 跑赢，也不如此声称。后续优化暂停、等指令。</p>
+
+<h2>tsa 端（TypeScript 前端，2026-12-12）</h2>
+<p>同一规格的 tsa 实现（<code>sagrep.ts</code>，经 tsgosa 翻译器 + HOST_PRELUDE，源码在本仓库 <code>demos/sagrep-tsa-sunny/</code>，翻译器已落 tsgosa main <code>e91e0686</code>）。方法：25024 低载盒（AMD EPYC 7B12，8 核，load 0.41），<code>verify.py bench --repeats 15</code>，同窗中位数，比值 = sagrep-tsa 墙钟 / ripgrep 14.1.0 <code>-j8</code> 墙钟。正确性 <code>verify.py check</code> 全过。</p>
+<table>
+<tr><th>格</th><th>sagrep-tsa 中位数</th><th>/ rg -j8</th></tr>
+<tr><td>100 MB 低命中</td><td>13.31 ms</td><td>0.84x</td></tr>
+<tr><td>100 MB 高命中</td><td>65.41 ms</td><td>0.73x</td></tr>
+<tr><td>100 MB 高命中 -c</td><td>17.17 ms</td><td>0.31x</td></tr>
+<tr><td>100 MB 高命中 -i</td><td>87.05 ms</td><td>0.61x</td></tr>
+<tr><td>sci/src -r</td><td>8.13 ms</td><td>0.84x</td></tr>
+<tr><td>5000 小文件 -r</td><td>11.42 ms</td><td>0.61x</td></tr>
+<tr><td>sci/src -l</td><td>6.86 ms</td><td>0.79x</td></tr>
+<tr><td>sci/src --files</td><td>3.35 ms</td><td>0.54x</td></tr>
+</table>
+<p>八格全部 ≤0.84x（对 rg -j8）。如实注：25024 的 sci 语料为 525 文件 / 9.93 MB，与 25027 的 507 / 9.10 MB 略异；二进制在 25024 本地以 sa 0.1.8 构建，生成 .sa 带一处 cmdline libc open/read 可移植补丁（内核未改），细节见 <code>demos/sagrep-tsa-sunny/RESULT-SAGREP-LOWLOAD24.md</code>。</p>
 </body>
 </html>
