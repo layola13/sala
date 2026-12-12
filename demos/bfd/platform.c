@@ -1,0 +1,403 @@
+/* Minimal C platform shim for safd: process entry, directory/stat
+ * primitives, child execution, clock and literal strings. All search
+ * logic (pattern engines, ignore rules, filtering, output) lives in
+ * safd.sla. */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+
+extern int sla__safd_run(int argc, char **argv);
+
+int main(int argc, char **argv)
+{
+    return sla__safd_run(argc, argv);
+}
+
+char *arg_at(char **argv, unsigned long index) { return argv[index]; }
+FILE *standard_output(void) { return stdout; }
+void *null_pointer(void) { return NULL; }
+void *resize_buffer(void *buf, unsigned long size) { return realloc(buf, size); }
+
+void out_init(void)
+{
+    setvbuf(stdout, NULL, _IOFBF, 1048576);
+}
+
+void err_write(const char *buf, unsigned long len)
+{
+    fwrite(buf, 1, len, stderr);
+}
+
+/* Literal string table. Ids are shared with safd.sla (LIT_* constants
+ * there mirror these indexes). */
+static const char *const LITERALS[] = {
+    "safd 0.1.0\n",                                                     /* 0 version */
+    "usage: safd [OPTIONS] [PATTERN] [PATH...]\n",                      /* 1 */
+    "safd: ",                                                           /* 2 */
+    ": no such file or directory\n",                                    /* 3 */
+    ": is not a directory\n",                                           /* 4 */
+    "the pattern holds a path separator, so it can only match a whole path; add -p/--full-path\n", /* 5 */
+    "regex compile error\n",                                            /* 6 */
+    "glob compile error\n",                                             /* 7 */
+    "bad command line\n",                                               /* 8 */
+    "a value is required but none was supplied\n",                      /* 9 */
+    "unexpected argument\n",                                            /* 10 */
+    "invalid value\n",                                                  /* 11 */
+    "not a valid date or duration\n",                                   /* 12 */
+    "not a git repository\n",                                           /* 13 */
+    ": could not run command\n",                                          /* 14 */
+    "ls",                                                               /* 15 */
+    "-l",                                                               /* 16 */
+    "-h",                                                               /* 17 */
+    ".fdignore",                                                        /* 18 */
+    ".ignore",                                                          /* 19 */
+    ".gitignore",                                                       /* 20 */
+    ".git",                                                             /* 21 */
+    "info/exclude",                                                     /* 22 */
+    "HOME",                                                             /* 23 */
+    "XDG_CONFIG_HOME",                                                  /* 24 */
+    "NO_COLOR",                                                         /* 25 */
+    "git/ignore",                                                       /* 26 */
+    ".config/git/ignore",                                               /* 27 */
+    "gitdir:",                                                          /* 28 */
+    "index",                                                            /* 29 */
+    "\x1b[1;32m",                                                       /* 30 color on */
+    "\x1b[0m",                                                          /* 31 color off */
+    "warning: path too deep, skipping\n",                               /* 32 */
+    "cannot read directory\n",                                          /* 33 */
+    "safd: a minimal fd-compatible file finder (Blood bfd target probe).\n"
+    "usage: safd [OPTIONS] [PATTERN] [PATH...]\n"
+    "  -e, --extension EXT     only entries with this extension (repeatable)\n"
+    "  -t, --type TYPE         f|file, d|directory|dir, l|symlink, x|executable, e|empty,\n"
+    "                          s|socket, p|pipe, b|block-device, c|char-device (repeatable)\n"
+    "  -d, --max-depth N       do not descend deeper than N\n"
+    "      --min-depth N       only entries at least N deep\n"
+    "      --exact-depth N     only entries exactly N deep\n"
+    "  -H, --hidden            include hidden entries\n"
+    "  -I, --no-ignore         do not read .fdignore, .gitignore, .ignore or .git/info/exclude\n"
+    "      --no-ignore-vcs     keep .ignore and .fdignore, skip .gitignore/.git/info/exclude\n"
+    "  -u, --unrestricted      -H -I\n"
+    "  -L, --follow            follow symbolic links\n"
+    "      --no-follow         do not follow symbolic links (default)\n"
+    "  -E, --exclude GLOB      skip entries matching GLOB (repeatable)\n"
+    "  -C, --base-directory DIR   run the search from DIR (records print relative to it)\n"
+    "      --tracked           list Git's tracked files under each PATH (reads .git/index)\n"
+    "      --and PATTERN       also require PATTERN (repeatable)\n"
+    "  -S, --size SPEC         only files of this size: [+|-]N[b|k|m|g|t|ki|mi|gi|ti] (repeatable)\n"
+    "      --changed-within WHEN   only entries modified in the last WHEN or after a date\n"
+    "      --changed-before WHEN   only entries modified before that same kind of WHEN\n"
+    "  -x, --exec CMD...       run CMD once per result instead of printing it\n"
+    "  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n"
+    "  -j, --threads N         accepted for compatibility (search is serial)\n"
+    "  -1                      stop after the first result\n"
+    "  -l, --list-details      list results like 'ls -l -h'\n"
+    "      --max-results N     stop after N results\n"
+    "      --prune             do not descend into directories that match\n"
+    "      --one-file-system   do not cross filesystem boundaries\n"
+    "  -F, --fixed-strings     PATTERN is a plain substring\n"
+    "  -g, --glob              PATTERN is a shell glob\n"
+    "  -p, --full-path         match the full absolute path\n"
+    "  -i, --ignore-case       fold case (default: smart case)\n"
+    "  -s, --case-sensitive    never fold case\n"
+    "  -0, --print0            end each path with NUL\n"
+    "  -a, --absolute-path     print absolute paths\n"
+    "      --strip-cwd-prefix[=auto|always|never]  drop a leading ./ (default: auto)\n"
+    "  -c, --color WHEN        never, always or auto\n"
+    "  -q, --quiet             no output; stop at the first match\n"
+    "      --has-results       alias for --quiet: exit 1 when nothing matched\n"
+    "      --show-errors       report entries the walk could not read\n"
+    "  -h, --help              this text\n"
+    "  -V, --version           the version\n",                           /* 34 help */
+    "unexpected argument '",                                            /* 35 */
+    "' found\n",                                                        /* 36 */
+    "invalid value '",                                                  /* 37 */
+    "' for '",                                                          /* 38 */
+    "'\n",                                                              /* 39 */
+    "a value is required for '",                                        /* 40 */
+    "' but none was supplied\n",                                        /* 41 */
+    "conflicting options\n",                                            /* 42 */
+    "exec requires a command\n",                                        /* 43 */
+    "pattern error\n",                                                  /* 44 */
+    ": cannot change directory\n",                                      /* 45 */
+    "ignore-case",                                                      /* 46 */
+    "case-sensitive",                                                   /* 47 */
+    ".gitconfig",                                                       /* 48 */
+    "no-follow",                                                        /* 49 */
+    "max-count",                                                        /* 50 */
+    "hidden",                                                           /* 51 */
+    "no-ignore",                                                        /* 52 */
+    "no-ignore-vcs",                                                    /* 53 */
+    "follow",                                                           /* 54 */
+    "full-path",                                                        /* 55 */
+    "fixed-strings",                                                    /* 56 */
+    "glob",                                                             /* 57 */
+    "absolute-path",                                                    /* 58 */
+    "print0",                                                           /* 59 */
+    "quiet",                                                            /* 60 */
+    "has-results",                                                      /* 61 */
+    "show-errors",                                                      /* 62 */
+    "list-details",                                                     /* 63 */
+    "exec",                                                             /* 64 */
+    "exec-batch",                                                       /* 65 */
+    "prune",                                                            /* 66 */
+    "one-file-system",                                                  /* 67 */
+    "type",                                                             /* 68 */
+    "extension",                                                        /* 69 */
+    "exclude",                                                          /* 70 */
+    "max-depth",                                                        /* 71 */
+    "min-depth",                                                        /* 72 */
+    "exact-depth",                                                      /* 73 */
+    "max-results",                                                      /* 74 */
+    "changed-within",                                                   /* 75 */
+    "changed-before",                                                   /* 76 */
+    "size",                                                             /* 77 */
+    "color",                                                            /* 78 */
+    "threads",                                                          /* 79 */
+    "base-directory",                                                   /* 80 */
+    "strip-cwd-prefix",                                                 /* 81 */
+    "and",                                                              /* 82 */
+    "tracked",                                                          /* 83 */
+    "help",                                                             /* 84 */
+    "version",                                                          /* 85 */
+    "unrestricted",                                                     /* 86 */
+    "ignore-case",                                                      /* 87 */
+    "case-sensitive",                                                   /* 88 */
+    "no-follow",                                                        /* 89 */
+    "file",                                                             /* 90 */
+    "directory",                                                        /* 91 */
+    "dir",                                                              /* 92 */
+    "symlink",                                                          /* 93 */
+    "executable",                                                       /* 94 */
+    "empty",                                                            /* 95 */
+    "socket",                                                           /* 96 */
+    "pipe",                                                             /* 97 */
+    "block-device",                                                     /* 98 */
+    "char-device",                                                      /* 99 */
+    "always",                                                           /* 100 */
+    "auto",                                                             /* 101 */
+    "never",                                                            /* 102 */
+};
+
+const char *lit(int id)
+{
+    if (id < 0 || id >= (int)(sizeof(LITERALS) / sizeof(LITERALS[0]))) return "";
+    return LITERALS[id];
+}
+
+void *dir_open(const char *path)
+{
+    return opendir(path);
+}
+
+/* Returns name length (>=0) for an entry, -1 at end of directory,
+ * -2 on error. dtype_out receives the raw d_type. Names longer than
+ * cap-1 are truncated (cap is 4096, above NAME_MAX). */
+long dir_next(void *dir, char *buf, unsigned long cap, unsigned long *dtype_out)
+{
+    struct dirent *ent;
+    errno = 0;
+    ent = readdir((DIR *)dir);
+    if (!ent) {
+        return errno ? -2 : -1;
+    }
+    size_t n = strlen(ent->d_name);
+    if (n >= cap) n = cap - 1;
+    memcpy(buf, ent->d_name, n);
+    buf[n] = '\0';
+    *dtype_out = (unsigned long)ent->d_type;
+    return (long)n;
+}
+
+void dir_close(void *dir)
+{
+    closedir((DIR *)dir);
+}
+
+static int fill_stat(const struct stat *st, unsigned long *out)
+{
+    out[0] = (unsigned long)st->st_mode;
+    out[1] = (unsigned long)st->st_size;
+    out[2] = (unsigned long)(long long)st->st_mtim.tv_sec;
+    out[3] = (unsigned long)st->st_mtim.tv_nsec;
+    out[4] = (unsigned long)st->st_dev;
+    out[5] = (unsigned long)st->st_ino;
+    out[6] = (unsigned long)st->st_nlink;
+    out[7] = 0;
+    return 0;
+}
+
+int lstat_info(const char *path, unsigned long *out)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0) return -1;
+    return fill_stat(&st, out);
+}
+
+int stat_info(const char *path, unsigned long *out)
+{
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    return fill_stat(&st, out);
+}
+
+char *read_file(const char *path, unsigned long *size_out)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file) return NULL;
+    size_t cap = 65536;
+    size_t len = 0;
+    char *buf = malloc(cap);
+    if (!buf) { fclose(file); return NULL; }
+    for (;;) {
+        if (len == cap) {
+            cap *= 2;
+            char *bigger = realloc(buf, cap);
+            if (!bigger) { free(buf); fclose(file); return NULL; }
+            buf = bigger;
+        }
+        size_t got = fread(buf + len, 1, cap - len, file);
+        len += got;
+        if (got == 0) break;
+    }
+    int bad = ferror(file);
+    fclose(file);
+    if (bad) { free(buf); return NULL; }
+    *size_out = len;
+    return buf;
+}
+
+void now_parts(unsigned long *out)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    out[0] = (unsigned long)(long long)ts.tv_sec;
+    out[1] = (unsigned long)ts.tv_nsec;
+}
+
+long getcwd_into(char *buf, unsigned long cap)
+{
+    if (!getcwd(buf, cap)) return -1;
+    return (long)strlen(buf);
+}
+
+int chdir_into(const char *path)
+{
+    return chdir(path) == 0 ? 0 : -1;
+}
+
+int isatty_out(void)
+{
+    return isatty(STDOUT_FILENO) ? 1 : 0;
+}
+
+long getenv_into(const char *name, char *buf, unsigned long cap)
+{
+    const char *v = getenv(name);
+    if (!v) return -1;
+    size_t n = strlen(v);
+    if (n >= cap) n = cap - 1;
+    memcpy(buf, v, n);
+    buf[n] = '\0';
+    return (long)n;
+}
+
+/* Run argv[0..count) with child stdout routed through a pipe (so the
+ * child never sees a tty on stdout), copying pipe output to our
+ * stdout. Returns the child exit status (0..255), 128+signal, or -1
+ * on spawn failure with *spawn_errno set. */
+int run_cmd(char **argv, unsigned long count, unsigned long *spawn_errno)
+{
+    (void)count;
+    fflush(stdout);
+    int outpipe[2];
+    int errpipe[2];
+    if (pipe(outpipe) != 0) { *spawn_errno = (unsigned long)errno; return -1; }
+    if (pipe2(errpipe, O_CLOEXEC) != 0) {
+        *spawn_errno = (unsigned long)errno;
+        close(outpipe[0]); close(outpipe[1]);
+        return -1;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        *spawn_errno = (unsigned long)errno;
+        close(outpipe[0]); close(outpipe[1]); close(errpipe[0]); close(errpipe[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        close(outpipe[0]);
+        close(errpipe[0]);
+        dup2(outpipe[1], STDOUT_FILENO);
+        close(outpipe[1]);
+        execvp(argv[0], argv);
+        int e = errno;
+        ssize_t w = write(errpipe[1], &e, sizeof(e));
+        (void)w;
+        _exit(127);
+    }
+    close(outpipe[1]);
+    close(errpipe[1]);
+    int child_errno = 0;
+    ssize_t got = read(errpipe[0], &child_errno, sizeof(child_errno));
+    close(errpipe[0]);
+    char buf[8192];
+    for (;;) {
+        ssize_t r = read(outpipe[0], buf, sizeof(buf));
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (r == 0) break;
+        fwrite(buf, 1, (size_t)r, stdout);
+    }
+    close(outpipe[0]);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) break;
+    }
+    if (got == (ssize_t)sizeof(child_errno) && child_errno != 0) {
+        *spawn_errno = (unsigned long)child_errno;
+        return -1;
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 1;
+}
+
+long long local_midnight_epoch(long long year, long long month, long long day)
+{
+    struct tm tmv;
+    memset(&tmv, 0, sizeof(tmv));
+    tmv.tm_year = (int)(year - 1900);
+    tmv.tm_mon = (int)(month - 1);
+    tmv.tm_mday = (int)day;
+    tmv.tm_isdst = -1;
+    return (long long)mktime(&tmv);
+}
+
+long long datetime_epoch(long long year, long long month, long long day,
+                         long long hour, long long minute, long long second,
+                         long long offset_sec, int has_offset)
+{
+    struct tm tmv;
+    memset(&tmv, 0, sizeof(tmv));
+    tmv.tm_year = (int)(year - 1900);
+    tmv.tm_mon = (int)(month - 1);
+    tmv.tm_mday = (int)day;
+    tmv.tm_hour = (int)hour;
+    tmv.tm_min = (int)minute;
+    tmv.tm_sec = (int)second;
+    tmv.tm_isdst = -1;
+    if (has_offset) {
+        return (long long)timegm(&tmv) - offset_sec;
+    }
+    return (long long)mktime(&tmv);
+}

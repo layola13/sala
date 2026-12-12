@@ -1,0 +1,20 @@
+CASE default ['', '.']
+ bfd: median=19.3ms min=12.4ms lines=333 sha=4b83dbe3c496 rc=0
+ fd: median=98.7ms min=25.1ms lines=333 sha=4b83dbe3c496 rc=0
+ safd-llvm: median=175.6ms min=100.0ms lines=333 sha=4b83dbe3c496 rc=0
+ safd-asm: median=177.7ms min=96.3ms lines=333 sha=4b83dbe3c496 rc=0
+CASE hidden-ignore ['-H', '-I', '', '.']
+ bfd: median=82.6ms min=14.3ms lines=390 sha=a8266fc0c4e3 rc=0
+ fd: median=182.8ms min=94.3ms lines=390 sha=a8266fc0c4e3 rc=0
+ safd-llvm: median=89.4ms min=14.9ms lines=390 sha=a8266fc0c4e3 rc=0
+ safd-asm: median=187.1ms min=14.9ms lines=390 sha=a8266fc0c4e3 rc=0
+CASE ext-txt ['-e', 'txt', '.']
+ bfd: median=85.2ms min=10.0ms lines=32 sha=09a6f65b4351 rc=0
+ fd: median=97.9ms min=20.5ms lines=32 sha=09a6f65b4351 rc=0
+ safd-llvm: median=93.7ms min=15.3ms lines=32 sha=09a6f65b4351 rc=0
+ safd-asm: median=95.4ms min=89.9ms lines=32 sha=09a6f65b4351 rc=0
+CASE type-f ['-t', 'f', '', '.']
+ bfd: median=14.8ms min=9.7ms lines=45 sha=98a04a30d324 rc=0
+ fd: median=91.6ms min=21.0ms lines=45 sha=98a04a30d324 rc=0
+ safd-llvm: median=199.0ms min=97.1ms lines=45 sha=98a04a30d324 rc=0
+ safd-asm: median=193.7ms min=115.8ms lines=45 sha=98a04a30d324 rc=0

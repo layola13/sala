@@ -1,0 +1,16 @@
+ROUND1 cells=135 exact_same=109 rc_diff=0 stdout_diff=4 stderr_diff=22 asm_vs_llvm_diff=0
+ rc_diff: []
+ stdout_diff: ['exec-batch', 'exec-batch-noplaceholder', 'version', 'help']
+ stderr_diff: ['regex-slash', 'glob-path', 'type-bad', 'size-bad', 'changed-bad', 'bad-regex', 'bad-opt', 'owner', 'missing-root', 'mixed-roots', 'file-root', 'file-root-nomatch', 'strip-always-explicit', 'base-dir-missing', 'exec-fail', 'exec-notfound', 'quiet-exec', 'threads-bad', 'search-path', 'tracked-norepo', 'color-bad', 'unicode-dot']
+ asm_vs_llvm: []
+ROUND2 cells=103 exact_same=81 rc_diff=0 stdout_diff=1 stderr_diff=21 asm_vs_llvm_diff=0
+ rc_diff: []
+ stdout_diff: ['execbatch-empty']
+ stderr_diff: ['regex-backref', 'regex-lookahead', 'fixed-slash', 'changed-badunit', 'exec-self', 'execbatch-twice', 'strip-never-explicit', 'strip-auto-explicit', 'root-empty', 'opt-forms4', 'opt-missing-val', 'opt-depth-neg', 'opt-depth-abc', 'opt-exact-max', 'opt-list-quiet', 'opt-fd-exact', 'opt-fd-format', 'opt-fd-norequiregit', 'opt-fd-noignoreparent', 'tracked-fullpath', 'glob-doublestar-name']
+ asm_vs_llvm: []
+ROUND3 cells=55 exact_same=48 rc_diff=0 stdout_diff=0 stderr_diff=7 asm_vs_llvm_diff=0
+ rc_diff: []
+ stdout_diff: []
+ stderr_diff: ['regex-neglook3', 'regex-poslook', 'exact-min-conflict', 'opt-regex-override', 'opt-no-hidden', 'opt-ignore-override', 'root-symlink-file']
+ asm_vs_llvm: []
+detail written

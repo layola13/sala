@@ -1,0 +1,4527 @@
+@import "platform.sai"
+
+// safd: minimal fd-compatible file finder (Blood bfd target probe, muse 50994).
+// Subset mirrors bfd 0.1.2's fd-compatible surface: regex/fixed/glob patterns
+// with smart case, -t/-e/-S/--changed filters, gitignore-family rules with
+// require-git semantics, --tracked via .git/index, -x/-X/-l execution,
+// --prune, --one-file-system, -p/-a/-0/-c/-q output shaping. Serial walk
+// (readdir order); results compare after sorting, as with bfd/fd parallel
+// output. Excluded: --self-update (installer feature).
+//
+// One arena backs everything: state slots are u64s at offset 0 and each
+// region sits at a fixed offset with a fixed capacity. Overflow sets the
+// error slot instead of reallocating.
+//
+// Slots: 0 err, 1 flags (1 hidden, 2 no_ignore, 4 no_ignore_vcs, 8 follow,
+// 16 full_path, 32 print0, 64 absolute, 128 quiet, 256 prune, 512 onefs,
+// 1024 tracked, 2048 show_errors, 4096 color_on, 8192 explicit_roots),
+// 2 pattern mode (0 regex, 1 fixed, 2 glob), 3 case mode (0 smart,
+// 1 insensitive, 2 sensitive), 4 types mask, 5 types set, 6 max_depth,
+// 7 max_depth set, 8 min_depth, 9 exact_depth, 10 exact set, 11 max_results,
+// 12 result_count, 13 found, 14 stop_walk, 15 exec_failed, 16 strip mode
+// (0 auto, 1 always, 2 never), 17 strip set, 18 color mode (0 auto,
+// 1 always, 2 never), 19 within set, 20 within sec, 21 within nsec,
+// 22 before set, 23 before sec, 24 before nsec, 25 now sec, 26 now nsec,
+// 27 pattern off, 28 pattern len, 29 and count, 30 ext count, 31 size count,
+// 32 exclude count, 33 roots count, 34 base off, 35 base len, 36 base set,
+// 37 exec argc, 39 exec set (0 none, 1 -x, 2 -X, 3 -l), 40 cwd off,
+// 41 cwd len, 42 strs len, 43 rulestrs len, 44 resstrs len, 45 groups count,
+// 46 rules count, 47 prog len, 48 class count, 49 ranges len,
+// 50 results count, 51 tracked count, 52 index ptr bits, 53 index len,
+// 54 ancestor count, 55 names len, 56 path len, 57 rel len, 58 abs len,
+// 60 entries len, 61 root dev, 62 any root ok, 65 span start, 66 span end,
+// 67 span found, 68 main span start, 69 main span end, 70 main prog off,
+// 71 main prog len, 72 compile err, 74 tracked repo off, 75 tracked repo len,
+// 76 out file bits, 77 root abs off, 78 root abs len, 79 depth warned,
+// 82 patrec count, 83 max_results set, 84 execstrs len, 85 argv count,
+// 86 help flag, 87 version flag, 88 color span valid, 89 nfa gen,
+// 90 cp count, 91 tmp cp, 92 tmp width, 93 tmp a, 94 tmp b, 95 tmp c,
+// 96 rp pos, 97 rp len, 98 rp ptr bits, 99 rp flags (1 i, 2 s, 4 m, 8 x),
+// 100 ast len, 101 within raw off, 102 within raw len, 103 before raw off,
+// 104 before raw len, 105 exec x seen, 106 exec X seen, 107 min set,
+// 108 quiet set, 109 pattern set, 110 batch flushed count,
+// 111 saved span start, 112 saved span end, 113 target len tmp,
+// 114 stat ok flag, 115 lstat ok flag, 116 gitdir off, 117 gitdir len,
+// 118 repo root off, 119 repo root len, 120 in repo, 121 root stat dev,
+// 122 root stat ino, 123 walk open failed, 124 glob err, 125 patrec main idx
+
+fn st_get(st: ptr, slot: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(st, slot * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn st_set(st: ptr, slot: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(st, slot * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn ld64(base: ptr, idx: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(base, idx * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn sd64(base: ptr, idx: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(base, idx * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn region(st: ptr, off: u64) -> ptr {
+    return OFFSET_PTR(st, off);
+}
+
+fn path_buf(st: ptr) -> ptr { return region(st, 4096); }
+fn rel_buf(st: ptr) -> ptr { return region(st, 69632); }
+fn abs_buf(st: ptr) -> ptr { return region(st, 135168); }
+fn name_buf(st: ptr) -> ptr { return region(st, 200704); }
+fn tmp_buf(st: ptr) -> ptr { return region(st, 208896); }
+fn tmp2_buf(st: ptr) -> ptr { return region(st, 274432); }
+fn stat_buf(st: ptr) -> ptr { return region(st, 339968); }
+fn stat2_buf(st: ptr) -> ptr { return region(st, 344064); }
+fn strs_buf(st: ptr) -> ptr { return region(st, 1048576); }
+fn rulestrs_buf(st: ptr) -> ptr { return region(st, 34603008); }
+fn resstrs_buf(st: ptr) -> ptr { return region(st, 51380224); }
+fn names_buf(st: ptr) -> ptr { return region(st, 68157440); }
+fn entries_buf(st: ptr) -> ptr { return region(st, 76546048); }
+fn rules_buf(st: ptr) -> ptr { return region(st, 84934656); }
+fn groups_buf(st: ptr) -> ptr { return region(st, 89128960); }
+fn patrec_buf(st: ptr) -> ptr { return region(st, 90177536); }
+fn extrec_buf(st: ptr) -> ptr { return region(st, 90185728); }
+fn sizerec_buf(st: ptr) -> ptr { return region(st, 90193920); }
+fn exclrec_buf(st: ptr) -> ptr { return region(st, 90202112); }
+fn rootrec_buf(st: ptr) -> ptr { return region(st, 90210304); }
+fn execarg_buf(st: ptr) -> ptr { return region(st, 90218496); }
+fn prog_buf(st: ptr) -> ptr { return region(st, 100663296); }
+fn classes_buf(st: ptr) -> ptr { return region(st, 102760448); }
+fn ranges_buf(st: ptr) -> ptr { return region(st, 102891520); }
+fn ast_buf(st: ptr) -> ptr { return region(st, 103940096); }
+fn results_buf(st: ptr) -> ptr { return region(st, 104857600); }
+fn tracked_buf(st: ptr) -> ptr { return region(st, 121634816); }
+fn anc_buf(st: ptr) -> ptr { return region(st, 127926272); }
+fn cps_buf(st: ptr) -> ptr { return region(st, 128974848); }
+fn cpbyte_buf(st: ptr) -> ptr { return region(st, 129105920); }
+fn pcps_buf(st: ptr) -> ptr { return region(st, 129236992); }
+fn clist_buf(st: ptr) -> ptr { return region(st, 129368064); }
+fn cstart_buf(st: ptr) -> ptr { return region(st, 129892352); }
+fn nlist_buf(st: ptr) -> ptr { return region(st, 130416640); }
+fn nstart_buf(st: ptr) -> ptr { return region(st, 130940928); }
+fn visited_buf(st: ptr) -> ptr { return region(st, 131465216); }
+fn globmemo_buf(st: ptr) -> ptr { return region(st, 131989504); }
+fn argvbuild_buf(st: ptr) -> ptr { return region(st, 134217728); }
+fn execstrs_buf(st: ptr) -> ptr { return region(st, 142606336); }
+
+fn flag(st: ptr, bit: u64) -> i32 {
+    if st_get(st, 1) % (bit * 2) >= bit { return 1; };
+    return 0;
+}
+
+fn set_flag(st: ptr, bit: u64) -> i32 {
+    if flag(st, bit) == 0 { st_set(st, 1, st_get(st, 1) + bit); };
+    return 0;
+}
+
+fn clear_flag(st: ptr, bit: u64) -> i32 {
+    if flag(st, bit) != 0 { st_set(st, 1, st_get(st, 1) - bit); };
+    return 0;
+}
+
+fn bytes_eq(a: ptr, b: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(a, i) != AT_BYTE(b, i) { return 0; };
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn bytes_cmp(a: ptr, alen: u64, b: ptr, blen: u64) -> i64 {
+    let n: u64 = alen;
+    if blen < n { n = blen; };
+    let i: u64 = 0;
+    while i < n {
+        let x: u64 = AT_BYTE(a, i);
+        let y: u64 = AT_BYTE(b, i);
+        if x < y { return -1; };
+        if x > y { return 1; };
+        i = i + 1;
+    }
+    if alen < blen { return -1; };
+    if alen > blen { return 1; };
+    return 0;
+}
+
+fn span_eq_lit(p: ptr, n: u64, id: i32) -> i32 {
+    let s: ptr = lit(id);
+    if strlen(s) != n { return 0; };
+    return bytes_eq(p, s, n);
+}
+
+fn span_eq_word(p: ptr, n: u64, word: u64, wlen: u64) -> i32 {
+    if n != wlen { return 0; };
+    let i: u64 = 0;
+    let w: u64 = word;
+    while i < wlen {
+        if AT_BYTE(p, i) != w % 256 { return 0; };
+        w = w / 256;
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn strs_push(st: ptr, src: ptr, n: u64) -> u64 {
+    let off: u64 = st_get(st, 42);
+    if off + n > 33554432 { st_set(st, 0, 1); return off; };
+    memcpy(OFFSET_PTR(strs_buf(st), off), src, n);
+    st_set(st, 42, off + n);
+    return off;
+}
+
+fn strs_push_cstr(st: ptr, src: ptr) -> u64 {
+    return strs_push(st, src, strlen(src));
+}
+
+fn rulestrs_push(st: ptr, src: ptr, n: u64) -> u64 {
+    let off: u64 = st_get(st, 43);
+    if off + n > 16777216 { st_set(st, 0, 1); return off; };
+    memcpy(OFFSET_PTR(rulestrs_buf(st), off), src, n);
+    st_set(st, 43, off + n);
+    return off;
+}
+
+fn resstrs_push(st: ptr, src: ptr, n: u64) -> u64 {
+    let off: u64 = st_get(st, 44);
+    if off + n > 16777216 { st_set(st, 0, 1); return off; };
+    memcpy(OFFSET_PTR(resstrs_buf(st), off), src, n);
+    st_set(st, 44, off + n);
+    return off;
+}
+
+fn execstrs_push(st: ptr, src: ptr, n: u64) -> u64 {
+    let off: u64 = st_get(st, 84);
+    if off + n + 1 > 16777216 { st_set(st, 0, 1); return off; };
+    memcpy(OFFSET_PTR(execstrs_buf(st), off), src, n);
+    SET_BYTE(execstrs_buf(st), off + n, 0);
+    st_set(st, 84, off + n + 1);
+    return off;
+}
+
+fn execstrs_push_raw(st: ptr, src: ptr, n: u64) -> u64 {
+    let off: u64 = st_get(st, 84);
+    if off + n + 1 > 16777216 { st_set(st, 0, 1); return off; };
+    memcpy(OFFSET_PTR(execstrs_buf(st), off), src, n);
+    st_set(st, 84, off + n);
+    return off;
+}
+
+fn err_lit(id: i32) -> i32 {
+    let s: ptr = lit(id);
+    err_write(s, strlen(s));
+    return 0;
+}
+
+fn err_span(p: ptr, n: u64) -> i32 {
+    err_write(p, n);
+    return 0;
+}
+
+fn err_path_msg(p: ptr, n: u64, id: i32) -> i32 {
+    err_lit(2);
+    err_span(p, n);
+    err_lit(id);
+    return 0;
+}
+
+fn out_bytes(st: ptr, p: ptr, n: u64) -> i32 {
+    fwrite(p, 1, n, st_get(st, 76) as ptr);
+    return 0;
+}
+
+fn out_byte(st: ptr, b: u64) -> i32 {
+    fputc(b as i32, st_get(st, 76) as ptr);
+    return 0;
+}
+
+fn out_lit(st: ptr, id: i32) -> i32 {
+    let s: ptr = lit(id);
+    return out_bytes(st, s, strlen(s));
+}
+
+// Byte at position i of a span, 0 when out of range.
+fn sb(p: ptr, n: u64, i: u64) -> u64 {
+    if i >= n { return 0; };
+    return AT_BYTE(p, i);
+}
+
+fn is_digit_b(b: u64) -> i32 {
+    if b >= 48 && b <= 57 { return 1; };
+    return 0;
+}
+
+fn is_upper_ascii(b: u64) -> i32 {
+    if b >= 65 && b <= 90 { return 1; };
+    return 0;
+}
+
+fn is_lower_ascii(b: u64) -> i32 {
+    if b >= 97 && b <= 122 { return 1; };
+    return 0;
+}
+
+fn fold_byte(b: u64) -> u64 {
+    if is_upper_ascii(b) != 0 { return b + 32; };
+    return b;
+}
+
+// Unicode simple case folding (upper -> lower) for ASCII, Latin-1,
+// Greek and Cyrillic ranges; identity elsewhere.
+fn fold_cp(cp: u64) -> u64 {
+    if cp >= 65 && cp <= 90 { return cp + 32; };
+    if cp >= 192 && cp <= 222 && cp != 215 { return cp + 32; };
+    if cp == 376 { return 255; };
+    if cp >= 913 && cp <= 929 { return cp + 32; };
+    if cp >= 931 && cp <= 939 { return cp + 32; };
+    if cp >= 1024 && cp <= 1039 { return cp + 80; };
+    if cp >= 1040 && cp <= 1071 { return cp + 32; };
+    return cp;
+}
+
+fn raise_cp(cp: u64) -> u64 {
+    if cp >= 97 && cp <= 122 { return cp - 32; };
+    if cp >= 224 && cp <= 254 && cp != 247 { return cp - 32; };
+    if cp == 255 { return 376; };
+    if cp >= 945 && cp <= 961 { return cp - 32; };
+    if cp >= 963 && cp <= 971 { return cp - 32; };
+    if cp >= 1104 && cp <= 1119 { return cp - 80; };
+    if cp >= 1072 && cp <= 1103 { return cp - 32; };
+    return cp;
+}
+
+fn is_word_cp(cp: u64) -> i32 {
+    if cp >= 48 && cp <= 57 { return 1; };
+    if cp >= 65 && cp <= 90 { return 1; };
+    if cp >= 97 && cp <= 122 { return 1; };
+    if cp == 95 { return 1; };
+    return 0;
+}
+
+fn is_space_cp(cp: u64) -> i32 {
+    if cp == 32 || cp == 9 || cp == 10 || cp == 11 || cp == 12 || cp == 13 { return 1; };
+    return 0;
+}
+
+// Decode one UTF-8 codepoint at pos. Result in slots 91 (cp) and
+// 92 (width). Invalid bytes decode as the byte itself, width 1.
+fn decode_cp(st: ptr, p: ptr, n: u64, pos: u64) -> i32 {
+    let b0: u64 = AT_BYTE(p, pos);
+    st_set(st, 91, b0);
+    st_set(st, 92, 1);
+    if b0 < 128 { return 0; };
+    let need: u64 = 0;
+    let cp: u64 = 0;
+    let minv: u64 = 0;
+    if b0 >= 194 && b0 <= 223 { need = 2; cp = b0 - 192; minv = 128; };
+    if b0 >= 224 && b0 <= 239 { need = 3; cp = b0 - 224; minv = 2048; };
+    if b0 >= 240 && b0 <= 244 { need = 4; cp = b0 - 240; minv = 65536; };
+    if need == 0 { return 0; };
+    if pos + need > n { return 0; };
+    let i: u64 = 1;
+    let ok: i32 = 1;
+    while i < need {
+        let bx: u64 = AT_BYTE(p, pos + i);
+        if bx < 128 || bx > 191 { ok = 0; break; };
+        cp = cp * 64 + (bx - 128);
+        i = i + 1;
+    }
+    if ok == 0 { return 0; };
+    if cp < minv { return 0; };
+    if cp >= 55296 && cp <= 57343 { return 0; };
+    if cp > 1114111 { return 0; };
+    st_set(st, 91, cp);
+    st_set(st, 92, need);
+    return 0;
+}
+
+// Decode a whole span into cps_buf/cpbyte_buf. Returns cp count.
+fn decode_text(st: ptr, p: ptr, n: u64) -> u64 {
+    let pos: u64 = 0;
+    let cnt: u64 = 0;
+    while pos < n {
+        if cnt >= 16384 { break; };
+        decode_cp(st, p, n, pos);
+        sd64(cps_buf(st), cnt, st_get(st, 91));
+        sd64(cpbyte_buf(st), cnt, pos);
+        cnt = cnt + 1;
+        pos = pos + st_get(st, 92);
+    }
+    sd64(cpbyte_buf(st), cnt, n);
+    st_set(st, 90, cnt);
+    return cnt;
+}
+
+// Decode a pattern span into pcps_buf. Returns cp count.
+fn decode_pattern(st: ptr, p: ptr, n: u64) -> u64 {
+    let pos: u64 = 0;
+    let cnt: u64 = 0;
+    while pos < n {
+        if cnt >= 16384 { break; };
+        decode_cp(st, p, n, pos);
+        sd64(pcps_buf(st), cnt, st_get(st, 91));
+        cnt = cnt + 1;
+        pos = pos + st_get(st, 92);
+    }
+    return cnt;
+}
+
+fn has_upper_ascii(p: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    while i < n {
+        if is_upper_ascii(AT_BYTE(p, i)) != 0 { return 1; };
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Effective fold for a pattern under the global case mode.
+fn pattern_fold(st: ptr, p: ptr, n: u64) -> i32 {
+    let cm: u64 = st_get(st, 3);
+    if cm == 1 { return 1; };
+    if cm == 2 { return 0; };
+    if has_upper_ascii(p, n) != 0 { return 0; };
+    return 1;
+}
+
+// Parse an unsigned decimal integer (optional leading +). On success
+// returns 1 and value in slot 93. Saturates at 10^18.
+fn parse_u64_span(st: ptr, p: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    if n > 0 && AT_BYTE(p, 0) == 43 { i = 1; };
+    if i >= n { return 0; };
+    let v: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(p, i);
+        if is_digit_b(b) == 0 { return 0; };
+        if v < 1000000000000000000 { v = v * 10 + (b - 48); };
+        i = i + 1;
+    }
+    st_set(st, 93, v);
+    return 1;
+}
+
+// Parse a possibly fractional number: integer part in slot 93,
+// fraction numerator in slot 94, fraction scale in slot 95.
+fn parse_number_span(st: ptr, p: ptr, n: u64, pos_in: u64) -> u64 {
+    let i: u64 = pos_in;
+    let v: u64 = 0;
+    let any: i32 = 0;
+    while i < n && is_digit_b(AT_BYTE(p, i)) != 0 {
+        if v < 1000000000000000000 { v = v * 10 + (AT_BYTE(p, i) - 48); };
+        any = 1;
+        i = i + 1;
+    }
+    if any == 0 { return 0; };
+    let frac: u64 = 0;
+    let scale: u64 = 1;
+    if i < n && AT_BYTE(p, i) == 46 {
+        let j: u64 = i + 1;
+        let fany: i32 = 0;
+        while j < n && is_digit_b(AT_BYTE(p, j)) != 0 {
+            if scale < 1000000 {
+                frac = frac * 10 + (AT_BYTE(p, j) - 48);
+                scale = scale * 10;
+            };
+            fany = 1;
+            j = j + 1;
+        }
+        if fany != 0 { i = j; };
+    };
+    st_set(st, 93, v);
+    st_set(st, 94, frac);
+    st_set(st, 95, scale);
+    return i;
+}
+
+// ---- Regex engine (Thompson NFA, Pike VM with leftmost-first spans) ----
+// AST node (4 u64): [kind, a, b, c]
+//   0 char (a=cp, b=fold), 1 any (a=dotall), 2 class (a=class id),
+//   3 concat (a,b), 4 alt (a,b), 5 star (a, b=greedy), 6 plus (a, b=greedy),
+//   7 quest (a, b=greedy), 8 repeat (a, b=min, c=max|INF), 9 repeat_lazy,
+//   10 empty, 11 assert (a=kind), 12 neglook (a=class id)
+// Assert kinds: 0 start_text, 1 end_text, 2 start_line, 3 end_line,
+//   4 word_b, 5 not_word_b
+// Instruction (3 u64): [op, a, b]
+//   0 char (a=cp, b=next), 1 char_fold (a=folded cp, b=next),
+//   2 any (a=dotall, b=next), 3 class (a=class id, b=next),
+//   4 split (a=first, b=second), 5 jmp (a=next), 6 assert (a=kind, b=next),
+//   7 neglook (a=class id, b=next), 8 match
+// Class record (3 u64): [range start, range count, flags] flags: 1 negated,
+//   2 fold. Range (2 u64): [lo, hi].
+
+fn ast_new(st: ptr, kind: u64, a: u64, b: u64, c: u64) -> u64 {
+    let len: u64 = st_get(st, 100);
+    if len >= 32768 { st_set(st, 72, 1); return 0; };
+    sd64(ast_buf(st), len * 4, kind);
+    sd64(ast_buf(st), len * 4 + 1, a);
+    sd64(ast_buf(st), len * 4 + 2, b);
+    sd64(ast_buf(st), len * 4 + 3, c);
+    st_set(st, 100, len + 1);
+    return len;
+}
+
+fn ast_get(st: ptr, idx: u64, field: u64) -> u64 {
+    return ld64(ast_buf(st), idx * 4 + field);
+}
+
+fn class_new(st: ptr, negated: u64, fold: u64) -> u64 {
+    let id: u64 = st_get(st, 48);
+    if id >= 4096 { st_set(st, 72, 1); return 0; };
+    sd64(classes_buf(st), id * 3, st_get(st, 49));
+    sd64(classes_buf(st), id * 3 + 1, 0);
+    sd64(classes_buf(st), id * 3 + 2, negated + fold * 2);
+    st_set(st, 48, id + 1);
+    return id;
+}
+
+fn class_add_range(st: ptr, id: u64, lo: u64, hi: u64) -> i32 {
+    let rlen: u64 = st_get(st, 49);
+    if rlen >= 65536 { st_set(st, 72, 1); return 0; };
+    sd64(ranges_buf(st), rlen * 2, lo);
+    sd64(ranges_buf(st), rlen * 2 + 1, hi);
+    st_set(st, 49, rlen + 1);
+    sd64(classes_buf(st), id * 3 + 1, ld64(classes_buf(st), id * 3 + 1) + 1);
+    return 0;
+}
+
+fn class_add_posix(st: ptr, id: u64, p: ptr, n: u64) -> i32 {
+    if span_eq_word(p, n, 470121606241, 5) != 0 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 90); class_add_range(st, id, 97, 122); return 1; };
+    
+    if span_eq_word(p, n, 418364025953, 5) != 0 { class_add_range(st, id, 65, 90); class_add_range(st, id, 97, 122); return 1; };
+    if span_eq_word(p, n, 452739691361, 5) != 0 { class_add_range(st, id, 0, 127); return 1; };
+    if span_eq_word(p, n, 461413379170, 5) != 0 { class_add_range(st, id, 9, 9); class_add_range(st, id, 32, 32); return 1; };
+    if span_eq_word(p, n, 465776701027, 5) != 0 { class_add_range(st, id, 0, 31); class_add_range(st, id, 127, 127); return 1; };
+    if span_eq_word(p, n, 499984591204, 5) != 0 { class_add_range(st, id, 48, 57); return 1; };
+    if span_eq_word(p, n, 448562033255, 5) != 0 { class_add_range(st, id, 33, 126); return 1; };
+    if span_eq_word(p, n, 491328597868, 5) != 0 { class_add_range(st, id, 97, 122); return 1; };
+    if span_eq_word(p, n, 500068610672, 5) != 0 { class_add_range(st, id, 32, 126); return 1; };
+    if span_eq_word(p, n, 499884389744, 5) != 0 { class_add_range(st, id, 33, 47); class_add_range(st, id, 58, 64); class_add_range(st, id, 91, 96); class_add_range(st, id, 123, 126); return 1; };
+    if span_eq_word(p, n, 435459027059, 5) != 0 { class_add_range(st, id, 9, 13); class_add_range(st, id, 32, 32); return 1; };
+    if span_eq_word(p, n, 491328139381, 5) != 0 { class_add_range(st, id, 65, 90); return 1; };
+    if span_eq_word(p, n, 1685221239, 4) != 0 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 90); class_add_range(st, id, 95, 95); class_add_range(st, id, 97, 122); return 1; };
+    if span_eq_word(p, n, 127996055348344, 6) != 0 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 70); class_add_range(st, id, 97, 102); return 1; };
+    return 0;
+}
+
+fn class_matches(st: ptr, id: u64, cp: u64) -> i32 {
+    let start: u64 = ld64(classes_buf(st), id * 3);
+    let count: u64 = ld64(classes_buf(st), id * 3 + 1);
+    let flags: u64 = ld64(classes_buf(st), id * 3 + 2);
+    let negated: u64 = flags % 2;
+    let fold: u64 = flags / 2 % 2;
+    let hit: i32 = 0;
+    let i: u64 = 0;
+    while i < count {
+        let lo: u64 = ld64(ranges_buf(st), (start + i) * 2);
+        let hi: u64 = ld64(ranges_buf(st), (start + i) * 2 + 1);
+        if cp >= lo && cp <= hi { hit = 1; };
+        if fold != 0 {
+            let f: u64 = fold_cp(cp);
+            if f >= lo && f <= hi { hit = 1; };
+            let r: u64 = raise_cp(cp);
+            if r >= lo && r <= hi { hit = 1; };
+        };
+        i = i + 1;
+    }
+    if negated != 0 {
+        if hit != 0 { return 0; };
+        return 1;
+    };
+    return hit;
+}
+
+fn rp_ptr(st: ptr) -> ptr {
+    return st_get(st, 98) as ptr;
+}
+
+fn rp_peek(st: ptr) -> u64 {
+    let pos: u64 = st_get(st, 96);
+    if pos >= st_get(st, 97) { return 0; };
+    return AT_BYTE(rp_ptr(st), pos);
+}
+
+fn rp_peek2(st: ptr) -> u64 {
+    let pos: u64 = st_get(st, 96) + 1;
+    if pos >= st_get(st, 97) { return 0; };
+    return AT_BYTE(rp_ptr(st), pos);
+}
+
+fn rp_flag(st: ptr, bit: u64) -> i32 {
+    if st_get(st, 99) % (bit * 2) >= bit { return 1; };
+    return 0;
+}
+
+fn rp_set_flag(st: ptr, bit: u64, on: i32) -> i32 {
+    if on != 0 && rp_flag(st, bit) == 0 { st_set(st, 99, st_get(st, 99) + bit); };
+    if on == 0 && rp_flag(st, bit) != 0 { st_set(st, 99, st_get(st, 99) - bit); };
+    return 0;
+}
+
+fn rp_skip_verbose(st: ptr) -> i32 {
+    if rp_flag(st, 8) == 0 { return 0; };
+    let done: i32 = 0;
+    while done == 0 {
+        let b: u64 = rp_peek(st);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            st_set(st, 96, st_get(st, 96) + 1);
+        };
+        if b == 35 {
+            while rp_peek(st) != 0 && rp_peek(st) != 10 { st_set(st, 96, st_get(st, 96) + 1); }
+        };
+        if b != 32 && b != 9 && b != 10 && b != 13 && b != 35 { done = 1; };
+    }
+    return 0;
+}
+
+fn hex_digit(b: u64) -> i64 {
+    if b >= 48 && b <= 57 { return (b - 48) as i64; };
+    if b >= 97 && b <= 102 { return (b - 87) as i64; };
+    if b >= 65 && b <= 70 { return (b - 55) as i64; };
+    return -1;
+}
+
+// Parse an escape body (backslash already consumed). Kinds in slot 93:
+// 0 char (cp in slot 94), 1 class ranges added to class in slot 95,
+// 2 assert word_b, 3 assert not_word_b, 4 assert start_text,
+// 5 assert end_text. Returns 1 on success.
+fn rp_escape(st: ptr, in_class: i32) -> i32 {
+    let pos: u64 = st_get(st, 96);
+    let n: u64 = st_get(st, 97);
+    if pos >= n { st_set(st, 72, 1); return 0; };
+    let b: u64 = AT_BYTE(rp_ptr(st), pos);
+    st_set(st, 96, pos + 1);
+    st_set(st, 93, 0);
+    if b == 110 { st_set(st, 94, 10); return 1; };
+    if b == 114 { st_set(st, 94, 13); return 1; };
+    if b == 116 { st_set(st, 94, 9); return 1; };
+    if b == 102 { st_set(st, 94, 12); return 1; };
+    if b == 118 { st_set(st, 94, 11); return 1; };
+    if b == 97 { st_set(st, 94, 7); return 1; };
+    if b == 48 { st_set(st, 94, 0); return 1; };
+    if b == 100 || b == 68 || b == 119 || b == 87 || b == 115 || b == 83 {
+        st_set(st, 93, 1);
+        let neg: u64 = 0;
+        if b == 68 || b == 87 || b == 83 { neg = 1; };
+        if in_class != 0 {
+            let id: u64 = st_get(st, 95);
+            if neg != 0 { st_set(st, 72, 1); return 0; };
+            if b == 100 { class_add_range(st, id, 48, 57); };
+            if b == 119 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 90); class_add_range(st, id, 95, 95); class_add_range(st, id, 97, 122); };
+            if b == 115 { class_add_range(st, id, 9, 13); class_add_range(st, id, 32, 32); };
+            return 1;
+        };
+        let id: u64 = class_new(st, neg, rp_flag(st, 1) as u64);
+        if b == 100 || b == 68 { class_add_range(st, id, 48, 57); };
+        if b == 119 || b == 87 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 90); class_add_range(st, id, 95, 95); class_add_range(st, id, 97, 122); };
+        if b == 115 || b == 83 { class_add_range(st, id, 9, 13); class_add_range(st, id, 32, 32); };
+        st_set(st, 95, id);
+        return 1;
+    };
+    if b == 98 {
+        if in_class != 0 { st_set(st, 94, 8); return 1; };
+        st_set(st, 93, 2);
+        return 1;
+    };
+    if b == 66 {
+        if in_class != 0 { st_set(st, 72, 1); return 0; };
+        st_set(st, 93, 3);
+        return 1;
+    };
+    if b == 65 {
+        if in_class != 0 { st_set(st, 72, 1); return 0; };
+        st_set(st, 93, 4);
+        return 1;
+    };
+    if b == 122 {
+        if in_class != 0 { st_set(st, 72, 1); return 0; };
+        st_set(st, 93, 5);
+        return 1;
+    };
+    if b == 120 || b == 117 {
+        let need: u64 = 2;
+        if b == 117 { need = 4; };
+        if rp_peek(st) == 123 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            let v: u64 = 0;
+            let cnt: u64 = 0;
+            while rp_peek(st) != 125 {
+                let hv: i64 = hex_digit(rp_peek(st));
+                if hv < 0 { st_set(st, 72, 1); return 0; };
+                v = v * 16 + (hv as u64);
+                if v > 1114111 { st_set(st, 72, 1); return 0; };
+                cnt = cnt + 1;
+                st_set(st, 96, st_get(st, 96) + 1);
+            }
+            if cnt == 0 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            if v >= 55296 && v <= 57343 { st_set(st, 72, 1); return 0; };
+            st_set(st, 94, v);
+            return 1;
+        };
+        let v: u64 = 0;
+        let i: u64 = 0;
+        while i < need {
+            let hv: i64 = hex_digit(rp_peek(st));
+            if hv < 0 { st_set(st, 72, 1); return 0; };
+            v = v * 16 + (hv as u64);
+            st_set(st, 96, st_get(st, 96) + 1);
+            i = i + 1;
+        }
+        if v >= 55296 && v <= 57343 { st_set(st, 72, 1); return 0; };
+        st_set(st, 94, v);
+        return 1;
+    };
+    if is_digit_b(b) != 0 { st_set(st, 72, 1); return 0; };
+    if is_upper_ascii(b) != 0 || is_lower_ascii(b) != 0 { st_set(st, 72, 1); return 0; };
+    st_set(st, 94, b);
+    return 1;
+}
+
+// Parse one class item char (not a range end). Returns 1 with cp in
+// slot 94, or 2 when a range-set escape added ranges directly.
+fn rp_class_char(st: ptr) -> i32 {
+    let b: u64 = rp_peek(st);
+    if b == 92 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        if rp_escape(st, 1) == 0 { return 0; };
+        if st_get(st, 93) == 1 { return 2; };
+        return 1;
+    };
+    decode_cp(st, rp_ptr(st), st_get(st, 97), st_get(st, 96));
+    st_set(st, 94, st_get(st, 91));
+    st_set(st, 96, st_get(st, 96) + st_get(st, 92));
+    return 1;
+}
+
+// Parse [...] starting at '['. Returns class id or 0 with err set.
+fn rp_class(st: ptr) -> u64 {
+    st_set(st, 96, st_get(st, 96) + 1);
+    let negated: u64 = 0;
+    if rp_peek(st) == 94 { negated = 1; st_set(st, 96, st_get(st, 96) + 1); };
+    let id: u64 = class_new(st, negated, rp_flag(st, 1) as u64);
+    st_set(st, 95, id);
+    let first: i32 = 1;
+    let done: i32 = 0;
+    while done == 0 {
+        if st_get(st, 96) >= st_get(st, 97) { st_set(st, 72, 1); return 0; };
+        let b: u64 = rp_peek(st);
+        if b == 93 && first == 0 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            done = 1;
+            break;
+        };
+        first = 0;
+        if b == 91 && rp_peek2(st) == 58 {
+            // POSIX [:name:]
+            let save: u64 = st_get(st, 96);
+            let j: u64 = save + 2;
+            let found: i32 = 0;
+            while j + 1 < st_get(st, 97) {
+                if AT_BYTE(rp_ptr(st), j) == 58 && AT_BYTE(rp_ptr(st), j + 1) == 93 { found = 1; break; };
+                j = j + 1;
+            }
+            if found != 0 {
+                let name_ptr: ptr = OFFSET_PTR(rp_ptr(st), save + 2);
+                let name_len: u64 = j - save - 2;
+                if class_add_posix(st, id, name_ptr, name_len) == 0 { st_set(st, 72, 1); return 0; };
+                st_set(st, 96, j + 2);
+                continue;
+            };
+        };
+        let r: i32 = rp_class_char(st);
+        if r == 0 { return 0; };
+        if r == 2 { continue; };
+        let lo: u64 = st_get(st, 94);
+        if rp_peek(st) == 45 && rp_peek2(st) != 93 && rp_peek2(st) != 0 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            let r2: i32 = rp_class_char(st);
+            if r2 != 1 { st_set(st, 72, 1); return 0; };
+            let hi: u64 = st_get(st, 94);
+            if hi < lo { st_set(st, 72, 1); return 0; };
+            class_add_range(st, id, lo, hi);
+            continue;
+        };
+        class_add_range(st, id, lo, lo);
+    }
+    return id;
+}
+
+fn rp_atom(st: ptr) -> u64 {
+    rp_skip_verbose(st);
+    let b: u64 = rp_peek(st);
+    if b == 0 { st_set(st, 72, 1); return 0; };
+    if b == 40 {
+        return rp_group(st);
+    };
+    if b == 91 {
+        let id: u64 = rp_class(st);
+        if st_get(st, 72) != 0 { return 0; };
+        return ast_new(st, 2, id, 0, 0);
+    };
+    if b == 46 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        return ast_new(st, 1, rp_flag(st, 2) as u64, 0, 0);
+    };
+    if b == 94 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        if rp_flag(st, 4) != 0 { return ast_new(st, 11, 2, 0, 0); };
+        return ast_new(st, 11, 0, 0, 0);
+    };
+    if b == 36 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        if rp_flag(st, 4) != 0 { return ast_new(st, 11, 3, 0, 0); };
+        return ast_new(st, 11, 1, 0, 0);
+    };
+    if b == 92 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        if rp_escape(st, 0) == 0 { return 0; };
+        let kind: u64 = st_get(st, 93);
+        if kind == 0 { return ast_new(st, 0, st_get(st, 94), rp_flag(st, 1) as u64, 0); };
+        if kind == 1 { return ast_new(st, 2, st_get(st, 95), 0, 0); };
+        if kind == 2 { return ast_new(st, 11, 4, 0, 0); };
+        if kind == 3 { return ast_new(st, 11, 5, 0, 0); };
+        if kind == 4 { return ast_new(st, 11, 0, 0, 0); };
+        return ast_new(st, 11, 1, 0, 0);
+    };
+    if b == 42 || b == 43 || b == 63 { st_set(st, 72, 1); return 0; };
+    decode_cp(st, rp_ptr(st), st_get(st, 97), st_get(st, 96));
+    let cp: u64 = st_get(st, 91);
+    st_set(st, 96, st_get(st, 96) + st_get(st, 92));
+    return ast_new(st, 0, cp, rp_flag(st, 1) as u64, 0);
+}
+
+fn rp_group(st: ptr) -> u64 {
+    st_set(st, 96, st_get(st, 96) + 1);
+    let saved_flags: u64 = st_get(st, 99);
+    if rp_peek(st) == 63 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        let c: u64 = rp_peek(st);
+        if c == 58 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            let inner: u64 = rp_alt(st);
+            if st_get(st, 72) != 0 { return 0; };
+            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            st_set(st, 99, saved_flags);
+            return inner;
+        };
+        if c == 33 {
+            // (?!X) one-symbol negative lookahead
+            st_set(st, 96, st_get(st, 96) + 1);
+            let id: u64 = 0;
+            let b2: u64 = rp_peek(st);
+            if b2 == 91 {
+                id = rp_class(st);
+                if st_get(st, 72) != 0 { return 0; };
+            };
+            if b2 == 46 {
+                st_set(st, 96, st_get(st, 96) + 1);
+                id = class_new(st, 1, 0);
+                class_add_range(st, id, 10, 10);
+            };
+            if b2 == 92 {
+                st_set(st, 96, st_get(st, 96) + 1);
+                if rp_escape(st, 0) == 0 { return 0; };
+                if st_get(st, 93) == 1 { id = st_get(st, 95); };
+                if st_get(st, 93) == 0 {
+                    id = class_new(st, 0, rp_flag(st, 1) as u64);
+                    class_add_range(st, id, st_get(st, 94), st_get(st, 94));
+                };
+                if st_get(st, 93) > 1 { st_set(st, 72, 1); return 0; };
+            };
+            if b2 != 91 && b2 != 46 && b2 != 92 {
+                decode_cp(st, rp_ptr(st), st_get(st, 97), st_get(st, 96));
+                let cp: u64 = st_get(st, 91);
+                st_set(st, 96, st_get(st, 96) + st_get(st, 92));
+                id = class_new(st, 0, rp_flag(st, 1) as u64);
+                class_add_range(st, id, cp, cp);
+            };
+            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            st_set(st, 99, saved_flags);
+            return ast_new(st, 12, id, 0, 0);
+        };
+        if c == 61 || c == 60 {
+            if c == 60 {
+                // (?<name>...) capture or (?<= / (?<! lookbehind (refused)
+                let c2: u64 = rp_peek2(st);
+                if c2 == 61 || c2 == 33 { st_set(st, 72, 1); return 0; };
+                st_set(st, 96, st_get(st, 96) + 1);
+                while rp_peek(st) != 62 {
+                    if rp_peek(st) == 0 { st_set(st, 72, 1); return 0; };
+                    st_set(st, 96, st_get(st, 96) + 1);
+                }
+                st_set(st, 96, st_get(st, 96) + 1);
+                let inner: u64 = rp_alt(st);
+                if st_get(st, 72) != 0 { return 0; };
+                if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+                st_set(st, 96, st_get(st, 96) + 1);
+                st_set(st, 99, saved_flags);
+                return inner;
+            };
+            st_set(st, 72, 1);
+            return 0;
+        };
+        if c == 80 {
+            // (?P<name>...)
+            st_set(st, 96, st_get(st, 96) + 1);
+            if rp_peek(st) != 60 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            while rp_peek(st) != 62 {
+                if rp_peek(st) == 0 { st_set(st, 72, 1); return 0; };
+                st_set(st, 96, st_get(st, 96) + 1);
+            }
+            st_set(st, 96, st_get(st, 96) + 1);
+            let inner: u64 = rp_alt(st);
+            if st_get(st, 72) != 0 { return 0; };
+            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            st_set(st, 99, saved_flags);
+            return inner;
+        };
+        // flag group (?flags) or (?flags:...)
+        let negate: i32 = 0;
+        let scoped: i32 = 0;
+        let done: i32 = 0;
+        while done == 0 {
+            let f: u64 = rp_peek(st);
+            if f == 105 { rp_set_flag(st, 1, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 115 { rp_set_flag(st, 2, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 109 { rp_set_flag(st, 4, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 120 { rp_set_flag(st, 8, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 117 { st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 82 { st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 45 { negate = 1; st_set(st, 96, st_get(st, 96) + 1); continue; };
+            if f == 58 { scoped = 1; st_set(st, 96, st_get(st, 96) + 1); done = 1; break; };
+            if f == 41 { st_set(st, 96, st_get(st, 96) + 1); done = 1; break; };
+            st_set(st, 72, 1);
+            return 0;
+        }
+        if scoped != 0 {
+            let inner: u64 = rp_alt(st);
+            if st_get(st, 72) != 0 { return 0; };
+            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            st_set(st, 99, saved_flags);
+            return inner;
+        };
+        return ast_new(st, 10, 0, 0, 0);
+    };
+    let inner: u64 = rp_alt(st);
+    if st_get(st, 72) != 0 { return 0; };
+    if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+    st_set(st, 96, st_get(st, 96) + 1);
+    st_set(st, 99, saved_flags);
+    return inner;
+}
+
+fn rp_repeat(st: ptr) -> u64 {
+    let node: u64 = rp_atom(st);
+    if st_get(st, 72) != 0 { return 0; };
+    let done: i32 = 0;
+    while done == 0 {
+        rp_skip_verbose(st);
+        let b: u64 = rp_peek(st);
+        if b == 42 || b == 43 || b == 63 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            let greedy: u64 = 1;
+            if rp_peek(st) == 63 { greedy = 0; st_set(st, 96, st_get(st, 96) + 1); };
+            let kind: u64 = 5;
+            if b == 43 { kind = 6; };
+            if b == 63 { kind = 7; };
+            node = ast_new(st, kind, node, greedy, 0);
+            continue;
+        };
+        if b == 123 && is_digit_b(rp_peek2(st)) != 0 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            let minv: u64 = 0;
+            while is_digit_b(rp_peek(st)) != 0 {
+                minv = minv * 10 + (rp_peek(st) - 48);
+                if minv > 4096 { st_set(st, 72, 1); return 0; };
+                st_set(st, 96, st_get(st, 96) + 1);
+            }
+            let maxv: u64 = minv;
+            let inf: i32 = 0;
+            if rp_peek(st) == 44 {
+                st_set(st, 96, st_get(st, 96) + 1);
+                if is_digit_b(rp_peek(st)) != 0 {
+                    maxv = 0;
+                    while is_digit_b(rp_peek(st)) != 0 {
+                        maxv = maxv * 10 + (rp_peek(st) - 48);
+                        if maxv > 4096 { st_set(st, 72, 1); return 0; };
+                        st_set(st, 96, st_get(st, 96) + 1);
+                    }
+                };
+                if is_digit_b(rp_peek(st)) == 0 && rp_peek(st) == 125 { inf = 1; };
+            };
+            if rp_peek(st) != 125 { st_set(st, 72, 1); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            if inf == 0 && maxv < minv { st_set(st, 72, 1); return 0; };
+            let greedy: u64 = 1;
+            if rp_peek(st) == 63 { greedy = 0; st_set(st, 96, st_get(st, 96) + 1); };
+            if inf != 0 { maxv = 1000000; };
+            let kind: u64 = 8;
+            if greedy == 0 { kind = 9; };
+            node = ast_new(st, kind, node, minv, maxv);
+            continue;
+        };
+        done = 1;
+    }
+    return node;
+}
+
+fn rp_concat(st: ptr) -> u64 {
+    let node: u64 = ast_new(st, 10, 0, 0, 0);
+    let have: i32 = 0;
+    let done: i32 = 0;
+    while done == 0 {
+        rp_skip_verbose(st);
+        let b: u64 = rp_peek(st);
+        if b == 0 || b == 41 || b == 124 { done = 1; break; };
+        let item: u64 = rp_repeat(st);
+        if st_get(st, 72) != 0 { return 0; };
+        if have == 0 { node = item; have = 1; };
+        if have != 0 && node != item { node = ast_new(st, 3, node, item, 0); };
+    }
+    return node;
+}
+
+fn rp_alt(st: ptr) -> u64 {
+    let node: u64 = rp_concat(st);
+    if st_get(st, 72) != 0 { return 0; };
+    while rp_peek(st) == 124 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        let rhs: u64 = rp_concat(st);
+        if st_get(st, 72) != 0 { return 0; };
+        node = ast_new(st, 4, node, rhs, 0);
+    }
+    return node;
+}
+
+fn emit_insn(st: ptr, op: u64, a: u64, b: u64) -> u64 {
+    let pc: u64 = st_get(st, 47);
+    if pc >= 65536 { st_set(st, 72, 1); return 0; };
+    sd64(prog_buf(st), pc * 3, op);
+    sd64(prog_buf(st), pc * 3 + 1, a);
+    sd64(prog_buf(st), pc * 3 + 2, b);
+    st_set(st, 47, pc + 1);
+    return pc;
+}
+
+fn emit_node(st: ptr, node: u64, cont: u64) -> u64 {
+    let kind: u64 = ast_get(st, node, 0);
+    let a: u64 = ast_get(st, node, 1);
+    let b: u64 = ast_get(st, node, 2);
+    let c: u64 = ast_get(st, node, 3);
+    if kind == 10 { return cont; };
+    if kind == 0 {
+        if b != 0 { return emit_insn(st, 1, fold_cp(a), cont); };
+        return emit_insn(st, 0, a, cont);
+    };
+    if kind == 1 { return emit_insn(st, 2, a, cont); };
+    if kind == 2 { return emit_insn(st, 3, a, cont); };
+    if kind == 11 { return emit_insn(st, 6, a, cont); };
+    if kind == 12 { return emit_insn(st, 7, a, cont); };
+    if kind == 3 {
+        let start_b: u64 = emit_node(st, b, cont);
+        return emit_node(st, a, start_b);
+    };
+    if kind == 4 {
+        let start_b: u64 = emit_node(st, b, cont);
+        let start_a: u64 = emit_node(st, a, cont);
+        return emit_insn(st, 4, start_a, start_b);
+    };
+    if kind == 5 {
+        // star: split(body, cont) with body looping back to split
+        let split_pc: u64 = emit_insn(st, 4, 0, 0);
+        let body: u64 = emit_node(st, a, split_pc);
+        if b != 0 {
+            sd64(prog_buf(st), split_pc * 3 + 1, body);
+            sd64(prog_buf(st), split_pc * 3 + 2, cont);
+        };
+        if b == 0 {
+            sd64(prog_buf(st), split_pc * 3 + 1, cont);
+            sd64(prog_buf(st), split_pc * 3 + 2, body);
+        };
+        return split_pc;
+    };
+    if kind == 6 {
+        // plus: body then star-like split
+        let split_pc: u64 = emit_insn(st, 4, 0, 0);
+        let body: u64 = emit_node(st, a, split_pc);
+        if b != 0 {
+            sd64(prog_buf(st), split_pc * 3 + 1, body);
+            sd64(prog_buf(st), split_pc * 3 + 2, cont);
+        };
+        if b == 0 {
+            sd64(prog_buf(st), split_pc * 3 + 1, cont);
+            sd64(prog_buf(st), split_pc * 3 + 2, body);
+        };
+        return body;
+    };
+    if kind == 7 {
+        let body: u64 = emit_node(st, a, cont);
+        if b != 0 { return emit_insn(st, 4, body, cont); };
+        return emit_insn(st, 4, cont, body);
+    };
+    if kind == 8 || kind == 9 {
+        let greedy: u64 = 1;
+        if kind == 9 { greedy = 0; };
+        let start: u64 = cont;
+        if c == 1000000 {
+            // star tail
+            let star_node: u64 = ast_new(st, 5, a, greedy, 0);
+            start = emit_node(st, star_node, cont);
+        };
+        if c != 1000000 {
+            let extra: u64 = c - b;
+            let i: u64 = 0;
+            while i < extra {
+                let q: u64 = ast_new(st, 7, a, greedy, 0);
+                start = emit_node(st, q, start);
+                i = i + 1;
+            }
+        };
+        let i: u64 = 0;
+        while i < b {
+            start = emit_node(st, a, start);
+            i = i + 1;
+        }
+        return start;
+    };
+    st_set(st, 72, 1);
+    return cont;
+}
+
+// Compile a regex pattern span. On success returns 1 and sets slots
+// 70 (prog off) and 71 (prog len in instructions), start pc in slot 93.
+fn regex_compile(st: ptr, p: ptr, n: u64, fold: i32) -> i32 {
+    st_set(st, 98, p as u64);
+    st_set(st, 97, n);
+    st_set(st, 96, 0);
+    st_set(st, 99, 0);
+    if fold != 0 { st_set(st, 99, 1); };
+    st_set(st, 72, 0);
+    let ast_start: u64 = st_get(st, 100);
+    let root: u64 = rp_alt(st);
+    if st_get(st, 72) != 0 { return 0; };
+    rp_skip_verbose(st);
+    if st_get(st, 96) < n { return 0; };
+    let prog_off: u64 = st_get(st, 47);
+    let match_pc: u64 = emit_insn(st, 8, 0, 0);
+    let start: u64 = emit_node(st, root, match_pc);
+    if st_get(st, 72) != 0 { return 0; };
+    st_set(st, 70, prog_off);
+    st_set(st, 71, st_get(st, 47) - prog_off);
+    st_set(st, 93, start);
+    st_set(st, 100, ast_start);
+    return 1;
+}
+
+fn assert_holds(st: ptr, kind: u64, pos: u64, count: u64) -> i32 {
+    if kind == 0 {
+        if pos == 0 { return 1; };
+        return 0;
+    };
+    if kind == 1 {
+        if pos == count { return 1; };
+        return 0;
+    };
+    if kind == 2 {
+        if pos == 0 { return 1; };
+        if ld64(cps_buf(st), pos - 1) == 10 { return 1; };
+        return 0;
+    };
+    if kind == 3 {
+        if pos == count { return 1; };
+        if ld64(cps_buf(st), pos) == 10 { return 1; };
+        return 0;
+    };
+    let before: i32 = 0;
+    let after: i32 = 0;
+    if pos > 0 { before = is_word_cp(ld64(cps_buf(st), pos - 1)); };
+    if pos < count { after = is_word_cp(ld64(cps_buf(st), pos)); };
+    if kind == 4 {
+        if before != after { return 1; };
+        return 0;
+    };
+    if before == after { return 1; };
+    return 0;
+}
+
+// Epsilon closure: add pc (and epsilon successors) to list (list_sel
+// 0 = clist, 1 = nlist) at text position pos with match start `start`.
+// List length tracked in slot 93 (clist) / 94 (nlist) by caller via
+// list_len_in/out slots: uses slots 111 (len in) and returns new len.
+fn nfa_add(st: ptr, list_sel: u64, pc: u64, pos: u64, start: u64, count: u64) -> i32 {
+    let gen: u64 = st_get(st, 89);
+    if ld64(visited_buf(st), pc) == gen { return 0; };
+    sd64(visited_buf(st), pc, gen);
+    let op: u64 = ld64(prog_buf(st), pc * 3);
+    let a: u64 = ld64(prog_buf(st), pc * 3 + 1);
+    let b: u64 = ld64(prog_buf(st), pc * 3 + 2);
+    if op == 5 {
+        return nfa_add(st, list_sel, a, pos, start, count);
+    };
+    if op == 4 {
+        nfa_add(st, list_sel, a, pos, start, count);
+        return nfa_add(st, list_sel, b, pos, start, count);
+    };
+    if op == 6 {
+        if assert_holds(st, a, pos, count) != 0 {
+            return nfa_add(st, list_sel, b, pos, start, count);
+        };
+        return 0;
+    };
+    if op == 7 {
+        let pass: i32 = 1;
+        if pos < count && class_matches(st, a, ld64(cps_buf(st), pos)) != 0 { pass = 0; };
+        if pass != 0 { return nfa_add(st, list_sel, b, pos, start, count); };
+        return 0;
+    };
+    let len: u64 = st_get(st, 111);
+    if list_sel == 0 {
+        sd64(clist_buf(st), len, pc);
+        sd64(cstart_buf(st), len, start);
+    };
+    if list_sel == 1 {
+        sd64(nlist_buf(st), len, pc);
+        sd64(nstart_buf(st), len, start);
+    };
+    st_set(st, 111, len + 1);
+    return 0;
+}
+
+fn insn_matches_cp(st: ptr, pc: u64, cp: u64) -> i32 {
+    let op: u64 = ld64(prog_buf(st), pc * 3);
+    let a: u64 = ld64(prog_buf(st), pc * 3 + 1);
+    if op == 0 {
+        if cp == a { return 1; };
+        return 0;
+    };
+    if op == 1 {
+        if fold_cp(cp) == a { return 1; };
+        return 0;
+    };
+    if op == 2 {
+        if a != 0 { return 1; };
+        if cp != 10 { return 1; };
+        return 0;
+    };
+    if op == 3 { return class_matches(st, a, cp); };
+    return 0;
+}
+
+// Pike VM search. Text already decoded by decode_text (slot 90 = cp
+// count). On match returns 1 and byte span in slots 65/66.
+fn regex_search(st: ptr, start_pc: u64) -> i32 {
+    let count: u64 = st_get(st, 90);
+    let matched: i32 = 0;
+    let mstart: u64 = 0;
+    let mend: u64 = 0;
+    st_set(st, 89, st_get(st, 89) + 1);
+    st_set(st, 111, 0);
+    let pos: u64 = 0;
+    let clen: u64 = 0;
+    let done: i32 = 0;
+    while done == 0 {
+        // inject start thread at pos (lowest priority), only while
+        // no match has been recorded yet
+        if matched == 0 {
+            st_set(st, 111, clen);
+            nfa_add(st, 0, start_pc, pos, pos, count);
+            clen = st_get(st, 111);
+        };
+        // scan clist: record matches, build nlist for pos+1
+        st_set(st, 89, st_get(st, 89) + 1);
+        st_set(st, 111, 0);
+        let i: u64 = 0;
+        let cut: i32 = 0;
+        while i < clen && cut == 0 {
+            let pc: u64 = ld64(clist_buf(st), i);
+            let tstart: u64 = ld64(cstart_buf(st), i);
+            let op: u64 = ld64(prog_buf(st), pc * 3);
+            if op == 8 {
+                matched = 1;
+                mstart = tstart;
+                mend = pos;
+                cut = 1;
+                break;
+            };
+            if pos < count && insn_matches_cp(st, pc, ld64(cps_buf(st), pos)) != 0 {
+                nfa_add(st, 1, ld64(prog_buf(st), pc * 3 + 2), pos + 1, tstart, count);
+            };
+            i = i + 1;
+        }
+        let nlen: u64 = st_get(st, 111);
+        // move nlist to clist
+        let j: u64 = 0;
+        while j < nlen {
+            sd64(clist_buf(st), j, ld64(nlist_buf(st), j));
+            sd64(cstart_buf(st), j, ld64(nstart_buf(st), j));
+            j = j + 1;
+        }
+        clen = nlen;
+        st_set(st, 89, st_get(st, 89) + 1);
+        let mj: u64 = 0;
+        while mj < clen {
+            sd64(visited_buf(st), ld64(clist_buf(st), mj), st_get(st, 89));
+            mj = mj + 1;
+        }
+        if pos >= count { done = 1; break; };
+        if clen == 0 && matched != 0 { done = 1; break; };
+        pos = pos + 1;
+    }
+    if matched != 0 {
+        st_set(st, 65, ld64(cpbyte_buf(st), mstart));
+        st_set(st, 66, ld64(cpbyte_buf(st), mend));
+        st_set(st, 67, 1);
+        return 1;
+    };
+    st_set(st, 67, 0);
+    return 0;
+}
+
+// ---- Glob matching (byte based) ----
+// Segment glob: * ? [class] with \ escapes; ASCII fold when fold=1.
+
+fn glob_class_match(st: ptr, p: ptr, plen: u64, ppos: u64, byte: u64, fold: i32) -> i64 {
+    // ppos at '['. Returns position after ']' on match, -1 no match,
+    // -2 malformed.
+    let i: u64 = ppos + 1;
+    let negated: i32 = 0;
+    if i < plen && AT_BYTE(p, i) == 33 { negated = 1; i = i + 1; };
+    let hit: i32 = 0;
+    let first: i32 = 1;
+    let done: i32 = 0;
+    while done == 0 {
+        if i >= plen { return -2; };
+        let b: u64 = AT_BYTE(p, i);
+        if b == 93 && first == 0 {
+            i = i + 1;
+            done = 1;
+            break;
+        };
+        first = 0;
+        let lo: u64 = b;
+        if b == 92 {
+            if i + 1 >= plen { return -2; };
+            lo = AT_BYTE(p, i + 1);
+            i = i + 1;
+        };
+        i = i + 1;
+        if i < plen && AT_BYTE(p, i) == 45 && i + 1 < plen && AT_BYTE(p, i + 1) != 93 {
+            i = i + 1;
+            let hi: u64 = AT_BYTE(p, i);
+            if hi == 92 {
+                if i + 1 >= plen { return -2; };
+                hi = AT_BYTE(p, i + 1);
+                i = i + 1;
+            };
+            i = i + 1;
+            if byte >= lo && byte <= hi { hit = 1; };
+            if fold != 0 {
+                let f: u64 = fold_byte(byte);
+                if f >= lo && f <= hi { hit = 1; };
+                let r: u64 = raise_cp(byte);
+                if r >= lo && r <= hi { hit = 1; };
+            };
+            continue;
+        };
+        if byte == lo { hit = 1; };
+        if fold != 0 && fold_byte(byte) == fold_byte(lo) { hit = 1; };
+    }
+    if negated != 0 {
+        if hit != 0 { return -1; };
+        return i as i64;
+    };
+    if hit != 0 { return i as i64; };
+    return -1;
+}
+
+// Match one path segment. Memoized via globmemo_buf with generation
+// stamping in slots: caller zeroes memo region per call pair using
+// memo base offset in slot 113.
+fn seg_glob_rec(st: ptr, p: ptr, plen: u64, ppos: u64, s: ptr, slen: u64, spos: u64, fold: i32) -> i32 {
+    let memo_idx: u64 = ppos * (slen + 1) + spos;
+    let memo_base: u64 = st_get(st, 113);
+    if memo_base + memo_idx < 2097152 {
+        let mv: u64 = AT_BYTE(globmemo_buf(st), memo_base + memo_idx);
+        if mv == 1 { return 1; };
+        if mv == 2 { return 0; };
+    };
+    let result: i32 = 0;
+    let computed: i32 = 0;
+    if ppos >= plen {
+        if spos >= slen { result = 1; };
+        computed = 1;
+    };
+    if computed == 0 {
+        let b: u64 = AT_BYTE(p, ppos);
+        if b == 42 {
+            // collapse consecutive stars
+            let np: u64 = ppos;
+            while np < plen && AT_BYTE(p, np) == 42 { np = np + 1; }
+            let k: u64 = spos;
+            let ok: i32 = 0;
+            while k <= slen && ok == 0 {
+                if seg_glob_rec(st, p, plen, np, s, slen, k, fold) != 0 { ok = 1; };
+                k = k + 1;
+            }
+            result = ok;
+            computed = 1;
+        };
+        if computed == 0 && spos < slen {
+            if b == 63 {
+                result = seg_glob_rec(st, p, plen, ppos + 1, s, slen, spos + 1, fold);
+                computed = 1;
+            };
+            if computed == 0 && b == 91 {
+                let r: i64 = glob_class_match(st, p, plen, ppos, AT_BYTE(s, spos), fold);
+                if r == -2 { st_set(st, 124, 1); result = 0; computed = 1; };
+                if r >= 0 {
+                    result = seg_glob_rec(st, p, plen, r as u64, s, slen, spos + 1, fold);
+                    computed = 1;
+                };
+                if r == -1 { result = 0; computed = 1; };
+            };
+            if computed == 0 && b == 92 {
+                if ppos + 1 < plen {
+                    let lit_b: u64 = AT_BYTE(p, ppos + 1);
+                    let sb2: u64 = AT_BYTE(s, spos);
+                    let eq: i32 = 0;
+                    if sb2 == lit_b { eq = 1; };
+                    if fold != 0 && fold_byte(sb2) == fold_byte(lit_b) { eq = 1; };
+                    if eq != 0 {
+                        result = seg_glob_rec(st, p, plen, ppos + 2, s, slen, spos + 1, fold);
+                    };
+                    computed = 1;
+                };
+                if ppos + 1 >= plen { st_set(st, 124, 1); result = 0; computed = 1; };
+            };
+            if computed == 0 {
+                let sb2: u64 = AT_BYTE(s, spos);
+                let eq: i32 = 0;
+                if sb2 == b { eq = 1; };
+                if fold != 0 && fold_byte(sb2) == fold_byte(b) { eq = 1; };
+                if eq != 0 {
+                    result = seg_glob_rec(st, p, plen, ppos + 1, s, slen, spos + 1, fold);
+                };
+                computed = 1;
+            };
+        };
+        if computed == 0 { result = 0; computed = 1; };
+    };
+    if memo_base + memo_idx < 2097152 {
+        if result != 0 { SET_BYTE(globmemo_buf(st), memo_base + memo_idx, 1); };
+        if result == 0 { SET_BYTE(globmemo_buf(st), memo_base + memo_idx, 2); };
+    };
+    return result;
+}
+
+fn seg_glob_match(st: ptr, p: ptr, plen: u64, s: ptr, slen: u64, fold: i32) -> i32 {
+    let need: u64 = (plen + 1) * (slen + 1);
+    if need > 1048576 {
+        st_set(st, 113, 2097152);
+    };
+    if need <= 1048576 {
+        st_set(st, 113, 0);
+        let i: u64 = 0;
+        while i < need {
+            SET_BYTE(globmemo_buf(st), i, 0);
+            i = i + 1;
+        }
+    };
+    return seg_glob_rec(st, p, plen, 0, s, slen, 0, fold);
+}
+
+// Segment-wise glob with ** segments. Pattern and string are split on
+// '/' on the fly by recursion over segment indexes.
+fn seg_span(st: ptr, p: ptr, n: u64, idx: u64, out_off: u64) -> u64 {
+    // returns segment length; start offset stored in slot 93+out_off
+    let pos: u64 = 0;
+    let cur: u64 = 0;
+    while cur < idx {
+        while pos < n && AT_BYTE(p, pos) != 47 { pos = pos + 1; }
+        pos = pos + 1;
+        cur = cur + 1;
+    }
+    st_set(st, 93 + out_off, pos);
+    let start: u64 = pos;
+    while pos < n && AT_BYTE(p, pos) != 47 { pos = pos + 1; }
+    return pos - start;
+}
+
+fn seg_count(p: ptr, n: u64) -> u64 {
+    if n == 0 { return 0; };
+    let cnt: u64 = 1;
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(p, i) == 47 { cnt = cnt + 1; };
+        i = i + 1;
+    }
+    return cnt;
+}
+
+fn glob_segs_rec(st: ptr, p: ptr, plen: u64, pi: u64, pn: u64, s: ptr, slen: u64, si: u64, sn: u64, fold: i32) -> i32 {
+    if pi >= pn {
+        if si >= sn { return 1; };
+        return 0;
+    };
+    let pseg_len: u64 = seg_span(st, p, plen, pi, 0);
+    let pseg_off: u64 = st_get(st, 93);
+    if pseg_len == 2 && AT_BYTE(p, pseg_off) == 42 && AT_BYTE(p, pseg_off + 1) == 42 {
+        // ** segment: consume k string segments
+        let min_consume: u64 = 0;
+        if pi + 1 >= pn && pi > 0 { min_consume = 1; };
+        let k: u64 = min_consume;
+        while si + k <= sn {
+            if glob_segs_rec(st, p, plen, pi + 1, pn, s, slen, si + k, sn, fold) != 0 { return 1; };
+            k = k + 1;
+        }
+        return 0;
+    };
+    if si >= sn { return 0; };
+    let sseg_len: u64 = seg_span(st, s, slen, si, 1);
+    let sseg_off: u64 = st_get(st, 94);
+    if seg_glob_match(st, OFFSET_PTR(p, pseg_off), pseg_len, OFFSET_PTR(s, sseg_off), sseg_len, fold) == 0 {
+        return 0;
+    };
+    return glob_segs_rec(st, p, plen, pi + 1, pn, s, slen, si + 1, sn, fold);
+}
+
+fn glob_match(st: ptr, p: ptr, plen: u64, s: ptr, slen: u64, fold: i32) -> i32 {
+    let pn: u64 = seg_count(p, plen);
+    let sn: u64 = seg_count(s, slen);
+    return glob_segs_rec(st, p, plen, 0, pn, s, slen, 0, sn, fold);
+}
+
+// Expand {a,b} alternates. Expanded patterns are appended to STRS and
+// recorded in PATREC as glob alternates of the pattern being compiled:
+// records [mode=2, off, len, fold, 0, 0] starting at slot 82 count.
+// Returns 1 on success, 0 on malformed braces.
+fn glob_expand_rec(st: ptr, p: ptr, plen: u64, depth: u64) -> i32 {
+    if depth > 8 { return 0; };
+    // find first unescaped '{' with a top-level comma before matching '}'
+    let i: u64 = 0;
+    let open: u64 = 0;
+    let has_open: i32 = 0;
+    while i < plen {
+        let b: u64 = AT_BYTE(p, i);
+        if b == 92 { i = i + 2; continue; };
+        if b == 91 {
+            i = i + 1;
+            if i < plen && AT_BYTE(p, i) == 33 { i = i + 1; };
+            if i < plen && AT_BYTE(p, i) == 93 { i = i + 1; };
+            while i < plen && AT_BYTE(p, i) != 93 {
+                if AT_BYTE(p, i) == 92 { i = i + 1; };
+                i = i + 1;
+            }
+            i = i + 1;
+            continue;
+        };
+        if b == 123 { open = i; has_open = 1; break; };
+        i = i + 1;
+    }
+    if has_open == 0 {
+        let off: u64 = strs_push(st, p, plen);
+        let idx: u64 = st_get(st, 82);
+        if idx >= 64 { return 0; };
+        sd64(patrec_buf(st), idx * 6, 2);
+        sd64(patrec_buf(st), idx * 6 + 1, off);
+        sd64(patrec_buf(st), idx * 6 + 2, plen);
+        sd64(patrec_buf(st), idx * 6 + 3, st_get(st, 94));
+        sd64(patrec_buf(st), idx * 6 + 4, 0);
+        sd64(patrec_buf(st), idx * 6 + 5, 0);
+        st_set(st, 82, idx + 1);
+        return 1;
+    };
+    // find matching close and top-level commas
+    let j: u64 = open + 1;
+    let nest: u64 = 1;
+    let commas: u64 = 0;
+    let close: u64 = 0;
+    let has_close: i32 = 0;
+    while j < plen {
+        let b: u64 = AT_BYTE(p, j);
+        if b == 92 { j = j + 2; continue; };
+        if b == 123 { nest = nest + 1; };
+        if b == 125 {
+            nest = nest - 1;
+            if nest == 0 { close = j; has_close = 1; break; };
+        };
+        if b == 44 && nest == 1 { commas = commas + 1; };
+        j = j + 1;
+    }
+    if has_close == 0 { return 0; };
+    if commas == 0 {
+        // literal braces: treat as plain pattern
+        let off: u64 = strs_push(st, p, plen);
+        let idx: u64 = st_get(st, 82);
+        if idx >= 64 { return 0; };
+        sd64(patrec_buf(st), idx * 6, 2);
+        sd64(patrec_buf(st), idx * 6 + 1, off);
+        sd64(patrec_buf(st), idx * 6 + 2, plen);
+        sd64(patrec_buf(st), idx * 6 + 3, st_get(st, 94));
+        sd64(patrec_buf(st), idx * 6 + 4, 0);
+        sd64(patrec_buf(st), idx * 6 + 5, 0);
+        st_set(st, 82, idx + 1);
+        return 1;
+    };
+    // expand each alternative into TMPBUF2-built pattern, recurse
+    let alt_start: u64 = open + 1;
+    let k: u64 = open + 1;
+    nest = 1;
+    let done: i32 = 0;
+    while done == 0 {
+        let at_end: i32 = 0;
+        if k >= close { at_end = 1; };
+        let is_comma: i32 = 0;
+        if k < close && AT_BYTE(p, k) == 44 && nest == 1 { is_comma = 1; };
+        if at_end != 0 || is_comma != 0 {
+            // build prefix + alt + suffix in tmp2_buf
+            let alt_len: u64 = k - alt_start;
+            let total: u64 = open + alt_len + (plen - close - 1);
+            if total > 65000 { return 0; };
+            memcpy(tmp2_buf(st), p, open);
+            memcpy(OFFSET_PTR(tmp2_buf(st), open), OFFSET_PTR(p, alt_start), alt_len);
+            memcpy(OFFSET_PTR(tmp2_buf(st), open + alt_len), OFFSET_PTR(p, close + 1), plen - close - 1);
+            let coff: u64 = strs_push(st, tmp2_buf(st), total);
+            if glob_expand_rec(st, OFFSET_PTR(strs_buf(st), coff), total, depth + 1) == 0 { return 0; };
+            alt_start = k + 1;
+            if at_end != 0 { done = 1; break; };
+        };
+        if k < close {
+            let b: u64 = AT_BYTE(p, k);
+            if b == 92 { k = k + 1; };
+            if b == 123 { nest = nest + 1; };
+            if b == 125 { nest = nest - 1; };
+        };
+        k = k + 1;
+    }
+    return 1;
+}
+
+// Validate glob pattern classes/escapes quickly.
+fn glob_validate(st: ptr, p: ptr, plen: u64) -> i32 {
+    let i: u64 = 0;
+    while i < plen {
+        let b: u64 = AT_BYTE(p, i);
+        if b == 92 {
+            if i + 1 >= plen { return 0; };
+            i = i + 2;
+            continue;
+        };
+        if b == 91 {
+            i = i + 1;
+            if i < plen && AT_BYTE(p, i) == 33 { i = i + 1; };
+            if i < plen && AT_BYTE(p, i) == 93 { i = i + 1; };
+            let closed: i32 = 0;
+            while i < plen {
+                if AT_BYTE(p, i) == 92 { i = i + 1; };
+                if i < plen && AT_BYTE(p, i) == 93 { closed = 1; break; };
+                i = i + 1;
+            }
+            if closed == 0 { return 0; };
+        };
+        i = i + 1;
+    }
+    return 1;
+}
+
+// ---- Pattern records and matching ----
+// PATREC (6 u64): [mode, a, b, fold, start_pc, patrec_kind]
+//   regex: a=prog off, b=prog len, start_pc set
+//   fixed: a=strs off, b=len
+//   glob: a=strs off, b=len (one record per brace expansion)
+// patrec_kind: 0 main pattern group start marker handled by caller ranges.
+
+fn compile_pattern(st: ptr, p: ptr, plen: u64) -> i32 {
+    // Compiles one pattern (main or --and) appending PATREC records.
+    // Record range start in slot 93, count in slot 94 on success.
+    let mode: u64 = st_get(st, 2);
+    let fold: i32 = pattern_fold(st, p, plen);
+    let start_idx: u64 = st_get(st, 82);
+    st_set(st, 93, start_idx);
+    if mode == 0 {
+        if regex_compile(st, p, plen, fold) == 0 { return 0; };
+        let idx: u64 = st_get(st, 82);
+        if idx >= 64 { return 0; };
+        sd64(patrec_buf(st), idx * 6, 0);
+        sd64(patrec_buf(st), idx * 6 + 1, st_get(st, 70));
+        sd64(patrec_buf(st), idx * 6 + 2, st_get(st, 71));
+        sd64(patrec_buf(st), idx * 6 + 3, fold as u64);
+        sd64(patrec_buf(st), idx * 6 + 4, st_get(st, 93));
+        sd64(patrec_buf(st), idx * 6 + 5, 0);
+        st_set(st, 82, idx + 1);
+        st_set(st, 93, start_idx);
+        st_set(st, 94, 1);
+        return 1;
+    };
+    if mode == 1 {
+        let off: u64 = strs_push(st, p, plen);
+        let idx: u64 = st_get(st, 82);
+        if idx >= 64 { return 0; };
+        sd64(patrec_buf(st), idx * 6, 1);
+        sd64(patrec_buf(st), idx * 6 + 1, off);
+        sd64(patrec_buf(st), idx * 6 + 2, plen);
+        sd64(patrec_buf(st), idx * 6 + 3, fold as u64);
+        sd64(patrec_buf(st), idx * 6 + 4, 0);
+        sd64(patrec_buf(st), idx * 6 + 5, 0);
+        st_set(st, 82, idx + 1);
+        st_set(st, 93, start_idx);
+        st_set(st, 94, 1);
+        return 1;
+    };
+    // glob
+    if glob_validate(st, p, plen) == 0 { return 0; };
+    st_set(st, 94, fold as u64);
+    if glob_expand_rec(st, p, plen, 0) == 0 { return 0; };
+    st_set(st, 93, start_idx);
+    st_set(st, 94, st_get(st, 82) - start_idx);
+    return 1;
+}
+
+// Fixed-string match over codepoints with Unicode fold. Span in slots
+// 65/66 (byte coords) on match.
+fn fixed_match(st: ptr, pat: ptr, plen: u64, text: ptr, tlen: u64, fold: i32) -> i32 {
+    let pcnt: u64 = decode_pattern(st, pat, plen);
+    let tcnt: u64 = decode_text(st, text, tlen);
+    if pcnt == 0 {
+        st_set(st, 65, 0);
+        st_set(st, 66, 0);
+        st_set(st, 67, 1);
+        return 1;
+    };
+    if pcnt > tcnt { st_set(st, 67, 0); return 0; };
+    let i: u64 = 0;
+    while i + pcnt <= tcnt {
+        let ok: i32 = 1;
+        let j: u64 = 0;
+        while j < pcnt {
+            let tc: u64 = ld64(cps_buf(st), i + j);
+            let pc: u64 = ld64(pcps_buf(st), j);
+            let eq: i32 = 0;
+            if tc == pc { eq = 1; };
+            if fold != 0 && fold_cp(tc) == fold_cp(pc) { eq = 1; };
+            if eq == 0 { ok = 0; break; };
+            j = j + 1;
+        }
+        if ok != 0 {
+            st_set(st, 65, ld64(cpbyte_buf(st), i));
+            st_set(st, 66, ld64(cpbyte_buf(st), i + pcnt));
+            st_set(st, 67, 1);
+            return 1;
+        };
+        i = i + 1;
+    }
+    st_set(st, 67, 0);
+    return 0;
+}
+
+// Match one PATREC range (a compiled pattern: 1 regex/fixed record or
+// several glob alternates) against target. Span in slots 65/66.
+fn match_patrec_range(st: ptr, start_idx: u64, count: u64, target: ptr, tlen: u64) -> i32 {
+    let i: u64 = 0;
+    while i < count {
+        let idx: u64 = start_idx + i;
+        let mode: u64 = ld64(patrec_buf(st), idx * 6);
+        let a: u64 = ld64(patrec_buf(st), idx * 6 + 1);
+        let b: u64 = ld64(patrec_buf(st), idx * 6 + 2);
+        let fold: u64 = ld64(patrec_buf(st), idx * 6 + 3);
+        if mode == 0 {
+            decode_text(st, target, tlen);
+            if regex_search(st, ld64(patrec_buf(st), idx * 6 + 4)) != 0 { return 1; };
+        };
+        if mode == 1 {
+            if fixed_match(st, OFFSET_PTR(strs_buf(st), a), b, target, tlen, fold as i32) != 0 { return 1; };
+        };
+        if mode == 2 {
+            st_set(st, 124, 0);
+            if glob_match(st, OFFSET_PTR(strs_buf(st), a), b, target, tlen, fold as i32) != 0 {
+                st_set(st, 65, 0);
+                st_set(st, 66, tlen);
+                st_set(st, 67, 1);
+                return 1;
+            };
+        };
+        i = i + 1;
+    }
+    st_set(st, 67, 0);
+    return 0;
+}
+
+// Pattern groups: main group + --and groups. Group records stored in
+// PATREC-adjacent region via slots: group table in tmp region
+// (groups of patterns): use patrec_buf tail: group i at index 64+i:
+// [start_idx, count]. Group 0 = main.
+fn pattern_group(st: ptr, g: u64, field: u64) -> u64 {
+    return ld64(patrec_buf(st), (64 + g) * 6 + field);
+}
+
+fn set_pattern_group(st: ptr, g: u64, start_idx: u64, count: u64) -> i32 {
+    sd64(patrec_buf(st), (64 + g) * 6, start_idx);
+    sd64(patrec_buf(st), (64 + g) * 6 + 1, count);
+    return 0;
+}
+
+// Match main + all --and groups. Main span saved to slots 68/69.
+fn match_all_patterns(st: ptr, target: ptr, tlen: u64) -> i32 {
+    if match_patrec_range(st, pattern_group(st, 0, 0), pattern_group(st, 0, 1), target, tlen) == 0 {
+        return 0;
+    };
+    st_set(st, 68, st_get(st, 65));
+    st_set(st, 69, st_get(st, 66));
+    let g: u64 = 1;
+    while g <= st_get(st, 29) {
+        if match_patrec_range(st, pattern_group(st, g, 0), pattern_group(st, g, 1), target, tlen) == 0 {
+            return 0;
+        };
+        g = g + 1;
+    }
+    return 1;
+}
+
+// ---- Path helpers ----
+
+// Append name to a path buffer with join semantics: if len>0 and last
+// byte != '/', append '/' first. Returns new length. Buffer is
+// NUL-terminated at the new length.
+fn buf_join(buf: ptr, len: u64, name: ptr, nlen: u64) -> u64 {
+    let out: u64 = len;
+    if out > 0 && AT_BYTE(buf, out - 1) != 47 {
+        SET_BYTE(buf, out, 47);
+        out = out + 1;
+    };
+    memcpy(OFFSET_PTR(buf, out), name, nlen);
+    out = out + nlen;
+    SET_BYTE(buf, out, 0);
+    return out;
+}
+
+fn buf_set(buf: ptr, src: ptr, n: u64) -> u64 {
+    memcpy(buf, src, n);
+    SET_BYTE(buf, n, 0);
+    return n;
+}
+
+// Compute absolute normalized path for a root into tmp_buf; returns
+// length. Root may be absolute or relative to cwd (slot 40/41).
+fn root_abs_path(st: ptr, root: ptr, rlen: u64) -> u64 {
+    let out: u64 = 0;
+    if rlen > 0 && AT_BYTE(root, 0) == 47 {
+        out = buf_set(tmp_buf(st), root, rlen);
+    };
+    if rlen == 0 || AT_BYTE(root, 0) != 47 {
+        out = buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 40)), st_get(st, 41));
+        out = buf_join(tmp_buf(st), out, root, rlen);
+    };
+    // normalize in place using tmp2 as scratch via cps on tmp_buf itself:
+    // component spans recorded against tmp_buf, rebuild into tmp2, copy back.
+    let comp_count: u64 = 0;
+    let i: u64 = 0;
+    while i < out {
+        while i < out && AT_BYTE(tmp_buf(st), i) == 47 { i = i + 1; }
+        if i >= out { break; };
+        let start: u64 = i;
+        while i < out && AT_BYTE(tmp_buf(st), i) != 47 { i = i + 1; }
+        let clen: u64 = i - start;
+        if clen == 1 && AT_BYTE(tmp_buf(st), start) == 46 { continue; };
+        if clen == 2 && AT_BYTE(tmp_buf(st), start) == 46 && AT_BYTE(tmp_buf(st), start + 1) == 46 {
+            if comp_count > 0 { comp_count = comp_count - 1; };
+            continue;
+        };
+        sd64(cps_buf(st), comp_count * 2, start);
+        sd64(cps_buf(st), comp_count * 2 + 1, clen);
+        comp_count = comp_count + 1;
+    }
+    let o: u64 = 0;
+    SET_BYTE(tmp2_buf(st), 0, 47);
+    o = 1;
+    let k: u64 = 0;
+    while k < comp_count {
+        if k > 0 { SET_BYTE(tmp2_buf(st), o, 47); o = o + 1; };
+        memcpy(OFFSET_PTR(tmp2_buf(st), o), OFFSET_PTR(tmp_buf(st), ld64(cps_buf(st), k * 2)), ld64(cps_buf(st), k * 2 + 1));
+        o = o + ld64(cps_buf(st), k * 2 + 1);
+        k = k + 1;
+    }
+    SET_BYTE(tmp2_buf(st), o, 0);
+    memcpy(tmp_buf(st), tmp2_buf(st), o);
+    SET_BYTE(tmp_buf(st), o, 0);
+    return o;
+}
+
+// Basename span of a path: start in slot 93, length returned.
+fn basename_span(st: ptr, p: ptr, n: u64) -> u64 {
+    let i: u64 = n;
+    while i > 0 && AT_BYTE(p, i - 1) != 47 { i = i - 1; }
+    st_set(st, 93, i);
+    return n - i;
+}
+
+// Extension span (Rust Path::extension semantics): returns length,
+// start in slot 93; length 0 with slot 94 = 0 means no extension.
+fn extension_span(st: ptr, p: ptr, n: u64) -> u64 {
+    let blen: u64 = basename_span(st, p, n);
+    let bstart: u64 = st_get(st, 93);
+    st_set(st, 94, 0);
+    if blen == 0 { return 0; };
+    let i: u64 = blen;
+    let dot: u64 = 0;
+    let found: i32 = 0;
+    while i > 0 {
+        i = i - 1;
+        if AT_BYTE(p, bstart + i) == 46 { dot = i; found = 1; break; };
+    }
+    if found == 0 { return 0; };
+    if dot == 0 { return 0; };
+    st_set(st, 93, bstart + dot + 1);
+    st_set(st, 94, 1);
+    return blen - dot - 1;
+}
+
+fn ext_matches(st: ptr, name: ptr, nlen: u64) -> i32 {
+    if st_get(st, 30) == 0 { return 1; };
+    let elen: u64 = extension_span(st, name, nlen);
+    if st_get(st, 94) == 0 {
+        let q: u64 = 0;
+        while q < st_get(st, 30) {
+            if ld64(extrec_buf(st), q * 2 + 1) == 0 { return 1; };
+            q = q + 1;
+        }
+        return 0;
+    };
+    let eoff: u64 = st_get(st, 93);
+    let i: u64 = 0;
+    while i < st_get(st, 30) {
+        let aoff: u64 = ld64(extrec_buf(st), i * 2);
+        let alen: u64 = ld64(extrec_buf(st), i * 2 + 1);
+        let ap: ptr = OFFSET_PTR(strs_buf(st), aoff);
+        // exact extension equality (ASCII fold)
+        if alen == elen {
+            let eq: i32 = 1;
+            let j: u64 = 0;
+            while j < alen {
+                if fold_byte(AT_BYTE(name, eoff + j)) != fold_byte(AT_BYTE(ap, j)) { eq = 0; break; };
+                j = j + 1;
+            }
+            if eq != 0 { return 1; };
+        };
+        // compound extension: name ends with '.' + arg
+        if alen > 0 && nlen > alen {
+            let suffix_start: u64 = nlen - alen - 1;
+            if AT_BYTE(name, suffix_start) == 46 {
+                let eq: i32 = 1;
+                let j: u64 = 0;
+                while j < alen {
+                    if fold_byte(AT_BYTE(name, suffix_start + 1 + j)) != fold_byte(AT_BYTE(ap, j)) { eq = 0; break; };
+                    j = j + 1;
+                }
+                if eq != 0 { return 1; };
+            };
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn size_matches(st: ptr, size: u64) -> i32 {
+    let i: u64 = 0;
+    while i < st_get(st, 31) {
+        let kind: u64 = ld64(sizerec_buf(st), i * 2);
+        let bytes: u64 = ld64(sizerec_buf(st), i * 2 + 1);
+        if kind == 0 && size != bytes { return 0; };
+        if kind == 1 && size < bytes { return 0; };
+        if kind == 2 && size > bytes { return 0; };
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn changed_matches(st: ptr, mtime_sec: i64, mtime_nsec: u64) -> i32 {
+    if st_get(st, 19) != 0 {
+        let csec: i64 = st_get(st, 20) as i64;
+        let cnsec: u64 = st_get(st, 21);
+        if mtime_sec < csec { return 0; };
+        if mtime_sec == csec && mtime_nsec <= cnsec { return 0; };
+    };
+    if st_get(st, 22) != 0 {
+        let csec: i64 = st_get(st, 23) as i64;
+        let cnsec: u64 = st_get(st, 24);
+        if mtime_sec > csec { return 0; };
+        if mtime_sec == csec && mtime_nsec >= cnsec { return 0; };
+    };
+    return 1;
+}
+
+// ---- Ignore rules ----
+// Rule (5 u64): [base_off, base_len, pat_off, pat_len, flags]
+//   flags: 1 negated, 2 dironly, 4 anchored. Base/pattern in RULESTRS.
+// Group (5 u64): [base_off, base_len, kind_rank, rule_start, rule_count]
+//   kind_rank: 0 fdignore, 1 ignore, 2 gitignore, 3 exclude, 4 global.
+
+fn rule_match(st: ptr, rule: u64, rel: ptr, rel_len: u64, is_dir: i32) -> i32 {
+    let flags: u64 = ld64(rules_buf(st), rule * 5 + 4);
+    if flags % 4 >= 2 && is_dir == 0 { return 0; };
+    let pat: ptr = OFFSET_PTR(rulestrs_buf(st), ld64(rules_buf(st), rule * 5 + 2));
+    let plen: u64 = ld64(rules_buf(st), rule * 5 + 3);
+    if flags >= 4 {
+        return glob_match(st, pat, plen, rel, rel_len, 0);
+    };
+    let blen: u64 = basename_span(st, rel, rel_len);
+    return seg_glob_match(st, pat, plen, OFFSET_PTR(rel, st_get(st, 93)), blen, 0);
+}
+
+// Verdict: 0 none, 1 ignore, 2 whitelist.
+fn ignore_verdict(st: ptr, abs: ptr, abs_len: u64, is_dir: i32) -> i32 {
+    if flag(st, 2) != 0 { return 0; };
+    let g: u64 = st_get(st, 45);
+    while g > 0 {
+        g = g - 1;
+        let base_off: u64 = ld64(groups_buf(st), g * 5);
+        let base_len: u64 = ld64(groups_buf(st), g * 5 + 1);
+        let base: ptr = OFFSET_PTR(rulestrs_buf(st), base_off);
+        // entry must be strictly under base
+        if abs_len <= base_len { continue; };
+        if base_len > 1 && AT_BYTE(abs, base_len) != 47 { continue; };
+        if base_len == 1 && AT_BYTE(abs, 0) != 47 { continue; };
+        if bytes_eq(abs, base, base_len) == 0 { continue; };
+        let rel_off: u64 = base_len + 1;
+        if base_len == 1 { rel_off = 1; };
+        let rel: ptr = OFFSET_PTR(abs, rel_off);
+        let rel_len: u64 = abs_len - rel_off;
+        let rstart: u64 = ld64(groups_buf(st), g * 5 + 3);
+        let rcount: u64 = ld64(groups_buf(st), g * 5 + 4);
+        let r: u64 = rcount;
+        while r > 0 {
+            r = r - 1;
+            let rule: u64 = rstart + r;
+            if rule_match(st, rule, rel, rel_len, is_dir) != 0 {
+                let flags: u64 = ld64(rules_buf(st), rule * 5 + 4);
+                if flags % 2 == 1 { return 2; };
+                return 1;
+            };
+        }
+    }
+    return 0;
+}
+
+fn add_rule_line(st: ptr, line: ptr, llen: u64) -> i32 {
+    // strip trailing CR
+    let n: u64 = llen;
+    if n > 0 && AT_BYTE(line, n - 1) == 13 { n = n - 1; };
+    // strip unescaped trailing spaces
+    while n > 0 && AT_BYTE(line, n - 1) == 32 {
+        if n >= 2 && AT_BYTE(line, n - 2) == 92 { break; };
+        n = n - 1;
+    }
+    if n == 0 { return 0; };
+    if AT_BYTE(line, 0) == 35 { return 0; };
+    let negated: u64 = 0;
+    let start: u64 = 0;
+    if AT_BYTE(line, 0) == 33 { negated = 1; start = 1; };
+    if AT_BYTE(line, 0) == 92 && n > 1 && (AT_BYTE(line, 1) == 35 || AT_BYTE(line, 1) == 33) {
+        start = 1;
+    };
+    let dironly: u64 = 0;
+    if n > start && AT_BYTE(line, n - 1) == 47 {
+        dironly = 2;
+        n = n - 1;
+    };
+    if n <= start { return 0; };
+    // anchored if any '/' in pattern (after start)
+    let anchored: u64 = 0;
+    let i: u64 = start;
+    while i < n {
+        if AT_BYTE(line, i) == 47 { anchored = 4; break; };
+        i = i + 1;
+    }
+    if AT_BYTE(line, start) == 47 { start = start + 1; };
+    if n <= start { return 0; };
+    // copy pattern, unescaping trailing escaped spaces
+    let poff: u64 = st_get(st, 43);
+    let w: u64 = 0;
+    i = start;
+    while i < n {
+        let b: u64 = AT_BYTE(line, i);
+        if b == 92 && i + 1 < n && AT_BYTE(line, i + 1) == 32 {
+            rulestrs_push(st, OFFSET_PTR(line, i + 1), 1);
+            w = w + 1;
+            i = i + 2;
+            continue;
+        };
+        rulestrs_push(st, OFFSET_PTR(line, i), 1);
+        w = w + 1;
+        i = i + 1;
+    }
+    let ridx: u64 = st_get(st, 46);
+    if ridx >= 65536 { return 0; };
+    // base filled by caller via slots 93/94
+    sd64(rules_buf(st), ridx * 5, st_get(st, 93));
+    sd64(rules_buf(st), ridx * 5 + 1, st_get(st, 94));
+    sd64(rules_buf(st), ridx * 5 + 2, poff);
+    sd64(rules_buf(st), ridx * 5 + 3, w);
+    sd64(rules_buf(st), ridx * 5 + 4, negated + dironly + anchored);
+    st_set(st, 46, ridx + 1);
+    return 0;
+}
+
+// Load one ignore file (path in tmp_buf, NUL-terminated) as a group
+// with base (slots 93/94 = base off/len in RULESTRS).
+fn load_ignore_file(st: ptr, kind_rank: u64) -> i32 {
+    let size: u64 = 0;
+    let data: ptr = read_file(tmp_buf(st), &size);
+    if data == null_pointer() { return 0; };
+    let gidx: u64 = st_get(st, 45);
+    if gidx >= 8192 { free(data); return 0; };
+    let rstart: u64 = st_get(st, 46);
+    let pos: u64 = 0;
+    while pos < size {
+        let line_start: u64 = pos;
+        while pos < size && AT_BYTE(data, pos) != 10 { pos = pos + 1; }
+        add_rule_line(st, OFFSET_PTR(data, line_start), pos - line_start);
+        pos = pos + 1;
+    }
+    free(data);
+    sd64(groups_buf(st), gidx * 5, st_get(st, 93));
+    sd64(groups_buf(st), gidx * 5 + 1, st_get(st, 94));
+    sd64(groups_buf(st), gidx * 5 + 2, kind_rank);
+    sd64(groups_buf(st), gidx * 5 + 3, rstart);
+    sd64(groups_buf(st), gidx * 5 + 4, st_get(st, 46) - rstart);
+    st_set(st, 45, gidx + 1);
+    return 0;
+}
+
+fn build_path2(st: ptr, base: ptr, blen: u64, name_id: i32) -> u64 {
+    let out: u64 = buf_set(tmp_buf(st), base, blen);
+    let nm: ptr = lit(name_id);
+    out = buf_join(tmp_buf(st), out, nm, strlen(nm));
+    return out;
+}
+
+// Global gitignore path into tmp_buf; returns length or 0.
+fn global_ignore_path(st: ptr) -> u64 {
+    // git config core.excludesFile (basic scan of ~/.gitconfig)
+    let home_len: i64 = getenv_into(lit(23), tmp2_buf(st), 60000);
+    if home_len > 0 {
+        let cfg: ptr = tmp_buf(st);
+        let cl: u64 = buf_set(cfg, tmp2_buf(st), home_len as u64);
+        let gname: ptr = lit(48);
+        cl = buf_join(cfg, cl, gname, strlen(gname));
+        let size: u64 = 0;
+        let data: ptr = read_file(cfg, &size);
+        if data != null_pointer() {
+            // scan for excludesFile
+            let i: u64 = 0;
+            let found: i32 = 0;
+            while i + 12 < size && found == 0 {
+                if AT_BYTE(data, i) == 101 && AT_BYTE(data, i + 1) == 120 && AT_BYTE(data, i + 2) == 99 && AT_BYTE(data, i + 3) == 108 && AT_BYTE(data, i + 4) == 117 && AT_BYTE(data, i + 5) == 100 && AT_BYTE(data, i + 6) == 101 && AT_BYTE(data, i + 7) == 115 && AT_BYTE(data, i + 8) == 70 && AT_BYTE(data, i + 9) == 105 && AT_BYTE(data, i + 10) == 108 && AT_BYTE(data, i + 11) == 101 {
+                    let j: u64 = i + 12;
+                    while j < size && AT_BYTE(data, j) != 61 && AT_BYTE(data, j) != 10 { j = j + 1; }
+                    if j < size && AT_BYTE(data, j) == 61 {
+                        j = j + 1;
+                        while j < size && (AT_BYTE(data, j) == 32 || AT_BYTE(data, j) == 9) { j = j + 1; }
+                        let vs: u64 = j;
+                        while j < size && AT_BYTE(data, j) != 10 && AT_BYTE(data, j) != 13 { j = j + 1; }
+                        let ve: u64 = j;
+                        while ve > vs && (AT_BYTE(data, ve - 1) == 32 || AT_BYTE(data, ve - 1) == 9) { ve = ve - 1; }
+                        if ve > vs {
+                            let out2: u64 = 0;
+                            if AT_BYTE(data, vs) == 126 && vs + 1 < ve && AT_BYTE(data, vs + 1) == 47 {
+                                out2 = buf_set(tmp_buf(st), tmp2_buf(st), home_len as u64);
+                                out2 = buf_join(tmp_buf(st), out2, OFFSET_PTR(data, vs + 2), ve - vs - 2);
+                            };
+                            if AT_BYTE(data, vs) != 126 || vs + 1 >= ve || AT_BYTE(data, vs + 1) != 47 {
+                                out2 = buf_set(tmp_buf(st), OFFSET_PTR(data, vs), ve - vs);
+                            };
+                            free(data);
+                            return out2;
+                        };
+                    };
+                    found = 1;
+                };
+                i = i + 1;
+            }
+            free(data);
+        };
+    };
+    let xdg_len: i64 = getenv_into(lit(24), tmp2_buf(st), 60000);
+    if xdg_len > 0 {
+        let out: u64 = buf_set(tmp_buf(st), tmp2_buf(st), xdg_len as u64);
+        let nm: ptr = lit(26);
+        out = buf_join(tmp_buf(st), out, nm, strlen(nm));
+        return out;
+    };
+    if home_len > 0 {
+        let out: u64 = buf_set(tmp_buf(st), tmp2_buf(st), home_len as u64);
+        let nm: ptr = lit(27);
+        out = buf_join(tmp_buf(st), out, nm, strlen(nm));
+        return out;
+    };
+    return 0;
+}
+
+// Load ignore groups for one directory. abs in abs_buf-like span
+// (abs, abs_len). Repo state in slots 118/119 (repo root off/len in
+// STRS), 116/117 (gitdir off/len in STRS), 120 in_repo.
+fn load_dir_groups(st: ptr, abs: ptr, abs_len: u64) -> i32 {
+    if flag(st, 2) != 0 { return 0; };
+    let base_off: u64 = rulestrs_push(st, abs, abs_len);
+    // global + exclude first (lowest precedence), only at repo root
+    let at_repo_root: i32 = 0;
+    if st_get(st, 120) != 0 {
+        if abs_len == st_get(st, 119) && bytes_eq(abs, OFFSET_PTR(strs_buf(st), st_get(st, 118)), abs_len) != 0 {
+            at_repo_root = 1;
+        };
+    };
+    if at_repo_root != 0 && flag(st, 4) == 0 {
+        let glen: u64 = global_ignore_path(st);
+        if glen > 0 {
+            st_set(st, 93, base_off);
+            st_set(st, 94, abs_len);
+            load_ignore_file(st, 4);
+        };
+        let out: u64 = buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 116)), st_get(st, 117));
+        let nm: ptr = lit(22);
+        out = buf_join(tmp_buf(st), out, nm, strlen(nm));
+        st_set(st, 93, base_off);
+        st_set(st, 94, abs_len);
+        load_ignore_file(st, 3);
+    };
+    if st_get(st, 120) != 0 && flag(st, 4) == 0 {
+        build_path2(st, abs, abs_len, 20);
+        st_set(st, 93, base_off);
+        st_set(st, 94, abs_len);
+        load_ignore_file(st, 2);
+    };
+    build_path2(st, abs, abs_len, 19);
+    st_set(st, 93, base_off);
+    st_set(st, 94, abs_len);
+    load_ignore_file(st, 1);
+    build_path2(st, abs, abs_len, 18);
+    st_set(st, 93, base_off);
+    st_set(st, 94, abs_len);
+    load_ignore_file(st, 0);
+    return 0;
+}
+
+// Detect .git at abs dir; update repo state slots. Returns 1 if .git
+// present at this dir.
+fn detect_git(st: ptr, abs: ptr, abs_len: u64) -> i32 {
+    let out: u64 = buf_set(tmp_buf(st), abs, abs_len);
+    let nm: ptr = lit(21);
+    out = buf_join(tmp_buf(st), out, nm, strlen(nm));
+    if lstat_info(tmp_buf(st), stat2_buf(st)) != 0 { return 0; };
+    let mode: u64 = ld64(stat2_buf(st), 0);
+    let ftype: u64 = mode - mode % 4096;
+    st_set(st, 118, strs_push(st, abs, abs_len));
+    st_set(st, 119, abs_len);
+    st_set(st, 120, 1);
+    if ftype == 16384 {
+        st_set(st, 116, strs_push(st, tmp_buf(st), out));
+        st_set(st, 117, out);
+        return 1;
+    };
+    // .git file: parse gitdir:
+    let size: u64 = 0;
+    let data: ptr = read_file(tmp_buf(st), &size);
+    if data == null_pointer() {
+        st_set(st, 116, strs_push(st, tmp_buf(st), out));
+        st_set(st, 117, out);
+        return 1;
+    };
+    let gd: ptr = lit(28);
+    let gdlen: u64 = strlen(gd);
+    if size > gdlen && bytes_eq(data, gd, gdlen) != 0 {
+        let i: u64 = gdlen;
+        while i < size && (AT_BYTE(data, i) == 32 || AT_BYTE(data, i) == 9) { i = i + 1; }
+        let vs: u64 = i;
+        while i < size && AT_BYTE(data, i) != 10 && AT_BYTE(data, i) != 13 { i = i + 1; }
+        let ve: u64 = i;
+        if ve > vs && AT_BYTE(data, vs) == 47 {
+            st_set(st, 116, strs_push(st, OFFSET_PTR(data, vs), ve - vs));
+            st_set(st, 117, ve - vs);
+        };
+        if ve > vs && AT_BYTE(data, vs) != 47 {
+            let o2: u64 = buf_set(tmp2_buf(st), abs, abs_len);
+            o2 = buf_join(tmp2_buf(st), o2, OFFSET_PTR(data, vs), ve - vs);
+            st_set(st, 116, strs_push(st, tmp2_buf(st), o2));
+            st_set(st, 117, o2);
+        };
+        free(data);
+        return 1;
+    };
+    free(data);
+    st_set(st, 116, strs_push(st, tmp_buf(st), out));
+    st_set(st, 117, out);
+    return 1;
+}
+
+// Exclude (-E) verdict on root-relative path: 1 exclude, 0 keep.
+fn exclude_matches(st: ptr, rel: ptr, rel_len: u64, is_dir: i32) -> i32 {
+    let verdict: i32 = 0;
+    let i: u64 = st_get(st, 32);
+    while i > 0 {
+        i = i - 1;
+        let off: u64 = ld64(exclrec_buf(st), i * 3);
+        let len: u64 = ld64(exclrec_buf(st), i * 3 + 1);
+        let neg: u64 = ld64(exclrec_buf(st), i * 3 + 2);
+        let pat: ptr = OFFSET_PTR(strs_buf(st), off);
+        let dironly: i32 = 0;
+        let plen: u64 = len;
+        let pstart: u64 = 0;
+        if plen > 0 && AT_BYTE(pat, plen - 1) == 47 {
+            dironly = 1;
+            plen = plen - 1;
+        };
+        if dironly != 0 && is_dir == 0 { continue; };
+        let anchored: i32 = 0;
+        let k: u64 = 0;
+        while k < plen {
+            if AT_BYTE(pat, k) == 47 { anchored = 1; break; };
+            k = k + 1;
+        }
+        if plen > 0 && AT_BYTE(pat, 0) == 47 { pstart = 1; };
+        let matched: i32 = 0;
+        if anchored != 0 {
+            matched = glob_match(st, OFFSET_PTR(pat, pstart), plen - pstart, rel, rel_len, 0);
+        };
+        if anchored == 0 {
+            let blen: u64 = basename_span(st, rel, rel_len);
+            matched = seg_glob_match(st, OFFSET_PTR(pat, pstart), plen - pstart, OFFSET_PTR(rel, st_get(st, 93)), blen, 0);
+        };
+        if matched != 0 {
+            if neg != 0 { verdict = 0; };
+            if neg == 0 { verdict = 1; };
+            return verdict;
+        };
+    }
+    return verdict;
+}
+
+// ---- Output emission ----
+
+// Build print path into tmp2_buf from rel path (rel_buf span) using
+// current root print prefix (slots 98/99 in STRS) and strip rules.
+// Returns length. ABSBUF holds the absolute-ish path for -p matching:
+// computed as cwd + '/' + print path with leading "./" stripped.
+fn build_print_path(st: ptr, rel: ptr, rel_len: u64) -> u64 {
+    // slot 16: 0 = rel only, 2 = prefix + rel, 1 = absolute
+    let out: u64 = 0;
+    if st_get(st, 16) == 0 {
+        out = buf_set(tmp2_buf(st), rel, rel_len);
+        return out;
+    };
+    out = buf_set(tmp2_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 38)), st_get(st, 59));
+    out = buf_join(tmp2_buf(st), out, rel, rel_len);
+    if st_get(st, 16) == 1 {
+        if out > 0 && AT_BYTE(tmp2_buf(st), 0) == 47 { return out; };
+        let off: u64 = 0;
+        if out >= 2 && AT_BYTE(tmp2_buf(st), 0) == 46 && AT_BYTE(tmp2_buf(st), 1) == 47 { off = 2; };
+        let o2: u64 = buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 40)), st_get(st, 41));
+        o2 = buf_join(tmp_buf(st), o2, OFFSET_PTR(tmp2_buf(st), off), out - off);
+        memcpy(tmp2_buf(st), tmp_buf(st), o2);
+        SET_BYTE(tmp2_buf(st), o2, 0);
+        return o2;
+    };
+    return out;
+}
+
+fn build_abs_match_path(st: ptr) -> u64 {
+    // tmp2_buf holds print path (len slot 93); produce the -p match
+    // target in tmp_buf: absolute print path as-is, else cwd + '/'
+    // + print path with leading "./" stripped.
+    let plen: u64 = st_get(st, 93);
+    if plen > 0 && AT_BYTE(tmp2_buf(st), 0) == 47 {
+        return buf_set(tmp_buf(st), tmp2_buf(st), plen);
+    };
+    let off: u64 = 0;
+    if plen >= 2 && AT_BYTE(tmp2_buf(st), 0) == 46 && AT_BYTE(tmp2_buf(st), 1) == 47 {
+        off = 2;
+    };
+    let out: u64 = buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 40)), st_get(st, 41));
+    out = buf_join(tmp_buf(st), out, OFFSET_PTR(tmp2_buf(st), off), plen - off);
+    return out;
+}
+
+// Emit one result. print path in tmp2_buf (len slot 93), is_dir flag,
+// match span (target coords) in slots 68/69, target offset within
+// print path in slot 94, target length slot 95.
+fn emit_result(st: ptr, is_dir: i32) -> i32 {
+    st_set(st, 50, st_get(st, 50) + 1);
+    if flag(st, 128) != 0 { return 0; };
+    let plen: u64 = st_get(st, 93);
+    let mode: u64 = st_get(st, 39);
+    if mode != 0 {
+        exec_handle_result(st, is_dir);
+        return 0;
+    };
+    let color: i32 = 0;
+    if st_get(st, 18) == 1 { color = 1; };
+    if st_get(st, 18) == 0 && isatty_out() != 0 && st_get(st, 86) == 0 { color = 1; };
+    let span_ok: i32 = 0;
+    let s0: u64 = 0;
+    let s1: u64 = 0;
+    if color != 0 && st_get(st, 67) != 0 {
+        let toff: u64 = st_get(st, 94);
+        let tlen: u64 = st_get(st, 95);
+        s0 = toff + st_get(st, 68);
+        s1 = toff + st_get(st, 69);
+        if s1 > toff + tlen { s1 = toff + tlen; };
+        if s0 < plen && s1 > s0 { span_ok = 1; };
+    };
+    if span_ok != 0 {
+        out_bytes(st, tmp2_buf(st), s0);
+        let cs: ptr = lit(30);
+        out_bytes(st, cs, strlen(cs));
+        out_bytes(st, OFFSET_PTR(tmp2_buf(st), s0), s1 - s0);
+        let ce: ptr = lit(31);
+        out_bytes(st, ce, strlen(ce));
+        out_bytes(st, OFFSET_PTR(tmp2_buf(st), s1), plen - s1);
+    };
+    if span_ok == 0 {
+        out_bytes(st, tmp2_buf(st), plen);
+    };
+    if is_dir != 0 {
+        SET_BYTE(tmp_buf(st), 0, 47);
+        out_bytes(st, tmp_buf(st), 1);
+    };
+    if flag(st, 32) != 0 {
+        SET_BYTE(tmp_buf(st), 0, 0);
+        out_bytes(st, tmp_buf(st), 1);
+    };
+    if flag(st, 32) == 0 {
+        SET_BYTE(tmp_buf(st), 0, 10);
+        out_bytes(st, tmp_buf(st), 1);
+    };
+    return 0;
+}
+
+fn results_cap_reached(st: ptr) -> i32 {
+    if flag(st, 128) != 0 && st_get(st, 50) > 0 { return 1; };
+    if st_get(st, 11) > 0 && st_get(st, 50) >= st_get(st, 11) { return 1; };
+    return 0;
+}
+
+// ---- Exec ----
+
+fn placeholder_kind(st: ptr, arg: ptr, n: u64, pos: u64) -> u64 {
+    // pos at '{'. Returns kind 1..5 or 0; length via slot 93.
+    if pos + 1 >= n { return 0; };
+    let b1: u64 = AT_BYTE(arg, pos + 1);
+    if b1 == 125 { st_set(st, 93, 2); return 1; };
+    if b1 == 47 {
+        if pos + 2 < n && AT_BYTE(arg, pos + 2) == 125 { st_set(st, 93, 3); return 2; };
+        if pos + 3 < n && AT_BYTE(arg, pos + 2) == 47 && AT_BYTE(arg, pos + 3) == 125 { st_set(st, 93, 4); return 3; };
+        if pos + 3 < n && AT_BYTE(arg, pos + 2) == 46 && AT_BYTE(arg, pos + 3) == 125 { st_set(st, 93, 4); return 5; };
+        return 0;
+    };
+    if b1 == 46 {
+        if pos + 2 < n && AT_BYTE(arg, pos + 2) == 125 { st_set(st, 93, 3); return 4; };
+        return 0;
+    };
+    return 0;
+}
+
+fn arg_has_placeholder(st: ptr, arg: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(arg, i) == 123 && placeholder_kind(st, arg, n, i) != 0 { return 1; };
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Replacement value for kind into tmp_buf; path in tmp2_buf slot 93 len.
+fn placeholder_value(st: ptr, kind: u64) -> u64 {
+    let plen: u64 = st_get(st, 93);
+    if kind == 1 {
+        return buf_set(tmp_buf(st), tmp2_buf(st), plen);
+    };
+    if kind == 2 {
+        let blen: u64 = basename_span(st, tmp2_buf(st), plen);
+        return buf_set(tmp_buf(st), OFFSET_PTR(tmp2_buf(st), st_get(st, 93)), blen);
+    };
+    if kind == 3 {
+        let blen: u64 = basename_span(st, tmp2_buf(st), plen);
+        let boff: u64 = st_get(st, 93);
+        if boff == 0 {
+            SET_BYTE(tmp_buf(st), 0, 46);
+            SET_BYTE(tmp_buf(st), 1, 0);
+            return 1;
+        };
+        let parent_len: u64 = boff - 1;
+        if parent_len == 0 {
+            SET_BYTE(tmp_buf(st), 0, 47);
+            SET_BYTE(tmp_buf(st), 1, 0);
+            return 1;
+        };
+        return buf_set(tmp_buf(st), tmp2_buf(st), parent_len);
+    };
+    if kind == 4 {
+        let off: u64 = 0;
+        if plen >= 2 && AT_BYTE(tmp2_buf(st), 0) == 46 && AT_BYTE(tmp2_buf(st), 1) == 47 { off = 2; };
+        let elen: u64 = extension_span(st, OFFSET_PTR(tmp2_buf(st), off), plen - off);
+        if st_get(st, 94) == 0 {
+            return buf_set(tmp_buf(st), OFFSET_PTR(tmp2_buf(st), off), plen - off);
+        };
+        let eoff: u64 = st_get(st, 93);
+        return buf_set(tmp_buf(st), OFFSET_PTR(tmp2_buf(st), off), eoff - 1);
+    };
+    // kind 5: basename stem
+    let blen: u64 = basename_span(st, tmp2_buf(st), plen);
+    let boff: u64 = st_get(st, 93);
+    let elen: u64 = extension_span(st, OFFSET_PTR(tmp2_buf(st), boff), blen);
+    if st_get(st, 94) == 0 {
+        return buf_set(tmp_buf(st), OFFSET_PTR(tmp2_buf(st), boff), blen);
+    };
+    let eoff: u64 = st_get(st, 93);
+    return buf_set(tmp_buf(st), OFFSET_PTR(tmp2_buf(st), boff), eoff - 1);
+}
+
+// Expand one exec arg into execstrs; returns execstrs offset, length
+// in slot 94. Path in tmp2_buf (len slot 93, preserved).
+fn expand_exec_arg(st: ptr, arg: ptr, n: u64) -> u64 {
+    let plen: u64 = st_get(st, 93);
+    let off: u64 = st_get(st, 84);
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(arg, i) == 123 {
+            let kind: u64 = placeholder_kind(st, arg, n, i);
+            if kind != 0 {
+                let adv: u64 = st_get(st, 93);
+                st_set(st, 93, plen);
+                let vlen: u64 = placeholder_value(st, kind);
+                execstrs_push_raw(st, tmp_buf(st), vlen);
+                i = i + adv;
+                st_set(st, 93, plen);
+                continue;
+            };
+        };
+        execstrs_push_raw(st, OFFSET_PTR(arg, i), 1);
+        i = i + 1;
+    }
+    SET_BYTE(execstrs_buf(st), st_get(st, 84), 0);
+    st_set(st, 84, st_get(st, 84) + 1);
+    st_set(st, 94, st_get(st, 84) - off - 1);
+    return off;
+}
+
+fn run_argv(st: ptr, argc: u64) -> i32 {
+    if argc == 0 { return 0; };
+    sd64(argvbuild_buf(st), argc, 0);
+    let rc: i32 = run_cmd(argvbuild_buf(st), argc, stat2_buf(st));
+    if rc != 0 {
+        st_set(st, 15, 1);
+        let a0: ptr = ld64(argvbuild_buf(st), 0) as ptr;
+        err_path_msg(a0, strlen(a0), 14);
+        return 1;
+    };
+    return 0;
+}
+
+fn execstrs_base(st: ptr) -> u64 {
+    return OFFSET_PTR(st, 142606336) as u64;
+}
+
+fn exec_handle_result(st: ptr, is_dir: i32) -> i32 {
+    let mode: u64 = st_get(st, 39);
+    if mode == 3 {
+        exec_batch_add(st);
+        return 0;
+    };
+    if mode == 2 {
+        exec_batch_add(st);
+        return 0;
+    };
+    // mode 1: per-result
+    let save93: u64 = st_get(st, 93);
+    let argc: u64 = 0;
+    let any_ph: i32 = 0;
+    let i: u64 = 0;
+    while i < st_get(st, 37) {
+        let aoff: u64 = ld64(execarg_buf(st), i * 2);
+        let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+        if arg_has_placeholder(st, OFFSET_PTR(strs_buf(st), aoff), alen) != 0 { any_ph = 1; };
+        i = i + 1;
+    }
+    st_set(st, 93, save93);
+    i = 0;
+    while i < st_get(st, 37) {
+        let aoff: u64 = ld64(execarg_buf(st), i * 2);
+        let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+        let eoff: u64 = expand_exec_arg(st, OFFSET_PTR(strs_buf(st), aoff), alen);
+        sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
+        argc = argc + 1;
+        i = i + 1;
+    }
+    if any_ph == 0 {
+        let plen: u64 = st_get(st, 93);
+        let eoff: u64 = execstrs_push(st, tmp2_buf(st), plen);
+        sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
+        argc = argc + 1;
+    };
+    run_argv(st, argc);
+    // reset execstrs per result to bound growth
+    st_set(st, 84, 4194304);
+    return 0;
+}
+
+fn exec_batch_add(st: ptr) -> i32 {
+    let plen: u64 = st_get(st, 93);
+    let off: u64 = st_get(st, 85);
+    if off + plen + 1 > 4000000 {
+        exec_batch_flush(st);
+        off = 0;
+    };
+    let i: u64 = 0;
+    while i < plen {
+        let bv: u64 = AT_BYTE(tmp2_buf(st), i);
+        SET_BYTE(execstrs_buf(st), off + i, bv);
+        i = i + 1;
+    }
+    SET_BYTE(execstrs_buf(st), off + plen, 0);
+    let ridx: u64 = st_get(st, 110);
+    sd64(results_buf(st), ridx, off);
+    st_set(st, 110, ridx + 1);
+    st_set(st, 85, off + plen + 1);
+    return 0;
+}
+
+fn exec_batch_flush(st: ptr) -> i32 {
+    let nres: u64 = st_get(st, 110);
+    if nres == 0 { return 0; };
+    let mode: u64 = st_get(st, 39);
+    let argc: u64 = 0;
+    if mode == 3 {
+        sd64(argvbuild_buf(st), 0, lit(15) as u64);
+        sd64(argvbuild_buf(st), 1, lit(16) as u64);
+        sd64(argvbuild_buf(st), 2, lit(17) as u64);
+        argc = 3;
+        let i: u64 = 0;
+        while i < nres {
+            sd64(argvbuild_buf(st), argc, execstrs_base(st) + ld64(results_buf(st), i));
+            argc = argc + 1;
+            i = i + 1;
+        }
+        run_argv(st, argc);
+        st_set(st, 110, 0);
+        st_set(st, 85, 0);
+        return 0;
+    };
+    // mode 2 (-X)
+    let any_ph: i32 = 0;
+    let i: u64 = 0;
+    while i < st_get(st, 37) {
+        let aoff: u64 = ld64(execarg_buf(st), i * 2);
+        let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+        if arg_has_placeholder(st, OFFSET_PTR(strs_buf(st), aoff), alen) != 0 { any_ph = 1; };
+        i = i + 1;
+    }
+    i = 0;
+    while i < st_get(st, 37) {
+        let aoff: u64 = ld64(execarg_buf(st), i * 2);
+        let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+        let arg: ptr = OFFSET_PTR(strs_buf(st), aoff);
+        // count {} occurrences in this arg
+        let braces: u64 = 0;
+        let k: u64 = 0;
+        while k < alen {
+            if AT_BYTE(arg, k) == 123 && placeholder_kind(st, arg, alen, k) == 1 { braces = braces + 1; };
+            k = k + 1;
+        }
+        if braces > 0 {
+            // expand per result (other placeholders per result too)
+            let r: u64 = 0;
+            while r < nres {
+                let poff: u64 = ld64(results_buf(st), r);
+                let plen2: u64 = strlen(OFFSET_PTR(execstrs_buf(st), poff));
+                memcpy(tmp2_buf(st), OFFSET_PTR(execstrs_buf(st), poff), plen2);
+                SET_BYTE(tmp2_buf(st), plen2, 0);
+                st_set(st, 93, plen2);
+                let eoff: u64 = expand_exec_arg(st, arg, alen);
+                sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
+                argc = argc + 1;
+                r = r + 1;
+            }
+            i = i + 1;
+            continue;
+        };
+        if arg_has_placeholder(st, arg, alen) != 0 {
+            let r: u64 = 0;
+            while r < nres {
+                let poff: u64 = ld64(results_buf(st), r);
+                let plen2: u64 = strlen(OFFSET_PTR(execstrs_buf(st), poff));
+                memcpy(tmp2_buf(st), OFFSET_PTR(execstrs_buf(st), poff), plen2);
+                SET_BYTE(tmp2_buf(st), plen2, 0);
+                st_set(st, 93, plen2);
+                let eoff: u64 = expand_exec_arg(st, arg, alen);
+                sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
+                argc = argc + 1;
+                r = r + 1;
+            }
+            i = i + 1;
+            continue;
+        };
+        // plain arg: copy into execstrs
+        let eoff: u64 = execstrs_push(st, arg, alen);
+        sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
+        argc = argc + 1;
+        i = i + 1;
+    }
+    if any_ph == 0 {
+        let r: u64 = 0;
+        while r < nres {
+            sd64(argvbuild_buf(st), argc, execstrs_base(st) + ld64(results_buf(st), r));
+            argc = argc + 1;
+            r = r + 1;
+        }
+    };
+    run_argv(st, argc);
+    st_set(st, 110, 0);
+    st_set(st, 85, 0);
+    st_set(st, 84, 4194304);
+    return 0;
+}
+
+// ---- Walk ----
+
+fn type_matches(st: ptr, eidx: u64) -> i32 {
+    let mask: u64 = st_get(st, 4);
+    if mask == 0 { return 1; };
+    let mode: u64 = ld64(entries_buf(st), eidx * 16 + 4);
+    let size: u64 = ld64(entries_buf(st), eidx * 16 + 5);
+    let eflags: u64 = ld64(entries_buf(st), eidx * 16 + 10);
+    let eff_mode: u64 = ld64(entries_buf(st), eidx * 16 + 11);
+    let ftype: u64 = mode - mode % 4096;
+    let eff_type: u64 = eff_mode - eff_mode % 4096;
+    let is_link: i32 = 0;
+    if ftype == 40960 { is_link = 1; };
+    let follow: i32 = flag(st, 8);
+    let stat_ok: i32 = 0;
+    if eflags % 8 >= 4 { stat_ok = 1; };
+    let use_eff: i32 = 0;
+    if follow != 0 && is_link != 0 && stat_ok != 0 { use_eff = 1; };
+    let t: u64 = ftype;
+    let m: u64 = mode;
+    if use_eff != 0 { t = eff_type; m = eff_mode; };
+    if mask % 2 == 1 && t == 32768 { return 1; };
+    if mask % 4 >= 2 && t == 16384 { return 1; };
+    if mask % 8 >= 4 {
+        if is_link != 0 {
+            if follow == 0 { return 1; };
+            if stat_ok == 0 { return 1; };
+        };
+    };
+    if mask % 16 >= 8 && t == 32768 {
+        if m % 128 >= 64 { return 1; };
+        if m % 16 >= 8 { return 1; };
+        if m % 2 >= 1 { return 1; };
+    };
+    if mask % 32 >= 16 {
+        if t == 32768 && size == 0 {
+            if is_link == 0 { return 1; };
+            if use_eff != 0 { return 1; };
+        };
+        if t == 16384 {
+            // empty dir check via open
+            let plen: u64 = st_get(st, 93);
+            let nm_off: u64 = ld64(entries_buf(st), eidx * 16);
+            let nm_len: u64 = ld64(entries_buf(st), eidx * 16 + 1);
+            let save: u64 = plen;
+            let nl: u64 = buf_join(path_buf(st), plen, OFFSET_PTR(names_buf(st), nm_off), nm_len);
+            let dh: ptr = dir_open(path_buf(st));
+            let empty: i32 = 0;
+            if dh != null_pointer() {
+                empty = 1;
+                let scanning: i32 = 1;
+                while scanning != 0 {
+                    let nl2: i64 = dir_next(dh, name_buf(st), 8192, stat2_buf(st));
+                    if nl2 <= 0 { scanning = 0; };
+                    if nl2 == 1 && AT_BYTE(name_buf(st), 0) == 46 { nl2 = 0; };
+                    if nl2 == 2 && AT_BYTE(name_buf(st), 0) == 46 && AT_BYTE(name_buf(st), 1) == 46 { nl2 = 0; };
+                    if nl2 > 0 { empty = 0; scanning = 0; };
+                }
+                dir_close(dh);
+            };
+            buf_join(path_buf(st), save, OFFSET_PTR(names_buf(st), nm_off), nm_len);
+            if empty != 0 { return 1; };
+        };
+    };
+    if mask % 64 >= 32 && t == 49152 { return 1; };
+    if mask % 128 >= 64 && t == 4096 { return 1; };
+    if mask % 256 >= 128 && t == 24576 { return 1; };
+    if mask % 512 >= 256 && t == 8192 { return 1; };
+    return 0;
+}
+
+// Process one entry; may recurse. PATHBUF/RELBUF/ABSBUF hold the
+// parent dir paths; slot 93 = PATHBUF len (set by caller around
+// type_matches empty-dir check usage).
+fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, abs_len: u64, phase: u64) -> i32 {
+    let nm_off: u64 = ld64(entries_buf(st), eidx * 16);
+    let nm_len: u64 = ld64(entries_buf(st), eidx * 16 + 1);
+    let name: ptr = OFFSET_PTR(names_buf(st), nm_off);
+    // hidden
+    if nm_len > 0 && AT_BYTE(name, 0) == 46 && flag(st, 1) == 0 { return 0; };
+    let mode: u64 = ld64(entries_buf(st), eidx * 16 + 4);
+    let ftype: u64 = mode - mode % 4096;
+    let eflags: u64 = ld64(entries_buf(st), eidx * 16 + 10);
+    let eff_mode: u64 = ld64(entries_buf(st), eidx * 16 + 11);
+    let eff_type: u64 = eff_mode - eff_mode % 4096;
+    let is_link: i32 = 0;
+    if ftype == 40960 { is_link = 1; };
+    let stat_ok: i32 = 0;
+    if eflags % 8 >= 4 { stat_ok = 1; };
+    let lstat_dir: i32 = 0;
+    if ftype == 16384 { lstat_dir = 1; };
+    let eff_dir: i32 = lstat_dir;
+    if flag(st, 8) != 0 && is_link != 0 {
+        eff_dir = 0;
+        if stat_ok != 0 && eff_type == 16384 { eff_dir = 1; };
+    };
+    let rules_dir: i32 = lstat_dir;
+    if flag(st, 8) != 0 { rules_dir = eff_dir; };
+    // extend buffers
+    let npath: u64 = buf_join(path_buf(st), path_len, name, nm_len);
+    let nrel: u64 = buf_join(rel_buf(st), rel_len, name, nm_len);
+    let nabs: u64 = buf_join(abs_buf(st), abs_len, name, nm_len);
+    // ignore / exclude
+    let skip: i32 = 0;
+    if ignore_verdict(st, abs_buf(st), nabs, rules_dir) == 1 { skip = 1; };
+    if skip == 0 && exclude_matches(st, rel_buf(st), nrel, rules_dir) != 0 { skip = 1; };
+    if skip == 0 {
+        // pattern match (needed for emit and prune)
+        let plen: u64 = build_print_path(st, rel_buf(st), nrel);
+        st_set(st, 93, plen);
+        let pat_ok: i32 = 1;
+        st_set(st, 67, 0);
+        if st_get(st, 109) != 0 {
+            if flag(st, 16) != 0 {
+                let alen: u64 = build_abs_match_path(st);
+                pat_ok = match_all_patterns(st, tmp_buf(st), alen);
+                if pat_ok != 0 {
+                    // convert span to print coords
+                    let cwd_len: u64 = st_get(st, 41);
+                    let off: u64 = 0;
+                    if plen >= 2 && AT_BYTE(tmp2_buf(st), 0) == 46 && AT_BYTE(tmp2_buf(st), 1) == 47 { off = 2; };
+                    let s0: i64 = st_get(st, 68) as i64;
+                    let s1: i64 = st_get(st, 69) as i64;
+                    if plen > 0 && AT_BYTE(tmp2_buf(st), 0) == 47 {
+                        st_set(st, 94, 0);
+                        st_set(st, 95, plen);
+                    };
+                    if plen == 0 || AT_BYTE(tmp2_buf(st), 0) != 47 {
+                        let adj: i64 = (cwd_len + 1) as i64 - off as i64;
+                        let p0: i64 = s0 - adj;
+                        let p1: i64 = s1 - adj;
+                        if p1 <= 0 { st_set(st, 67, 0); };
+                        if p1 > 0 {
+                            if p0 < 0 { p0 = 0; };
+                            st_set(st, 68, p0 as u64);
+                            st_set(st, 69, p1 as u64);
+                            st_set(st, 94, 0);
+                            st_set(st, 95, plen);
+                        };
+                    };
+                };
+            };
+            if flag(st, 16) == 0 {
+                pat_ok = match_all_patterns(st, name, nm_len);
+                if pat_ok != 0 {
+                    st_set(st, 94, plen - nm_len);
+                    st_set(st, 95, nm_len);
+                };
+            };
+        };
+        // filters for emit
+        let emit: i32 = pat_ok;
+        if emit != 0 && depth < st_get(st, 8) { emit = 0; };
+        if emit != 0 {
+            st_set(st, 93, path_len);
+            if type_matches(st, eidx) == 0 { emit = 0; };
+            st_set(st, 93, plen);
+        };
+        if emit != 0 && ext_matches(st, name, nm_len) == 0 { emit = 0; };
+        if emit != 0 && st_get(st, 31) > 0 {
+            if ftype != 32768 {
+                if is_link == 0 { emit = 0; };
+                if is_link != 0 && stat_ok == 0 { emit = 0; };
+                if is_link != 0 && stat_ok != 0 && eff_type != 32768 { emit = 0; };
+            };
+            if emit != 0 {
+                let sz: u64 = ld64(entries_buf(st), eidx * 16 + 5);
+                if is_link != 0 && flag(st, 8) != 0 && stat_ok != 0 {
+                    sz = ld64(entries_buf(st), eidx * 16 + 12);
+                };
+                if size_matches(st, sz) == 0 { emit = 0; };
+            };
+        };
+        if emit != 0 {
+            let ms: i64 = ld64(entries_buf(st), eidx * 16 + 6) as i64;
+            let mns: u64 = ld64(entries_buf(st), eidx * 16 + 7);
+            if is_link != 0 && flag(st, 8) != 0 && stat_ok != 0 {
+                ms = ld64(entries_buf(st), eidx * 16 + 13) as i64;
+                mns = ld64(entries_buf(st), eidx * 16 + 14);
+            };
+            if changed_matches(st, ms, mns) == 0 { emit = 0; };
+        };
+        if emit != 0 && phase == 0 {
+            st_set(st, 93, plen);
+            emit_result(st, eff_dir);
+        };
+        // descent
+        let descend: i32 = eff_dir;
+        if phase == 0 { descend = 0; };
+        if descend != 0 && st_get(st, 6) > 0 && depth >= st_get(st, 6) { descend = 0; };
+        if descend != 0 && depth >= 8192 { descend = 0; };
+        if descend != 0 && flag(st, 512) != 0 {
+            let dev: u64 = ld64(entries_buf(st), eidx * 16 + 8);
+            if is_link != 0 && stat_ok != 0 { dev = ld64(entries_buf(st), eidx * 16 + 15); };
+            if dev != st_get(st, 61) { descend = 0; };
+        };
+        if descend != 0 && flag(st, 8) != 0 {
+            let dev: u64 = ld64(entries_buf(st), eidx * 16 + 8);
+            let ino: u64 = ld64(entries_buf(st), eidx * 16 + 9);
+            if is_link != 0 && stat_ok != 0 {
+                dev = ld64(entries_buf(st), eidx * 16 + 15);
+                ino = ld64(entries_buf(st), eidx * 16 + 9);
+            };
+            let k: u64 = 0;
+            let anc_n: u64 = st_get(st, 54);
+            while k < anc_n {
+                if ld64(anc_buf(st), k * 2) == dev && ld64(anc_buf(st), k * 2 + 1) == ino {
+                    descend = 0;
+                    break;
+                };
+                k = k + 1;
+            }
+        };
+        if descend != 0 && flag(st, 256) != 0 {
+            // prune: pattern + type match
+            let prune_hit: i32 = pat_ok;
+            if prune_hit != 0 {
+                st_set(st, 93, path_len);
+                if type_matches(st, eidx) == 0 { prune_hit = 0; };
+                st_set(st, 93, plen);
+            };
+            if prune_hit != 0 { descend = 0; };
+        };
+        if descend != 0 && results_cap_reached(st) == 0 {
+            // save group/repo state
+            let gsave: u64 = st_get(st, 45);
+            let rsave: u64 = st_get(st, 46);
+            let s116: u64 = st_get(st, 116);
+            let s117: u64 = st_get(st, 117);
+            let s118: u64 = st_get(st, 118);
+            let s119: u64 = st_get(st, 119);
+            let s120: u64 = st_get(st, 120);
+            detect_git(st, abs_buf(st), nabs);
+            load_dir_groups(st, abs_buf(st), nabs);
+            // push ancestor
+            let dev2: u64 = ld64(entries_buf(st), eidx * 16 + 8);
+            let ino2: u64 = ld64(entries_buf(st), eidx * 16 + 9);
+            if is_link != 0 && stat_ok != 0 {
+                dev2 = ld64(entries_buf(st), eidx * 16 + 15);
+            };
+            let anc_n: u64 = st_get(st, 54);
+            sd64(anc_buf(st), anc_n * 2, dev2);
+            sd64(anc_buf(st), anc_n * 2 + 1, ino2);
+            st_set(st, 54, anc_n + 1);
+            walk_dir(st, depth + 1, npath, nrel, nabs);
+            st_set(st, 54, anc_n);
+            st_set(st, 45, gsave);
+            st_set(st, 46, rsave);
+            st_set(st, 116, s116);
+            st_set(st, 117, s117);
+            st_set(st, 118, s118);
+            st_set(st, 119, s119);
+            st_set(st, 120, s120);
+        };
+    };
+    // restore buffers
+    SET_BYTE(path_buf(st), path_len, 0);
+    SET_BYTE(rel_buf(st), rel_len, 0);
+    SET_BYTE(abs_buf(st), abs_len, 0);
+    return 0;
+}
+
+fn walk_dir(st: ptr, depth: u64, path_len: u64, rel_len: u64, abs_len: u64) -> i32 {
+    if results_cap_reached(st) != 0 { return 0; };
+    let dh: ptr = dir_open(path_buf(st));
+    if dh == null_pointer() {
+        if flag(st, 2048) != 0 {
+            err_path_msg(path_buf(st), path_len, 33);
+        };
+        return 0;
+    };
+    // collect entries
+    let ebase: u64 = st_get(st, 60);
+    let nbase: u64 = st_get(st, 55);
+    let count: u64 = 0;
+    let done: i32 = 0;
+    while done == 0 {
+        let nl: i64 = dir_next(dh, name_buf(st), 8192, stat2_buf(st));
+        if nl <= 0 { done = 1; break; };
+        let nlen: u64 = nl as u64;
+        if nlen == 1 && AT_BYTE(name_buf(st), 0) == 46 { continue; };
+        if nlen == 2 && AT_BYTE(name_buf(st), 0) == 46 && AT_BYTE(name_buf(st), 1) == 46 { continue; };
+        let eidx: u64 = ebase + count;
+        if eidx >= 1048576 { break; };
+        let noff: u64 = st_get(st, 55);
+        let i: u64 = 0;
+        while i < nlen {
+            let bv: u64 = AT_BYTE(name_buf(st), i);
+            SET_BYTE(names_buf(st), noff + i, bv);
+            i = i + 1;
+        }
+        st_set(st, 55, noff + nlen);
+        sd64(entries_buf(st), eidx * 16, noff);
+        sd64(entries_buf(st), eidx * 16 + 1, nlen);
+        sd64(entries_buf(st), eidx * 16 + 2, ld64(stat2_buf(st), 0));
+        sd64(entries_buf(st), eidx * 16 + 10, 0);
+        count = count + 1;
+    }
+    dir_close(dh);
+    // stat entries as needed
+    let stat_needed: i32 = 0;
+    if st_get(st, 4) != 0 { stat_needed = 1; };
+    if st_get(st, 31) > 0 { stat_needed = 1; };
+    if st_get(st, 19) != 0 || st_get(st, 22) != 0 { stat_needed = 1; };
+    if flag(st, 8) != 0 { stat_needed = 1; };
+    if flag(st, 512) != 0 { stat_needed = 1; };
+    let k: u64 = 0;
+    while k < count {
+        let eidx: u64 = ebase + k;
+        let dtype: u64 = ld64(entries_buf(st), eidx * 16 + 2);
+        let need: i32 = stat_needed;
+        if dtype == 0 { need = 1; };
+        if need != 0 {
+            let nm_off: u64 = ld64(entries_buf(st), eidx * 16);
+            let nm_len: u64 = ld64(entries_buf(st), eidx * 16 + 1);
+            let nl2: u64 = buf_join(path_buf(st), path_len, OFFSET_PTR(names_buf(st), nm_off), nm_len);
+            let lrc: i32 = lstat_info(path_buf(st), stat_buf(st));
+            if lrc == 0 {
+                sd64(entries_buf(st), eidx * 16 + 4, ld64(stat_buf(st), 0));
+                sd64(entries_buf(st), eidx * 16 + 5, ld64(stat_buf(st), 1));
+                sd64(entries_buf(st), eidx * 16 + 6, ld64(stat_buf(st), 2));
+                sd64(entries_buf(st), eidx * 16 + 7, ld64(stat_buf(st), 3));
+                sd64(entries_buf(st), eidx * 16 + 8, ld64(stat_buf(st), 4));
+                sd64(entries_buf(st), eidx * 16 + 9, ld64(stat_buf(st), 5));
+                let mode: u64 = ld64(stat_buf(st), 0);
+                if mode - mode % 4096 == 40960 {
+                    if flag(st, 8) != 0 || st_get(st, 31) > 0 {
+                        if stat_info(path_buf(st), stat_buf(st)) == 0 {
+                            sd64(entries_buf(st), eidx * 16 + 11, ld64(stat_buf(st), 0));
+                            sd64(entries_buf(st), eidx * 16 + 12, ld64(stat_buf(st), 1));
+                            sd64(entries_buf(st), eidx * 16 + 13, ld64(stat_buf(st), 2));
+                            sd64(entries_buf(st), eidx * 16 + 14, ld64(stat_buf(st), 3));
+                            sd64(entries_buf(st), eidx * 16 + 15, ld64(stat_buf(st), 4));
+                            sd64(entries_buf(st), eidx * 16 + 9, ld64(stat_buf(st), 5));
+                            sd64(entries_buf(st), eidx * 16 + 10, 4);
+                        };
+                    };
+                };
+            };
+            if lrc != 0 {
+                // vanished entry: synthesize from dtype
+                let m: u64 = 0;
+                if dtype == 4 { m = 16384; };
+                if dtype == 8 { m = 32768; };
+                if dtype == 10 { m = 40960; };
+                sd64(entries_buf(st), eidx * 16 + 4, m);
+                sd64(entries_buf(st), eidx * 16 + 5, 0);
+                sd64(entries_buf(st), eidx * 16 + 6, 0);
+                sd64(entries_buf(st), eidx * 16 + 7, 0);
+                sd64(entries_buf(st), eidx * 16 + 8, 0);
+                sd64(entries_buf(st), eidx * 16 + 9, 0);
+            };
+            SET_BYTE(path_buf(st), path_len, 0);
+        };
+        if need == 0 {
+            let m: u64 = 0;
+            if dtype == 4 { m = 16384; };
+            if dtype == 8 { m = 32768; };
+            if dtype == 10 { m = 40960; };
+            if dtype == 1 { m = 4096; };
+            if dtype == 2 { m = 8192; };
+            if dtype == 6 { m = 24576; };
+            if dtype == 12 { m = 49152; };
+            sd64(entries_buf(st), eidx * 16 + 4, m);
+            sd64(entries_buf(st), eidx * 16 + 5, 0);
+            sd64(entries_buf(st), eidx * 16 + 6, 0);
+            sd64(entries_buf(st), eidx * 16 + 7, 0);
+            sd64(entries_buf(st), eidx * 16 + 8, 0);
+            sd64(entries_buf(st), eidx * 16 + 9, 0);
+        };
+        k = k + 1;
+    }
+    st_set(st, 60, ebase + count);
+    k = 0;
+    while k < count {
+        if results_cap_reached(st) != 0 { break; };
+        process_entry(st, ebase + k, depth, path_len, rel_len, abs_len, 0);
+        k = k + 1;
+    }
+    k = 0;
+    while k < count {
+        if results_cap_reached(st) != 0 { break; };
+        process_entry(st, ebase + k, depth, path_len, rel_len, abs_len, 1);
+        k = k + 1;
+    }
+    st_set(st, 60, ebase);
+    st_set(st, 55, nbase);
+    return 0;
+}
+
+// Load ancestor groups from filesystem root down to root_abs
+// (exclusive of root itself handled by caller sequence: ancestors
+// then root).
+fn load_ancestors(st: ptr, root_abs: ptr, root_len: u64) -> i32 {
+    // collect ancestor lengths into cps_buf
+    let n: u64 = 0;
+    let i: u64 = 1;
+    while i < root_len {
+        if AT_BYTE(root_abs, i) == 47 {
+            sd64(cps_buf(st), n, i);
+            n = n + 1;
+        };
+        i = i + 1;
+    }
+    // outermost first: "/" then each prefix
+    detect_git(st, root_abs, 1);
+    load_dir_groups(st, root_abs, 1);
+    let k: u64 = 0;
+    while k < n {
+        let alen: u64 = ld64(cps_buf(st), k);
+        detect_git(st, root_abs, alen);
+        load_dir_groups(st, root_abs, alen);
+        k = k + 1;
+    }
+    detect_git(st, root_abs, root_len);
+    load_dir_groups(st, root_abs, root_len);
+    return 0;
+}
+
+// ---- Tracked mode ----
+
+fn be32(p: ptr, off: u64) -> u64 {
+    return AT_BYTE(p, off) * 16777216 + AT_BYTE(p, off + 1) * 65536 + AT_BYTE(p, off + 2) * 256 + AT_BYTE(p, off + 3);
+}
+
+fn tracked_find_repo(st: ptr, abs: ptr, abs_len: u64) -> i32 {
+    let cur: u64 = abs_len;
+    let done: i32 = 0;
+    while done == 0 {
+        if detect_git(st, abs, cur) != 0 { return 1; };
+        if cur <= 1 { return 0; };
+        let i: u64 = cur - 1;
+        while i > 0 && AT_BYTE(abs, i) != 47 { i = i - 1; }
+        if i == 0 { cur = 1; continue; };
+        cur = i;
+    }
+    return 0;
+}
+
+fn tracked_parse_index(st: ptr) -> i32 {
+    let out: u64 = buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 116)), st_get(st, 117));
+    let nm: ptr = lit(29);
+    out = buf_join(tmp_buf(st), out, nm, strlen(nm));
+    let size: u64 = 0;
+    let data: ptr = read_file(tmp_buf(st), &size);
+    if data == null_pointer() { return 0; };
+    if size < 12 { free(data); return 0; };
+    let version: u64 = be32(data, 4);
+    let count: u64 = be32(data, 8);
+    st_set(st, 44, 0);
+    st_set(st, 51, 0);
+    let pos: u64 = 12;
+    let prev_len: u64 = 0;
+    let i: u64 = 0;
+    while i < count {
+        if pos + 62 > size { break; };
+        let mode: u64 = be32(data, pos + 24);
+        let flags: u64 = AT_BYTE(data, pos + 60) * 256 + AT_BYTE(data, pos + 61);
+        let hdr: u64 = 62;
+        if version == 3 && flags >= 16384 { hdr = 64; };
+        let name_off: u64 = pos + hdr;
+        let name_len: u64 = 0;
+        let entry_total: u64 = 0;
+        if version == 4 {
+            // varint strip count
+            let vpos: u64 = name_off;
+            let strip: u64 = 0;
+            let b: u64 = AT_BYTE(data, vpos);
+            vpos = vpos + 1;
+            strip = b % 128;
+            while b >= 128 {
+                b = AT_BYTE(data, vpos);
+                vpos = vpos + 1;
+                strip = (strip + 1) * 128 + b % 128;
+            }
+            let keep: u64 = 0;
+            if prev_len >= strip { keep = prev_len - strip; };
+            let slen: u64 = strlen(OFFSET_PTR(data, vpos));
+            // build name into tmp2_buf: prev[0..keep] + suffix
+            memcpy(tmp2_buf(st), tmp_buf(st), keep);
+            memcpy(OFFSET_PTR(tmp2_buf(st), keep), OFFSET_PTR(data, vpos), slen);
+            name_len = keep + slen;
+            memcpy(tmp_buf(st), tmp2_buf(st), name_len);
+            prev_len = name_len;
+            entry_total = (vpos + slen + 1) - pos;
+            let rec: u64 = st_get(st, 51);
+            let poff: u64 = st_get(st, 44);
+            let k: u64 = 0;
+            while k < name_len {
+                let bv: u64 = AT_BYTE(tmp2_buf(st), k);
+                SET_BYTE(resstrs_buf(st), poff + k, bv);
+                k = k + 1;
+            }
+            st_set(st, 44, poff + name_len);
+            sd64(tracked_buf(st), rec * 4, poff);
+            sd64(tracked_buf(st), rec * 4 + 1, name_len);
+            sd64(tracked_buf(st), rec * 4 + 2, mode);
+            sd64(tracked_buf(st), rec * 4 + 3, flags / 4096 % 4);
+            st_set(st, 51, rec + 1);
+            pos = pos + entry_total;
+            i = i + 1;
+            continue;
+        };
+        let flen: u64 = flags % 4096;
+        if flen == 4095 {
+            name_len = strlen(OFFSET_PTR(data, name_off));
+        };
+        if flen != 4095 { name_len = flen; };
+        entry_total = hdr + name_len;
+        entry_total = (entry_total + 8) - (entry_total + 8) % 8;
+        if entry_total <= hdr + name_len { entry_total = entry_total + 8; };
+        let rec: u64 = st_get(st, 51);
+        let poff: u64 = st_get(st, 44);
+        let k: u64 = 0;
+        while k < name_len {
+            let bv: u64 = AT_BYTE(data, name_off + k);
+            SET_BYTE(resstrs_buf(st), poff + k, bv);
+            k = k + 1;
+        }
+        st_set(st, 44, poff + name_len);
+        sd64(tracked_buf(st), rec * 4, poff);
+        sd64(tracked_buf(st), rec * 4 + 1, name_len);
+        sd64(tracked_buf(st), rec * 4 + 2, mode);
+        sd64(tracked_buf(st), rec * 4 + 3, flags / 4096 % 4);
+        st_set(st, 51, rec + 1);
+        pos = pos + entry_total;
+        i = i + 1;
+    }
+    free(data);
+    return 1;
+}
+
+fn tracked_type_ok(st: ptr, mode: u64, stat_ok: i32, lmode: u64, lsize: u64, wpath: ptr) -> i32 {
+    let mask: u64 = st_get(st, 4);
+    if mask == 0 { return 1; };
+    let gitlink: i32 = 0;
+    if mode == 57344 { gitlink = 1; };
+    let ftype: u64 = 32768;
+    let m: u64 = 0;
+    if stat_ok != 0 {
+        ftype = lmode - lmode % 4096;
+        m = lmode;
+    };
+    if stat_ok == 0 {
+        if gitlink != 0 { ftype = 16384; };
+        if mode == 40960 { ftype = 40960; };
+        if mode == 33188 { m = 420; };
+        if mode == 33261 { m = 493; };
+    };
+    if mask % 2 == 1 && ftype == 32768 { return 1; };
+    if mask % 4 >= 2 && ftype == 16384 { return 1; };
+    if mask % 8 >= 4 && ftype == 40960 { return 1; };
+    if mask % 16 >= 8 && ftype == 32768 {
+        if m % 128 >= 64 { return 1; };
+        if m % 16 >= 8 { return 1; };
+        if m % 2 >= 1 { return 1; };
+    };
+    if mask % 32 >= 16 {
+        if ftype == 32768 && stat_ok != 0 && lsize == 0 { return 1; };
+        if ftype == 16384 && stat_ok != 0 {
+            let dh: ptr = dir_open(wpath);
+            if dh != null_pointer() {
+                let has_entry: i32 = 0;
+                let scanning2: i32 = 1;
+                while scanning2 != 0 {
+                    let nl: i64 = dir_next(dh, name_buf(st), 8192, stat2_buf(st));
+                    if nl <= 0 { scanning2 = 0; };
+                    if nl == 1 && AT_BYTE(name_buf(st), 0) == 46 { nl = 0; };
+                    if nl == 2 && AT_BYTE(name_buf(st), 0) == 46 && AT_BYTE(name_buf(st), 1) == 46 { nl = 0; };
+                    if nl > 0 { has_entry = 1; scanning2 = 0; };
+                }
+                dir_close(dh);
+                if has_entry == 0 { return 1; };
+            };
+        };
+    };
+    if mask % 64 >= 32 && ftype == 49152 { return 1; };
+    if mask % 128 >= 64 && ftype == 4096 { return 1; };
+    if mask % 256 >= 128 && ftype == 24576 { return 1; };
+    if mask % 512 >= 256 && ftype == 8192 { return 1; };
+    return 0;
+}
+
+fn tracked_root(st: ptr, abs_len: u64) -> i32 {
+    if tracked_find_repo(st, abs_buf(st), abs_len) == 0 {
+        err_lit(2);
+        err_lit(13);
+        return 0;
+    };
+    if tracked_parse_index(st) == 0 {
+        err_lit(2);
+        err_lit(13);
+        return 0;
+    };
+    // root_rel: abs relative to repo root
+    let repo_len: u64 = st_get(st, 119);
+    let rel_off: u64 = 0;
+    let rel_len: u64 = 0;
+    if abs_len > repo_len {
+        rel_off = repo_len + 1;
+        if repo_len == 1 { rel_off = 1; };
+        rel_len = abs_len - rel_off;
+    };
+    let i: u64 = 0;
+    while i < st_get(st, 51) {
+        if results_cap_reached(st) != 0 { break; };
+        let poff: u64 = ld64(tracked_buf(st), i * 4);
+        let plen: u64 = ld64(tracked_buf(st), i * 4 + 1);
+        let mode: u64 = ld64(tracked_buf(st), i * 4 + 2);
+        let path: ptr = OFFSET_PTR(resstrs_buf(st), poff);
+        // under root?
+        let under: i32 = 1;
+        let eoff: u64 = 0;
+        if rel_len > 0 {
+            if plen <= rel_len { under = 0; };
+            if under != 0 && bytes_eq(path, OFFSET_PTR(abs_buf(st), rel_off), rel_len) == 0 { under = 0; };
+            if under != 0 && AT_BYTE(path, rel_len) != 47 { under = 0; };
+            eoff = rel_len + 1;
+        };
+        if under != 0 {
+            let elen: u64 = plen - eoff;
+            let epath: ptr = OFFSET_PTR(path, eoff);
+            let depth: u64 = seg_count(epath, elen);
+            let pass: i32 = 1;
+            if depth < st_get(st, 8) { pass = 0; };
+            if st_get(st, 6) > 0 && depth > st_get(st, 6) { pass = 0; };
+            if pass != 0 && flag(st, 1) == 0 {
+                if elen > 0 && AT_BYTE(epath, 0) == 46 { pass = 0; };
+                let k: u64 = 0;
+                while k + 1 < elen && pass != 0 {
+                    if AT_BYTE(epath, k) == 47 && AT_BYTE(epath, k + 1) == 46 { pass = 0; };
+                    k = k + 1;
+                }
+            };
+            // worktree stat
+            let wlen: u64 = buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 118)), repo_len);
+            wlen = buf_join(tmp_buf(st), wlen, path, plen);
+            let stat_ok: i32 = 0;
+            let lmode: u64 = 0;
+            let lsize: u64 = 0;
+            let lms: i64 = 0;
+            let lmns: u64 = 0;
+            if lstat_info(tmp_buf(st), stat_buf(st)) == 0 {
+                stat_ok = 1;
+                lmode = ld64(stat_buf(st), 0);
+                lsize = ld64(stat_buf(st), 1);
+                lms = ld64(stat_buf(st), 2) as i64;
+                lmns = ld64(stat_buf(st), 3);
+            };
+            let is_dir: i32 = 0;
+            if mode == 57344 { is_dir = 1; };
+            if stat_ok != 0 && lmode - lmode % 4096 == 16384 { is_dir = 1; };
+            if pass != 0 && tracked_type_ok(st, mode, stat_ok, lmode, lsize, tmp_buf(st)) == 0 { pass = 0; };
+            if pass != 0 {
+                let blen2: u64 = basename_span(st, epath, elen);
+                if ext_matches(st, OFFSET_PTR(epath, st_get(st, 93)), blen2) == 0 { pass = 0; };
+            };
+            if pass != 0 && st_get(st, 31) > 0 {
+                if is_dir != 0 { pass = 0; };
+                if stat_ok == 0 { pass = 0; };
+                if pass != 0 && size_matches(st, lsize) == 0 { pass = 0; };
+            };
+            if pass != 0 && (st_get(st, 19) != 0 || st_get(st, 22) != 0) {
+                if stat_ok == 0 { pass = 0; };
+                if pass != 0 && changed_matches(st, lms, lmns) == 0 { pass = 0; };
+            };
+            if pass != 0 && exclude_matches(st, epath, elen, is_dir) != 0 { pass = 0; };
+            if pass != 0 {
+                // copy rel into rel_buf for print building
+                let rl: u64 = buf_set(rel_buf(st), epath, elen);
+                let plen2: u64 = build_print_path(st, rel_buf(st), rl);
+                st_set(st, 93, plen2);
+                st_set(st, 67, 0);
+                let pat_ok: i32 = 1;
+                if st_get(st, 109) != 0 {
+                    if flag(st, 16) != 0 {
+                        let alen: u64 = build_abs_match_path(st);
+                        pat_ok = match_all_patterns(st, tmp_buf(st), alen);
+                        if pat_ok != 0 {
+                            if plen2 > 0 && AT_BYTE(tmp2_buf(st), 0) == 47 {
+                                st_set(st, 94, 0);
+                                st_set(st, 95, plen2);
+                            };
+                            if plen2 == 0 || AT_BYTE(tmp2_buf(st), 0) != 47 {
+                                let off2: u64 = 0;
+                                if plen2 >= 2 && AT_BYTE(tmp2_buf(st), 0) == 46 && AT_BYTE(tmp2_buf(st), 1) == 47 { off2 = 2; };
+                                let adj: i64 = (st_get(st, 41) + 1) as i64 - off2 as i64;
+                                let p0: i64 = st_get(st, 68) as i64 - adj;
+                                let p1: i64 = st_get(st, 69) as i64 - adj;
+                                if p1 <= 0 { st_set(st, 67, 0); };
+                                if p1 > 0 {
+                                    if p0 < 0 { p0 = 0; };
+                                    st_set(st, 68, p0 as u64);
+                                    st_set(st, 69, p1 as u64);
+                                    st_set(st, 94, 0);
+                                    st_set(st, 95, plen2);
+                                };
+                            };
+                        };
+                    };
+                    if flag(st, 16) == 0 {
+                        let blen3: u64 = basename_span(st, epath, elen);
+                        pat_ok = match_all_patterns(st, OFFSET_PTR(epath, st_get(st, 93)), blen3);
+                        if pat_ok != 0 {
+                            st_set(st, 94, plen2 - blen3);
+                            st_set(st, 95, blen3);
+                        };
+                    };
+                };
+                if pat_ok != 0 {
+                    st_set(st, 93, plen2);
+                    emit_result(st, is_dir);
+                };
+            };
+        };
+        i = i + 1;
+    }
+    return 1;
+}
+
+// ---- Argument parsing ----
+
+fn lit_eq(p: ptr, n: u64, id: i32) -> i32 {
+    let s: ptr = lit(id);
+    if strlen(s) != n { return 0; };
+    return bytes_eq(p, s, n);
+}
+
+fn err_unknown(p: ptr, n: u64) -> i32 {
+    err_lit(2);
+    err_lit(35);
+    err_span(p, n);
+    err_lit(36);
+    return 0;
+}
+
+fn err_invalid(v: ptr, vn: u64, o: ptr, on: u64) -> i32 {
+    err_lit(2);
+    err_lit(37);
+    err_span(v, vn);
+    err_lit(38);
+    err_span(o, on);
+    err_lit(39);
+    return 0;
+}
+
+fn err_missing(o: ptr, on: u64) -> i32 {
+    err_lit(2);
+    err_lit(40);
+    err_span(o, on);
+    err_lit(41);
+    return 0;
+}
+
+fn parse_u64_strict(st: ptr, p: ptr, n: u64) -> i32 {
+    if n == 0 { return 0; };
+    let v: u64 = 0;
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(p, i);
+        if b < 48 || b > 57 { return 0; };
+        if v > 1844674407370955161 { return 0; };
+        v = v * 10 + (b - 48);
+        i = i + 1;
+    }
+    st_set(st, 93, v);
+    return 1;
+}
+
+fn parse_type_value(st: ptr, p: ptr, n: u64) -> i32 {
+    let bit: u64 = 0;
+    if n == 1 {
+        let b: u64 = AT_BYTE(p, 0);
+        if b == 102 { bit = 1; };
+        if b == 100 { bit = 2; };
+        if b == 108 { bit = 4; };
+        if b == 120 { bit = 8; };
+        if b == 101 { bit = 16; };
+        if b == 115 { bit = 32; };
+        if b == 112 { bit = 64; };
+        if b == 98 { bit = 128; };
+        if b == 99 { bit = 256; };
+    };
+    if bit == 0 {
+        if lit_eq(p, n, 90) != 0 { bit = 1; };
+        if lit_eq(p, n, 91) != 0 { bit = 2; };
+        if lit_eq(p, n, 92) != 0 { bit = 2; };
+        if lit_eq(p, n, 93) != 0 { bit = 4; };
+        if lit_eq(p, n, 94) != 0 { bit = 8; };
+        if lit_eq(p, n, 95) != 0 { bit = 16; };
+        if lit_eq(p, n, 96) != 0 { bit = 32; };
+        if lit_eq(p, n, 97) != 0 { bit = 64; };
+        if lit_eq(p, n, 98) != 0 { bit = 128; };
+        if lit_eq(p, n, 99) != 0 { bit = 256; };
+    };
+    if bit == 0 { return 0; };
+    let cur: u64 = st_get(st, 4);
+    if cur % (bit * 2) < bit { st_set(st, 4, cur + bit); };
+    st_set(st, 5, 1);
+    return 1;
+}
+
+fn unit_mult(p: ptr, n: u64) -> u64 {
+    // returns multiplier or 0 if unknown; result in slot 93 via st hack:
+    // caller passes st as p? No: use fold compares directly.
+    let i: u64 = 0;
+    let u0: u64 = 0;
+    let u1: u64 = 0;
+    let u2: u64 = 0;
+    if n >= 1 { u0 = fold_byte(AT_BYTE(p, 0)); };
+    if n >= 2 { u1 = fold_byte(AT_BYTE(p, 1)); };
+    if n >= 3 { u2 = fold_byte(AT_BYTE(p, 2)); };
+    if n == 0 { return 1; };
+    if n == 1 && u0 == 98 { return 1; };
+    if n == 1 && u0 == 107 { return 1000; };
+    if n == 2 && u0 == 107 && u1 == 98 { return 1000; };
+    if n == 2 && u0 == 107 && u1 == 105 { return 1024; };
+    if n == 3 && u0 == 107 && u1 == 105 && u2 == 98 { return 1024; };
+    if n == 1 && u0 == 109 { return 1000000; };
+    if n == 2 && u0 == 109 && u1 == 98 { return 1000000; };
+    if n == 2 && u0 == 109 && u1 == 105 { return 1048576; };
+    if n == 3 && u0 == 109 && u1 == 105 && u2 == 98 { return 1048576; };
+    if n == 1 && u0 == 103 { return 1000000000; };
+    if n == 2 && u0 == 103 && u1 == 98 { return 1000000000; };
+    if n == 2 && u0 == 103 && u1 == 105 { return 1073741824; };
+    if n == 3 && u0 == 103 && u1 == 105 && u2 == 98 { return 1073741824; };
+    if n == 1 && u0 == 116 { return 1000000000000; };
+    if n == 2 && u0 == 116 && u1 == 98 { return 1000000000000; };
+    if n == 2 && u0 == 116 && u1 == 105 { return 1099511627776; };
+    if n == 3 && u0 == 116 && u1 == 105 && u2 == 98 { return 1099511627776; };
+    return 0;
+}
+
+fn parse_size_value(st: ptr, p: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    let kind: u64 = 0;
+    if i < n && AT_BYTE(p, i) == 43 { kind = 1; i = i + 1; };
+    if i < n && AT_BYTE(p, i) == 45 { kind = 2; i = i + 1; };
+    let int_part: u64 = 0;
+    let digits: u64 = 0;
+    while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
+        if int_part > 1844674407370955161 { return 0; };
+        int_part = int_part * 10 + (AT_BYTE(p, i) - 48);
+        digits = digits + 1;
+        i = i + 1;
+    }
+    let frac: u64 = 0;
+    let flen: u64 = 0;
+    if i < n && AT_BYTE(p, i) == 46 {
+        i = i + 1;
+        while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
+            if flen < 18 {
+                frac = frac * 10 + (AT_BYTE(p, i) - 48);
+                flen = flen + 1;
+            };
+            i = i + 1;
+        }
+    };
+    if digits == 0 && flen == 0 { return 0; };
+    let mult: u64 = unit_mult(OFFSET_PTR(p, i), n - i);
+    if mult == 0 { return 0; };
+    if int_part > 9223372036854775807 / mult { return 0; };
+    let total: u64 = int_part * mult;
+    if flen > 0 {
+        let denom: u64 = 1;
+        let k: u64 = 0;
+        while k < flen { denom = denom * 10; k = k + 1; }
+        total = total + frac * mult / denom;
+    };
+    let idx: u64 = st_get(st, 31);
+    if idx >= 256 { return 0; };
+    sd64(sizerec_buf(st), idx * 2, kind);
+    sd64(sizerec_buf(st), idx * 2 + 1, total);
+    st_set(st, 31, idx + 1);
+    return 1;
+}
+
+fn days_in_month(y: u64, m: u64) -> u64 {
+    if m == 1 || m == 3 || m == 5 || m == 7 || m == 8 || m == 10 || m == 12 { return 31; };
+    if m == 4 || m == 6 || m == 9 || m == 11 { return 30; };
+    let leap: i32 = 0;
+    if y % 4 == 0 && y % 100 != 0 { leap = 1; };
+    if y % 400 == 0 { leap = 1; };
+    if leap != 0 { return 29; };
+    return 28;
+}
+
+fn digits_at(p: ptr, off: u64, cnt: u64) -> i64 {
+    let v: u64 = 0;
+    let i: u64 = 0;
+    while i < cnt {
+        let b: u64 = AT_BYTE(p, off + i);
+        if b < 48 || b > 57 { return -1; };
+        v = v * 10 + (b - 48);
+        i = i + 1;
+    }
+    return v as i64;
+}
+
+fn dur_unit_ns(p: ptr, n: u64) -> u64 {
+    // folded compare against known units; 0 = unknown
+    let buf: ptr = p;
+    if n == 2 && fold_byte(AT_BYTE(buf, 0)) == 110 && fold_byte(AT_BYTE(buf, 1)) == 115 { return 1; };
+    if n == 2 && fold_byte(AT_BYTE(buf, 0)) == 117 && fold_byte(AT_BYTE(buf, 1)) == 115 { return 1000; };
+    if n == 2 && fold_byte(AT_BYTE(buf, 0)) == 109 && fold_byte(AT_BYTE(buf, 1)) == 115 { return 1000000; };
+    if n == 1 && fold_byte(AT_BYTE(buf, 0)) == 115 { return 1000000000; };
+    if n == 3 && fold_byte(AT_BYTE(buf, 0)) == 115 && fold_byte(AT_BYTE(buf, 1)) == 101 && fold_byte(AT_BYTE(buf, 2)) == 99 { return 1000000000; };
+    if n == 4 && fold_byte(AT_BYTE(buf, 0)) == 115 && fold_byte(AT_BYTE(buf, 1)) == 101 && fold_byte(AT_BYTE(buf, 2)) == 99 && fold_byte(AT_BYTE(buf, 3)) == 115 { return 1000000000; };
+    if n == 6 && bytes_eq_fold(buf, n, 115, 101, 99, 111, 110, 100) != 0 { return 1000000000; };
+    if n == 7 && bytes_eq_fold7(buf, 115, 101, 99, 111, 110, 100, 115) != 0 { return 1000000000; };
+    if n == 1 && fold_byte(AT_BYTE(buf, 0)) == 109 { return 60000000000; };
+    if n == 3 && fold_byte(AT_BYTE(buf, 0)) == 109 && fold_byte(AT_BYTE(buf, 1)) == 105 && fold_byte(AT_BYTE(buf, 2)) == 110 { return 60000000000; };
+    if n == 4 && bytes_eq_fold(buf, n, 109, 105, 110, 115, 0, 0) != 0 { return 60000000000; };
+    if n == 6 && bytes_eq_fold(buf, n, 109, 105, 110, 117, 116, 101) != 0 { return 60000000000; };
+    if n == 7 && bytes_eq_fold7(buf, 109, 105, 110, 117, 116, 101, 115) != 0 { return 60000000000; };
+    if n == 1 && fold_byte(AT_BYTE(buf, 0)) == 104 { return 3600000000000; };
+    if n == 2 && fold_byte(AT_BYTE(buf, 0)) == 104 && fold_byte(AT_BYTE(buf, 1)) == 114 { return 3600000000000; };
+    if n == 3 && fold_byte(AT_BYTE(buf, 0)) == 104 && fold_byte(AT_BYTE(buf, 1)) == 114 && fold_byte(AT_BYTE(buf, 2)) == 115 { return 3600000000000; };
+    if n == 4 && bytes_eq_fold(buf, n, 104, 111, 117, 114, 0, 0) != 0 { return 3600000000000; };
+    if n == 5 && bytes_eq_fold5(buf, 104, 111, 117, 114, 115) != 0 { return 3600000000000; };
+    if n == 1 && fold_byte(AT_BYTE(buf, 0)) == 100 { return 86400000000000; };
+    if n == 3 && fold_byte(AT_BYTE(buf, 0)) == 100 && fold_byte(AT_BYTE(buf, 1)) == 97 && fold_byte(AT_BYTE(buf, 2)) == 121 { return 86400000000000; };
+    if n == 4 && bytes_eq_fold(buf, n, 100, 97, 121, 115, 0, 0) != 0 { return 86400000000000; };
+    if n == 1 && fold_byte(AT_BYTE(buf, 0)) == 119 { return 604800000000000; };
+    if n == 4 && bytes_eq_fold(buf, n, 119, 101, 101, 107, 0, 0) != 0 { return 604800000000000; };
+    if n == 5 && bytes_eq_fold5(buf, 119, 101, 101, 107, 115) != 0 { return 604800000000000; };
+    if n == 2 && fold_byte(AT_BYTE(buf, 0)) == 109 && fold_byte(AT_BYTE(buf, 1)) == 111 { return 2592000000000000; };
+    if n == 5 && bytes_eq_fold5(buf, 109, 111, 110, 116, 104) != 0 { return 2592000000000000; };
+    if n == 6 && bytes_eq_fold(buf, n, 109, 111, 110, 116, 104, 115) != 0 { return 2592000000000000; };
+    if n == 1 && fold_byte(AT_BYTE(buf, 0)) == 121 { return 31536000000000000; };
+    if n == 4 && bytes_eq_fold(buf, n, 121, 101, 97, 114, 0, 0) != 0 { return 31536000000000000; };
+    if n == 5 && bytes_eq_fold5(buf, 121, 101, 97, 114, 115) != 0 { return 31536000000000000; };
+    return 0;
+}
+
+fn bytes_eq_fold(p: ptr, n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i32 {
+    if n >= 1 && fold_byte(AT_BYTE(p, 0)) != a { return 0; };
+    if n >= 2 && fold_byte(AT_BYTE(p, 1)) != b { return 0; };
+    if n >= 3 && fold_byte(AT_BYTE(p, 2)) != c { return 0; };
+    if n >= 4 && fold_byte(AT_BYTE(p, 3)) != d { return 0; };
+    if n >= 5 && fold_byte(AT_BYTE(p, 4)) != e { return 0; };
+    if n >= 6 && fold_byte(AT_BYTE(p, 5)) != f { return 0; };
+    return 1;
+}
+
+fn bytes_eq_fold5(p: ptr, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32 {
+    return bytes_eq_fold(p, 5, a, b, c, d, e, 0);
+}
+
+fn bytes_eq_fold7(p: ptr, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64) -> i32 {
+    if bytes_eq_fold(p, 6, a, b, c, d, e, f) == 0 { return 0; };
+    if fold_byte(AT_BYTE(p, 6)) != g { return 0; };
+    return 1;
+}
+
+// Parse duration into total ns (slot 93). Returns 1 ok.
+fn parse_duration(st: ptr, p: ptr, n: u64) -> i32 {
+    let total: u64 = 0;
+    let i: u64 = 0;
+    let groups: u64 = 0;
+    while i < n {
+        while i < n && (AT_BYTE(p, i) == 32 || AT_BYTE(p, i) == 9) { i = i + 1; }
+        if i >= n { break; };
+        let int_part: u64 = 0;
+        let digits: u64 = 0;
+        while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
+            if int_part > 1000000000 { return 0; };
+            int_part = int_part * 10 + (AT_BYTE(p, i) - 48);
+            digits = digits + 1;
+            i = i + 1;
+        }
+        let frac: u64 = 0;
+        let flen: u64 = 0;
+        if i < n && AT_BYTE(p, i) == 46 {
+            i = i + 1;
+            while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
+                if flen < 18 {
+                    frac = frac * 10 + (AT_BYTE(p, i) - 48);
+                    flen = flen + 1;
+                };
+                i = i + 1;
+            }
+        };
+        if digits == 0 && flen == 0 { return 0; };
+        while i < n && (AT_BYTE(p, i) == 32 || AT_BYTE(p, i) == 9) { i = i + 1; }
+        let ustart: u64 = i;
+        while i < n {
+            let b: u64 = AT_BYTE(p, i);
+            let is_alpha: i32 = 0;
+            if b >= 97 && b <= 122 { is_alpha = 1; };
+            if b >= 65 && b <= 90 { is_alpha = 1; };
+            if is_alpha == 0 { break; };
+            i = i + 1;
+        }
+        if i == ustart { return 0; };
+        let mult: u64 = dur_unit_ns(OFFSET_PTR(p, ustart), i - ustart);
+        if mult == 0 { return 0; };
+        if int_part > 4611686018427387904 / mult { return 0; };
+        total = total + int_part * mult;
+        if flen > 0 {
+            let denom: u64 = 1;
+            let k: u64 = 0;
+            while k < flen { denom = denom * 10; k = k + 1; }
+            total = total + frac * mult / denom;
+        };
+        if total > 4611686018427387904 { return 0; };
+        groups = groups + 1;
+    }
+    if groups == 0 { return 0; };
+    st_set(st, 93, total);
+    return 1;
+}
+
+// Parse changed value; which: 0 within, 1 before. Returns 1 ok.
+fn parse_changed(st: ptr, p: ptr, n: u64, which: u64) -> i32 {
+    let is_date: i32 = 0;
+    if n >= 10 && AT_BYTE(p, 4) == 45 && AT_BYTE(p, 7) == 45 { is_date = 1; };
+    if is_date != 0 {
+        let y: i64 = digits_at(p, 0, 4);
+        let mo: i64 = digits_at(p, 5, 2);
+        let d: i64 = digits_at(p, 8, 2);
+        if y < 0 || mo < 1 || mo > 12 || d < 1 { return 0; };
+        if d as u64 > days_in_month(y as u64, mo as u64) { return 0; };
+        let sec: i64 = 0;
+        let nsec: u64 = 0;
+        if n == 10 {
+            sec = local_midnight_epoch(y, mo, d);
+        };
+        if n > 10 {
+            if AT_BYTE(p, 10) != 84 && AT_BYTE(p, 10) != 32 { return 0; };
+            if n < 19 { return 0; };
+            if AT_BYTE(p, 13) != 58 || AT_BYTE(p, 16) != 58 { return 0; };
+            let hh: i64 = digits_at(p, 11, 2);
+            let mi: i64 = digits_at(p, 14, 2);
+            let ss: i64 = digits_at(p, 17, 2);
+            if hh < 0 || hh > 23 || mi < 0 || mi > 59 || ss < 0 || ss > 59 { return 0; };
+            let i: u64 = 19;
+            if i < n && AT_BYTE(p, i) == 46 {
+                i = i + 1;
+                let fdigs: u64 = 0;
+                let fval: u64 = 0;
+                while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
+                    if fdigs < 9 {
+                        fval = fval * 10 + (AT_BYTE(p, i) - 48);
+                        fdigs = fdigs + 1;
+                    };
+                    i = i + 1;
+                }
+                if fdigs == 0 { return 0; };
+                while fdigs < 9 { fval = fval * 10; fdigs = fdigs + 1; }
+                nsec = fval;
+            };
+            let has_off: i64 = 0;
+            let off: i64 = 0;
+            if i < n {
+                let b: u64 = AT_BYTE(p, i);
+                if b == 90 || b == 122 {
+                    has_off = 1;
+                    off = 0;
+                    i = i + 1;
+                };
+                if b == 43 || b == 45 {
+                    let sign: i64 = 1;
+                    if b == 45 { sign = -1; };
+                    i = i + 1;
+                    if i + 2 > n { return 0; };
+                    let oh: i64 = digits_at(p, i, 2);
+                    if oh < 0 || oh > 23 { return 0; };
+                    i = i + 2;
+                    let om: i64 = 0;
+                    if i < n && AT_BYTE(p, i) == 58 { i = i + 1; };
+                    if i + 2 <= n {
+                        om = digits_at(p, i, 2);
+                        if om < 0 || om > 59 { return 0; };
+                        i = i + 2;
+                    };
+                    has_off = 1;
+                    off = sign * (oh * 3600 + om * 60);
+                };
+                if b != 90 && b != 122 && b != 43 && b != 45 { return 0; };
+            };
+            if i != n { return 0; };
+            sec = datetime_epoch(y, mo, d, hh, mi, ss, off, has_off);
+        };
+        if which == 0 {
+            st_set(st, 19, 1);
+            st_set(st, 20, sec as u64);
+            st_set(st, 21, nsec);
+        };
+        if which == 1 {
+            st_set(st, 22, 1);
+            st_set(st, 23, sec as u64);
+            st_set(st, 24, nsec);
+        };
+        return 1;
+    };
+    if parse_duration(st, p, n) == 0 { return 0; };
+    let total_ns: u64 = st_get(st, 93);
+    let now_sec: i64 = st_get(st, 25) as i64;
+    let now_nsec: u64 = st_get(st, 26);
+    let dsec: u64 = total_ns / 1000000000;
+    let dnsec: u64 = total_ns % 1000000000;
+    let sec: i64 = now_sec - dsec as i64;
+    let nsec: u64 = now_nsec;
+    if dnsec > now_nsec {
+        sec = sec - 1;
+        nsec = now_nsec + 1000000000 - dnsec;
+    };
+    if dnsec <= now_nsec { nsec = now_nsec - dnsec; };
+    if which == 0 {
+        st_set(st, 19, 1);
+        st_set(st, 20, sec as u64);
+        st_set(st, 21, nsec);
+    };
+    if which == 1 {
+        st_set(st, 22, 1);
+        st_set(st, 23, sec as u64);
+        st_set(st, 24, nsec);
+    };
+    return 1;
+}
+
+fn apply_bool_option(st: ptr, code: u64) -> i32 {
+    if code == 1 { set_flag(st, 1); };
+    if code == 2 { set_flag(st, 2); };
+    if code == 3 { set_flag(st, 4); };
+    if code == 4 { set_flag(st, 8); };
+    if code == 5 { set_flag(st, 16); };
+    if code == 6 { st_set(st, 2, 1); };
+    if code == 7 { st_set(st, 2, 2); };
+    if code == 8 { set_flag(st, 64); };
+    if code == 9 { set_flag(st, 32); };
+    if code == 10 { set_flag(st, 128); };
+    if code == 11 { set_flag(st, 2048); };
+    if code == 12 {
+        st_set(st, 108, 1);
+        st_set(st, 39, 3);
+    };
+    if code == 15 { set_flag(st, 256); };
+    if code == 16 { set_flag(st, 512); };
+    if code == 38 {
+        if st_get(st, 3) == 2 { st_set(st, 3, 3); };
+        if st_get(st, 3) == 0 { st_set(st, 3, 1); };
+    };
+    if code == 39 {
+        if st_get(st, 3) == 1 { st_set(st, 3, 3); };
+        if st_get(st, 3) == 0 { st_set(st, 3, 2); };
+    };
+    if code == 40 { clear_flag(st, 8); };
+    if code == 32 { set_flag(st, 1024); };
+    if code == 35 {
+        set_flag(st, 1);
+        set_flag(st, 2);
+    };
+    if code == 37 {
+        st_set(st, 11, 1);
+        st_set(st, 83, 1);
+    };
+    return 0;
+}
+
+// Returns 0 ok, 2 error.
+fn apply_value_option(st: ptr, code: u64, v: ptr, vn: u64, o: ptr, on: u64) -> i32 {
+    if code == 17 {
+        if parse_type_value(st, v, vn) == 0 { err_invalid(v, vn, o, on); return 2; };
+        return 0;
+    };
+    if code == 18 {
+        let off: u64 = 0;
+        let len: u64 = vn;
+        if len > 0 && AT_BYTE(v, 0) == 46 { off = 1; len = len - 1; };
+        let so: u64 = strs_push(st, OFFSET_PTR(v, off), len);
+        let idx: u64 = st_get(st, 30);
+        if idx >= 256 { return 2; };
+        sd64(extrec_buf(st), idx * 2, so);
+        sd64(extrec_buf(st), idx * 2 + 1, len);
+        st_set(st, 30, idx + 1);
+        return 0;
+    };
+    if code == 19 {
+        let neg: u64 = 0;
+        let off: u64 = 0;
+        if vn > 0 && AT_BYTE(v, 0) == 33 { neg = 1; off = 1; };
+        if vn > 1 && AT_BYTE(v, 0) == 92 && AT_BYTE(v, 1) == 33 { off = 1; };
+        let so: u64 = strs_push(st, OFFSET_PTR(v, off), vn - off);
+        let idx: u64 = st_get(st, 32);
+        if idx >= 256 { return 2; };
+        sd64(exclrec_buf(st), idx * 3, so);
+        sd64(exclrec_buf(st), idx * 3 + 1, vn - off);
+        sd64(exclrec_buf(st), idx * 3 + 2, neg);
+        st_set(st, 32, idx + 1);
+        return 0;
+    };
+    if code == 20 || code == 21 || code == 22 || code == 23 || code == 28 {
+        if parse_u64_strict(st, v, vn) == 0 { err_invalid(v, vn, o, on); return 2; };
+        let num: u64 = st_get(st, 93);
+        if code == 20 { st_set(st, 6, num); st_set(st, 7, 1); };
+        if code == 21 { st_set(st, 8, num); st_set(st, 107, 1); };
+        if code == 22 {
+            st_set(st, 8, num);
+            st_set(st, 6, num);
+            st_set(st, 10, 1);
+        };
+        if code == 23 { st_set(st, 11, num); st_set(st, 83, 1); };
+        return 0;
+    };
+    if code == 24 || code == 25 {
+        let which: u64 = 0;
+        if code == 25 { which = 1; };
+        if parse_changed(st, v, vn, which) == 0 {
+            err_lit(2);
+            err_lit(12);
+            return 1;
+        };
+        return 0;
+    };
+    if code == 26 {
+        if parse_size_value(st, v, vn) == 0 { err_invalid(v, vn, o, on); return 2; };
+        return 0;
+    };
+    if code == 27 {
+        if lit_eq(v, vn, 100) != 0 { st_set(st, 18, 1); return 0; };
+        if lit_eq(v, vn, 101) != 0 { st_set(st, 18, 0); return 0; };
+        if lit_eq(v, vn, 102) != 0 { st_set(st, 18, 2); return 0; };
+        err_invalid(v, vn, o, on);
+        return 2;
+    };
+    if code == 29 {
+        st_set(st, 34, strs_push(st, v, vn));
+        st_set(st, 35, vn);
+        st_set(st, 36, 1);
+        return 0;
+    };
+    if code == 31 {
+        let idx: u64 = st_get(st, 29);
+        if idx >= 32 { return 2; };
+        let so: u64 = strs_push(st, v, vn);
+        sd64(patrec_buf(st), (100 + idx) * 6, so);
+        sd64(patrec_buf(st), (100 + idx) * 6 + 1, vn);
+        st_set(st, 29, idx + 1);
+        return 0;
+    };
+    return 2;
+}
+
+fn long_option_code(st: ptr, p: ptr, n: u64) -> u64 {
+    if lit_eq(p, n, 51) != 0 { return 1; };
+    if lit_eq(p, n, 52) != 0 { return 2; };
+    if lit_eq(p, n, 53) != 0 { return 3; };
+    if lit_eq(p, n, 54) != 0 { return 4; };
+    if lit_eq(p, n, 55) != 0 { return 5; };
+    if lit_eq(p, n, 56) != 0 { return 6; };
+    if lit_eq(p, n, 57) != 0 { return 7; };
+    if lit_eq(p, n, 58) != 0 { return 8; };
+    if lit_eq(p, n, 59) != 0 { return 9; };
+    if lit_eq(p, n, 60) != 0 { return 10; };
+    if lit_eq(p, n, 61) != 0 { return 10; };
+    if lit_eq(p, n, 62) != 0 { return 11; };
+    if lit_eq(p, n, 63) != 0 { return 12; };
+    if lit_eq(p, n, 64) != 0 { return 13; };
+    if lit_eq(p, n, 65) != 0 { return 14; };
+    if lit_eq(p, n, 66) != 0 { return 15; };
+    if lit_eq(p, n, 67) != 0 { return 16; };
+    if lit_eq(p, n, 68) != 0 { return 17; };
+    if lit_eq(p, n, 69) != 0 { return 18; };
+    if lit_eq(p, n, 70) != 0 { return 19; };
+    if lit_eq(p, n, 71) != 0 { return 20; };
+    if lit_eq(p, n, 72) != 0 { return 21; };
+    if lit_eq(p, n, 73) != 0 { return 22; };
+    if lit_eq(p, n, 74) != 0 { return 23; };
+    if lit_eq(p, n, 75) != 0 { return 24; };
+    if lit_eq(p, n, 76) != 0 { return 25; };
+    if lit_eq(p, n, 77) != 0 { return 26; };
+    if lit_eq(p, n, 78) != 0 { return 27; };
+    if lit_eq(p, n, 79) != 0 { return 28; };
+    if lit_eq(p, n, 80) != 0 { return 29; };
+    if lit_eq(p, n, 81) != 0 { return 30; };
+    if lit_eq(p, n, 82) != 0 { return 31; };
+    if lit_eq(p, n, 83) != 0 { return 32; };
+    if lit_eq(p, n, 84) != 0 { return 33; };
+    if lit_eq(p, n, 85) != 0 { return 34; };
+    if lit_eq(p, n, 86) != 0 { return 35; };
+    if lit_eq(p, n, 87) != 0 { return 38; };
+    if lit_eq(p, n, 88) != 0 { return 39; };
+    if lit_eq(p, n, 89) != 0 { return 40; };
+    return 0;
+}
+
+fn is_value_code(code: u64) -> i32 {
+    if code >= 17 && code <= 29 { return 1; };
+    if code == 31 { return 1; };
+    return 0;
+}
+
+fn short_option_code(b: u64) -> u64 {
+    if b == 105 { return 38; };
+    if b == 115 { return 39; };
+    if b == 72 { return 1; };
+    if b == 73 { return 2; };
+    if b == 117 { return 35; };
+    if b == 76 { return 4; };
+    if b == 112 { return 5; };
+    if b == 70 { return 6; };
+    if b == 103 { return 7; };
+    if b == 97 { return 8; };
+    if b == 48 { return 9; };
+    if b == 113 { return 10; };
+    if b == 104 { return 33; };
+    if b == 86 { return 34; };
+    if b == 108 { return 12; };
+    if b == 120 { return 13; };
+    if b == 88 { return 14; };
+    if b == 49 { return 37; };
+    if b == 116 { return 17; };
+    if b == 101 { return 18; };
+    if b == 69 { return 19; };
+    if b == 100 { return 20; };
+    if b == 83 { return 26; };
+    if b == 99 { return 27; };
+    if b == 106 { return 28; };
+    if b == 67 { return 29; };
+    return 0;
+}
+
+fn argv_at(argv: ptr, i: u64) -> ptr {
+    return arg_at(argv, i);
+}
+
+fn add_exec_arg(st: ptr, p: ptr, n: u64) -> i32 {
+    let idx: u64 = st_get(st, 37);
+    if idx >= 1024 { return 0; };
+    let so: u64 = strs_push(st, p, n);
+    sd64(execarg_buf(st), idx * 2, so);
+    sd64(execarg_buf(st), idx * 2 + 1, n);
+    st_set(st, 37, idx + 1);
+    return 0;
+}
+
+fn add_positional(st: ptr, p: ptr, n: u64) -> i32 {
+    if st_get(st, 109) == 0 {
+        st_set(st, 27, strs_push(st, p, n));
+        st_set(st, 28, n);
+        st_set(st, 109, 1);
+        return 0;
+    };
+    let idx: u64 = st_get(st, 33);
+    if idx >= 1024 { return 0; };
+    let so: u64 = strs_push(st, p, n);
+    sd64(rootrec_buf(st), idx * 2, so);
+    sd64(rootrec_buf(st), idx * 2 + 1, n);
+    st_set(st, 33, idx + 1);
+    return 0;
+}
+
+// Consume exec args starting at argv index i (first exec arg index).
+// Returns next argv index to parse (after ';' if present).
+fn consume_exec(st: ptr, argv: ptr, argc: u64, i: u64) -> u64 {
+    while i < argc {
+        let a: ptr = argv_at(argv, i);
+        let n: u64 = strlen(a);
+        if n == 1 && AT_BYTE(a, 0) == 59 {
+            return i + 1;
+        };
+        add_exec_arg(st, a, n);
+        i = i + 1;
+    }
+    return i;
+}
+
+fn start_exec(st: ptr, code: u64) -> i32 {
+    if code == 13 {
+        st_set(st, 105, 1);
+        st_set(st, 39, 1);
+    };
+    if code == 14 {
+        st_set(st, 106, 1);
+        st_set(st, 39, 2);
+    };
+    return 0;
+}
+
+// Returns: 0 ok, 1 rc1 error, 2 rc2 error, 3 help/version printed.
+fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
+    let i: u64 = 1;
+    let no_more_opts: i32 = 0;
+    while i < argc {
+        let a: ptr = argv_at(argv, i);
+        let n: u64 = strlen(a);
+        if no_more_opts != 0 {
+            add_positional(st, a, n);
+            i = i + 1;
+            continue;
+        };
+        if n == 2 && AT_BYTE(a, 0) == 45 && AT_BYTE(a, 1) == 45 {
+            no_more_opts = 1;
+            i = i + 1;
+            continue;
+        };
+        if n >= 2 && AT_BYTE(a, 0) == 45 && AT_BYTE(a, 1) == 45 {
+            // long option
+            let name_off: u64 = 2;
+            let eq: u64 = 0;
+            let has_eq: i32 = 0;
+            let k: u64 = 2;
+            while k < n {
+                if AT_BYTE(a, k) == 61 { eq = k; has_eq = 1; break; };
+                k = k + 1;
+            }
+            let name_len: u64 = n - 2;
+            if has_eq != 0 { name_len = eq - 2; };
+            let code: u64 = long_option_code(st, OFFSET_PTR(a, 2), name_len);
+            if code == 0 {
+                err_unknown(a, n);
+                return 2;
+            };
+            if code == 33 {
+                let h: ptr = lit(34);
+                out_bytes(st, h, strlen(h));
+                return 3;
+            };
+            if code == 34 {
+                let v: ptr = lit(0);
+                out_bytes(st, v, strlen(v));
+                return 3;
+            };
+            if code == 13 || code == 14 {
+                start_exec(st, code);
+                i = i + 1;
+                if has_eq != 0 {
+                    add_exec_arg(st, OFFSET_PTR(a, eq + 1), n - eq - 1);
+                };
+                i = consume_exec(st, argv, argc, i);
+                continue;
+            };
+            if is_value_code(code) != 0 {
+                let v: ptr = a;
+                let vn: u64 = 0;
+                if has_eq != 0 {
+                    v = OFFSET_PTR(a, eq + 1);
+                    vn = n - eq - 1;
+                };
+                if has_eq == 0 {
+                    if i + 1 >= argc {
+                        err_missing(a, n);
+                        return 2;
+                    };
+                    let nv: ptr = argv_at(argv, i + 1);
+                    let nvn: u64 = strlen(nv);
+                    let hyphen: i32 = 0;
+                    if nvn > 1 && AT_BYTE(nv, 0) == 45 { hyphen = 1; };
+                    if hyphen != 0 && code != 26 {
+                        err_missing(a, n);
+                        return 2;
+                    };
+                    v = nv;
+                    vn = nvn;
+                    i = i + 1;
+                };
+                let rc: i32 = apply_value_option(st, code, v, vn, OFFSET_PTR(a, 2), name_len);
+                if rc != 0 { return rc; };
+                i = i + 1;
+                continue;
+            };
+            if code == 30 {
+                if has_eq == 0 { st_set(st, 17, 1); };
+                if has_eq != 0 {
+                    let vv: ptr = OFFSET_PTR(a, eq + 1);
+                    let vvn: u64 = n - eq - 1;
+                    if lit_eq(vv, vvn, 100) != 0 { st_set(st, 17, 1); };
+                    if lit_eq(vv, vvn, 102) != 0 { st_set(st, 17, 2); };
+                    if lit_eq(vv, vvn, 101) != 0 { st_set(st, 17, 3); };
+                    if st_get(st, 17) == 0 {
+                        err_invalid(vv, vvn, OFFSET_PTR(a, 2), name_len);
+                        return 2;
+                    };
+                };
+                i = i + 1;
+                continue;
+            };
+            // bool long
+            if has_eq != 0 {
+                err_unknown(a, n);
+                return 2;
+            };
+            apply_bool_option(st, code);
+            i = i + 1;
+            continue;
+        };
+        if n >= 2 && AT_BYTE(a, 0) == 45 {
+            // short bundle
+            let k: u64 = 1;
+            let consumed_next: i32 = 0;
+            let exec_started: i32 = 0;
+            while k < n {
+                let b: u64 = AT_BYTE(a, k);
+                let code: u64 = short_option_code(b);
+                if code == 0 {
+                    SET_BYTE(tmp_buf(st), 0, 45);
+                    SET_BYTE(tmp_buf(st), 1, b);
+                    err_unknown(tmp_buf(st), 2);
+                    return 2;
+                };
+                if code == 33 {
+                    let h: ptr = lit(34);
+                    out_bytes(st, h, strlen(h));
+                    return 3;
+                };
+                if code == 34 {
+                    let v: ptr = lit(0);
+                    out_bytes(st, v, strlen(v));
+                    return 3;
+                };
+                if code == 13 || code == 14 {
+                    start_exec(st, code);
+                    exec_started = 1;
+                    if k + 1 < n {
+                        add_exec_arg(st, OFFSET_PTR(a, k + 1), n - k - 1);
+                    };
+                    k = n;
+                    break;
+                };
+                if is_value_code(code) != 0 {
+                    let v: ptr = a;
+                    let vn: u64 = 0;
+                    if k + 1 < n {
+                        v = OFFSET_PTR(a, k + 1);
+                        vn = n - k - 1;
+                    };
+                    if k + 1 >= n {
+                        if i + 1 >= argc {
+                            SET_BYTE(tmp_buf(st), 0, 45);
+                            SET_BYTE(tmp_buf(st), 1, b);
+                            err_missing(tmp_buf(st), 2);
+                            return 2;
+                        };
+                        let nv: ptr = argv_at(argv, i + 1);
+                        let nvn: u64 = strlen(nv);
+                        let hyphen: i32 = 0;
+                        if nvn > 1 && AT_BYTE(nv, 0) == 45 { hyphen = 1; };
+                        if hyphen != 0 && code != 26 {
+                            SET_BYTE(tmp_buf(st), 0, 45);
+                            SET_BYTE(tmp_buf(st), 1, b);
+                            err_missing(tmp_buf(st), 2);
+                            return 2;
+                        };
+                        v = nv;
+                        vn = nvn;
+                        consumed_next = 1;
+                    };
+                    SET_BYTE(tmp_buf(st), 0, 45);
+                    SET_BYTE(tmp_buf(st), 1, b);
+                    let rc: i32 = apply_value_option(st, code, v, vn, tmp_buf(st), 2);
+                    if rc != 0 { return rc; };
+                    k = n;
+                    break;
+                };
+                apply_bool_option(st, code);
+                k = k + 1;
+            }
+            i = i + 1;
+            if consumed_next != 0 { i = i + 1; };
+            if exec_started != 0 {
+                i = consume_exec(st, argv, argc, i);
+            };
+            continue;
+        };
+        add_positional(st, a, n);
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn check_conflicts(st: ptr) -> i32 {
+    if st_get(st, 3) == 3 {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 17) != 0 && st_get(st, 33) > 0 {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 39) != 0 && flag(st, 128) != 0 {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 39) != 0 && st_get(st, 83) != 0 {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 10) != 0 && (st_get(st, 107) != 0 || st_get(st, 7) != 0) {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 105) != 0 && st_get(st, 106) != 0 {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 108) != 0 && (st_get(st, 105) != 0 || st_get(st, 106) != 0) {
+        err_lit(2);
+        err_lit(42);
+        return 2;
+    };
+    if st_get(st, 39) != 0 && st_get(st, 39) != 3 && st_get(st, 37) == 0 {
+        err_lit(2);
+        err_lit(43);
+        return 2;
+    };
+    // -X single {} rule
+    if st_get(st, 39) == 2 {
+        let total: u64 = 0;
+        let i: u64 = 0;
+        while i < st_get(st, 37) {
+            let aoff: u64 = ld64(execarg_buf(st), i * 2);
+            let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+            let arg: ptr = OFFSET_PTR(strs_buf(st), aoff);
+            let k: u64 = 0;
+            while k < alen {
+                if AT_BYTE(arg, k) == 123 && placeholder_kind(st, arg, alen, k) == 1 {
+                    total = total + 1;
+                };
+                k = k + 1;
+            }
+            i = i + 1;
+        }
+        if total > 1 {
+            err_lit(2);
+        err_lit(42);
+            return 2;
+        };
+    };
+    return 0;
+}
+
+// ---- Main ----
+
+fn process_root(st: ptr, root: ptr, rlen: u64, explicit: i32) -> i32 {
+    // validate root
+    let pbuf_len: u64 = buf_set(path_buf(st), root, rlen);
+    if stat_info(path_buf(st), stat_buf(st)) != 0 {
+        err_path_msg(root, rlen, 3);
+        return 0;
+    };
+    let mode: u64 = ld64(stat_buf(st), 0);
+    if mode - mode % 4096 != 16384 {
+        err_path_msg(root, rlen, 4);
+        return 0;
+    };
+    st_set(st, 61, ld64(stat_buf(st), 4));
+    let root_dev: u64 = ld64(stat_buf(st), 4);
+    let root_ino: u64 = ld64(stat_buf(st), 5);
+    // print mode (capture prefix before root_abs_path reuses tmp_buf)
+    if flag(st, 64) != 0 {
+        st_set(st, 16, 1);
+        st_set(st, 38, strs_push(st, root, rlen));
+        st_set(st, 59, rlen);
+    };
+    if flag(st, 64) == 0 {
+        let keep: i32 = 0;
+        if explicit != 0 { keep = 1; };
+        if flag(st, 32) != 0 { keep = 1; };
+        if st_get(st, 39) != 0 { keep = 1; };
+        if st_get(st, 17) == 1 { keep = 0; };
+        if st_get(st, 17) == 2 { keep = 1; };
+        if keep != 0 {
+            st_set(st, 16, 2);
+            st_set(st, 38, strs_push(st, root, rlen));
+            st_set(st, 59, rlen);
+        };
+        if keep == 0 {
+            st_set(st, 16, 0);
+        };
+    };
+    // abs path
+    let alen: u64 = root_abs_path(st, root, rlen);
+    let abs_len: u64 = buf_set(abs_buf(st), tmp_buf(st), alen);
+    if flag(st, 1024) != 0 {
+        let ok: i32 = tracked_root(st, abs_len);
+        return ok;
+    };
+    if st_get(st, 6) == 0 && st_get(st, 7) != 0 {
+        return 1;
+    };
+    if st_get(st, 10) != 0 && st_get(st, 6) == 0 {
+        return 1;
+    };
+    // reset groups/repo
+    st_set(st, 45, 0);
+    st_set(st, 46, 0);
+    st_set(st, 120, 0);
+    st_set(st, 54, 0);
+    load_ancestors(st, abs_buf(st), abs_len);
+    sd64(anc_buf(st), 0, root_dev);
+    sd64(anc_buf(st), 1, root_ino);
+    st_set(st, 54, 1);
+    let rel_len: u64 = buf_set(rel_buf(st), root, 0);
+    walk_dir(st, 1, pbuf_len, rel_len, abs_len);
+    return 1;
+}
+
+fn pattern_has_slash(p: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(p, i) == 47 { return 1; };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn compile_all_patterns(st: ptr) -> i32 {
+    let any: i32 = 0;
+    if st_get(st, 109) != 0 { any = 1; };
+    if st_get(st, 29) > 0 { any = 1; };
+    if any == 0 { return 0; };
+    // slash check
+    if flag(st, 16) == 0 {
+        if st_get(st, 109) != 0 && pattern_has_slash(OFFSET_PTR(strs_buf(st), st_get(st, 27)), st_get(st, 28)) != 0 {
+            err_lit(2);
+            err_lit(5);
+            return 1;
+        };
+        let g: u64 = 0;
+        while g < st_get(st, 29) {
+            let off: u64 = ld64(patrec_buf(st), (100 + g) * 6);
+            let len: u64 = ld64(patrec_buf(st), (100 + g) * 6 + 1);
+            if pattern_has_slash(OFFSET_PTR(strs_buf(st), off), len) != 0 {
+                err_lit(2);
+                err_lit(5);
+                return 1;
+            };
+            g = g + 1;
+        }
+    };
+    // main
+    let mp: ptr = OFFSET_PTR(strs_buf(st), st_get(st, 27));
+    let mlen: u64 = 0;
+    if st_get(st, 109) != 0 { mlen = st_get(st, 28); };
+    if compile_pattern(st, mp, mlen) == 0 {
+        err_lit(2);
+        if st_get(st, 2) == 2 { err_lit(7); };
+        if st_get(st, 2) != 2 { err_lit(6); };
+        return 2;
+    };
+    set_pattern_group(st, 0, st_get(st, 93), st_get(st, 94));
+    let g: u64 = 0;
+    while g < st_get(st, 29) {
+        let off: u64 = ld64(patrec_buf(st), (100 + g) * 6);
+        let len: u64 = ld64(patrec_buf(st), (100 + g) * 6 + 1);
+        if compile_pattern(st, OFFSET_PTR(strs_buf(st), off), len) == 0 {
+            err_lit(2);
+            if st_get(st, 2) == 2 { err_lit(7); };
+            if st_get(st, 2) != 2 { err_lit(6); };
+            return 2;
+        };
+        set_pattern_group(st, g + 1, st_get(st, 93), st_get(st, 94));
+        g = g + 1;
+    }
+    st_set(st, 109, 1);
+    return 0;
+}
+
+fn safd_run(argc: i64, argv: ptr) -> i32 {
+    let arena: ptr = malloc(402653184);
+    if arena == null_pointer() { return 1; };
+    let st: ptr = arena;
+    memset(st, 0, 4096);
+    out_init();
+    st_set(st, 76, standard_output() as u64);
+    st_set(st, 8, 1);
+    st_set(st, 6, 0);
+    st_set(st, 84, 4194304);
+    now_parts(stat_buf(st));
+    st_set(st, 25, ld64(stat_buf(st), 0));
+    st_set(st, 26, ld64(stat_buf(st), 1));
+    let prc: i32 = parse_args(st, argc as u64, argv);
+    if prc == 3 { return 0; };
+    if prc != 0 { return prc; };
+    let crc: i32 = check_conflicts(st);
+    if crc != 0 { return crc; };
+    if st_get(st, 36) != 0 {
+        buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 34)), st_get(st, 35));
+        if chdir_into(tmp_buf(st)) != 0 {
+            err_path_msg(OFFSET_PTR(strs_buf(st), st_get(st, 34)), st_get(st, 35), 45);
+            return 1;
+        };
+    };
+    let cwd_len: i64 = getcwd_into(tmp_buf(st), 65000);
+    if cwd_len < 0 { return 1; };
+    st_set(st, 40, strs_push(st, tmp_buf(st), cwd_len as u64));
+    st_set(st, 41, cwd_len as u64);
+    let nc: i64 = getenv_into(lit(25), tmp_buf(st), 1024);
+    if nc >= 0 { st_set(st, 86, 1); };
+    let pc: i32 = compile_all_patterns(st);
+    if pc != 0 { return pc; };
+    let any_ok: i32 = 0;
+    if st_get(st, 33) == 0 {
+        SET_BYTE(tmp_buf(st), 0, 46);
+        let ok: i32 = process_root(st, tmp_buf(st), 1, 0);
+        if ok != 0 { any_ok = 1; };
+    };
+    let r: u64 = 0;
+    while r < st_get(st, 33) {
+        if results_cap_reached(st) != 0 && flag(st, 128) == 0 {
+            // still validate remaining roots? fd stops searching but
+            // root errors after cap: keep simple, stop.
+            if st_get(st, 11) > 0 { break; };
+        };
+        let off: u64 = ld64(rootrec_buf(st), r * 2);
+        let len: u64 = ld64(rootrec_buf(st), r * 2 + 1);
+        // copy root into name_buf (process_root uses tmp_buf)
+        memcpy(name_buf(st), OFFSET_PTR(strs_buf(st), off), len);
+        let ok: i32 = process_root(st, name_buf(st), len, 1);
+        if ok != 0 { any_ok = 1; };
+        r = r + 1;
+    }
+    exec_batch_flush(st);
+    if flag(st, 128) != 0 {
+        if st_get(st, 50) > 0 { return 0; };
+        return 1;
+    };
+    if st_get(st, 15) != 0 { return 1; };
+    if any_ok == 0 { return 1; };
+    return 0;
+}
