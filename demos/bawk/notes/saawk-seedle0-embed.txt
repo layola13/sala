@@ -1,0 +1,46 @@
+bawk seed<=0 RNG embed proposal for saawk (NOT APPLIED - parent to adjudicate)
+Current saawk: bid16 seed>=1 -> rng_init(seed); seed<=0 -> rng_init(1) [wrong order];
+bid15 rand = out/2147483647 [wrong divisor; GT is out/2147483648].
+
+=== Option Q (recommended): general bawk fill rule inside rng_init ===
+Replace rng_init body PM section:
+  let s32 = int32(seed_i64 mod 2^32); if seed_i64 <= 0 { s32 = 0; }
+  sd64(base, 0, s32);
+  let i = 1;
+  while i < 31 {
+      let prev = ld64(base, i-1) as i64;
+      if prev == 0 { prev = 123459876; }
+      let v = (16807 * prev) % 2147483647;   // prev signed; C-style % then if v<0 v+=M (existing code already does this)
+      if v < 0 { v = v + 2147483647; }
+      sd64(base, i, v);
+      i = i + 1;
+  }
+  st_set(st,181,3); st_set(st,182,0); discard 310 via rng_next_raw (existing).
+And bid16: always rng_init(st, seed) (drop the seed>=1 / rng_init(1) split);
+seed_i64<=0 and u32==0 both land on s32=0 -> Q fill automatically.
+Also bid15 divisor: d_div(d_from_u64(out), d_from_i64(2147483648)).
+
+Q state after fill (signed, for unit check): state[0]=0, state[1]=520932930,
+state[2]=28925691, ... full table in RESULT-RNG-RECOVERY.md section 3 / state.json Q_signed.
+
+=== Option P: direct state load for seed<=0 only ===
+fn rng_init_seed0(st) {
+  let base = rand_buf(st);
+  sd64(base, 0, 1862713539);  sd64(base, 1, -2026024524); sd64(base, 2, 1710960416);
+  sd64(base, 3, -707402337);  sd64(base, 4, 227380062);   sd64(base, 5, -1325041289);
+  sd64(base, 6, -868043811);  sd64(base, 7, -1412487875); sd64(base, 8, -874699833);
+  sd64(base, 9, 1164718534);  sd64(base,10, -776568095);  sd64(base,11, -1045975678);
+  sd64(base,12, -1168339434); sd64(base,13, -408608485);  sd64(base,14, -686163506);
+  sd64(base,15, -1949956657); sd64(base,16, -402935132);  sd64(base,17, 1261617027);
+  sd64(base,18, 1993764858);  sd64(base,19, -201094249);  sd64(base,20, 516396691);
+  sd64(base,21, -407729116);  sd64(base,22, 1515271373);  sd64(base,23, -1860036425);
+  sd64(base,24, -598068219);  sd64(base,25, 691780205);   sd64(base,26, -543102055);
+  sd64(base,27, -2056961454); sd64(base,28, -2120749420); sd64(base,29, 45242089);
+  sd64(base,30, -861584744);
+  st_set(st,181,3); st_set(st,182,0);   // discard 0; first rng_next_raw -> 577655601
+}
+(sd64 takes u64 in saawk.sla: pass value as u64 bit pattern, same convention as rng_init r0 as u64.)
+
+Verification (both options, 25027): first 500 raws == GT seed0 raws 500/500;
+first200 200/200; fresh GT %.10f differential 500/500 with divisor 2147483648
+(53/500 with divisor 2147483647). Evidence: RESULT-RNG-RECOVERY.md, state.json, logs.

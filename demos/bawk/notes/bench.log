@@ -1,0 +1,4 @@
+wordcount eq bawk=0.021s(1.00x) llvm=0.167s(0.12x) asm=1.502s(0.01x)
+gsub-regex eq bawk=0.030s(1.00x) llvm=0.262s(0.12x) asm=2.994s(0.01x)
+arith-loop eq bawk=0.180s(1.00x) llvm=2.027s(0.09x) asm=18.526s(0.01x)
+split-join eq bawk=2.040s(1.00x) llvm=0.248s(8.21x) asm=1.296s(1.57x)

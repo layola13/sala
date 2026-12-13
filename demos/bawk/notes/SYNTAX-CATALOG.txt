@@ -1,0 +1,2821 @@
+bawk 0.1.1 语法错误目录（saawk 克隆用装载期错误规格）
+========================================================================
+生成：25027 实测，bawk 0.1.1（bin/bawk），真值 gt-all.json（883 例合并）+ PROBE3-NOTES.txt，
+      并以 bin/bawk 实测补齐行号规则、内建元数、用户函数与未定义函数检查（命令与输出原文见各节）。
+范围：第1节收录 gt-all.json 中全部 bawk rc=2 且 stderr 含 syntax error / calling undefined /
+      safe mode / function expects / expects N arguments 的例子，共 127 例、49 个消息模板组。
+      其余 rc=2（运行时错误、CLI 错误、文件错误等 87 例）不在第1节，分类见附录。
+模板抽象：行号→<LINE>，-f 文件名→<FILE>，函数名→<FUNC>，内建名→<BUILTIN>，形参名→<PARAM>；
+      其余文字（含期望的标点符号、参数个数数字）原样保留。每例给出 stderr 原文可反推模板。
+装载期判据：语法错误、元数错误、重定义、未定义函数、safe 检查均在执行前完成——本目录 127 例中
+      全部 stdout 为空。例外性质说明：动态正则编译错误（模板 syntax error in regular expression）
+      实为运行时错误，本目录因 stderr 含 syntax error 字样收录，saawk 须按运行时实现（见 5.34）。
+
+总览：装载期检查的先后（实测归纳，证据见 5.23–5.29）
+  1) 解析期（逐 token/构造）：词法错误（unexpected character、non-terminated string、字面正则编译）、
+     语法结构错误（illegal statement、expected ...）、元数与形态检查（expects/expected ','/lvalue 等）、
+     上下文检查（break/return/next 位置、重定义、重复形参、形参上限）、safe 检查（解析到构造时即触发）。
+     同属解析期的错误按源码先后触发先到者（safe 与语法错误谁在前谁先报，见 5.28/5.29）。
+  2) 解析完成后遍历：未定义函数检查与函数名作值检查（can't read value of <FUNC>; it's a function /
+     can't assign to <FUNC>; it's a function）在同一遍历中按序触发。遍历序为 BEGIN 块 → 主规则
+     （模式+动作）→ END 块 → 函数体，每类内按源码序；首个命中即报（见 5.15–5.22、4.46–4.49）。
+     任何解析期错误都先于该遍历报告。函数名作值消息无行号且不含 syntax error 字样，按任务
+     过滤口径不在第1节，但实测为装载期检查（死分支亦触发、零输出）。
+  3) 运行时（不属装载期，仅对照）：标量/数组形参不匹配、数组/标量误用、除零、printf 缺参、
+     动态正则编译失败等——死分支不触发、已输出保留、消息无行号。
+
+========================================================================
+第1节  装载期错误目录（gt-all.json，127 例 / 49 组）
+========================================================================
+
+模板总表（组号与下文一致）：
+  G01  例数=2   bawk: syntax error at source line <LINE> source file <FILE>: syntax error: illegal statement, bailing out
+  G02  例数=15  bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+  G03  例数=3   bawk: syntax error at source line <LINE>: syntax error: missing '}', illegal statement, bailing out
+  G04  例数=1   bawk: syntax error at source line <LINE>: syntax error: unexpected end of input, bailing out
+  G05  例数=1   bawk: syntax error at source line <LINE>: syntax error: unexpected character
+  G06  例数=1   bawk: syntax error at source line <LINE>: non-terminated string
+  G07  例数=3   bawk: syntax error at source line <LINE>: syntax error: expected '(', bailing out
+  G08  例数=8   bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+  G09  例数=4   bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out
+  G10  例数=1   bawk: syntax error at source line <LINE>: syntax error: expected ':', bailing out
+  G11  例数=1   bawk: syntax error at source line <LINE>: syntax error: expected ';', bailing out
+  G12  例数=1   bawk: syntax error at source line <LINE>: syntax error: expected ']', bailing out
+  G13  例数=1   bawk: syntax error at source line <LINE>: syntax error: expected '{', bailing out
+  G14  例数=1   bawk: syntax error at source line <LINE>: syntax error: expected array name after 'in', bailing out
+  G15  例数=1   bawk: syntax error at source line <LINE>: syntax error: expected array name after delete, bailing out
+  G16  例数=2   bawk: syntax error at source line <LINE>: syntax error: expected function name, bailing out
+  G17  例数=3   bawk: syntax error at source line <LINE>: syntax error: invalid assignment target
+  G18  例数=1   bawk: syntax error at source line <LINE>: syntax error: empty subscript, bailing out
+  G19  例数=1   bawk: syntax error at source line <LINE>: function <FUNC>: duplicate argument <PARAM>
+  G20  例数=1   bawk: syntax error at source line <LINE>: syntax error in parameter list of <FUNC>, bailing out
+  G21  例数=1   bawk: syntax error at source line <LINE>: you can't define function <FUNC> more than once
+  G22  例数=3   bawk: syntax error at source line <LINE>: syntax error: builtin <BUILTIN> requires '('
+  G23  例数=2   bawk: syntax error at source line <LINE>: syntax error: can't redefine builtin <BUILTIN>, bailing out
+  G24  例数=1   bawk: syntax error at source line <LINE>: break illegal outside of loops
+  G25  例数=1   bawk: syntax error at source line <LINE>: continue illegal outside of loops
+  G26  例数=3   bawk: syntax error at source line <LINE>: illegal break, continue, next or nextfile from BEGIN
+  G27  例数=1   bawk: syntax error at source line <LINE>: illegal break, continue, next or nextfile from END
+  G28  例数=1   bawk: syntax error at source line <LINE>: next is illegal inside a function
+  G29  例数=1   bawk: syntax error at source line <LINE>: nextfile is illegal inside a function
+  G30  例数=2   bawk: syntax error at source line <LINE>: return not in function
+  G31  例数=3   bawk: syntax error at source line <LINE>: <BUILTIN> expects 2 or 3 arguments
+  G32  例数=1   bawk: syntax error at source line <LINE>: <BUILTIN> requires at least 1 argument
+  G33  例数=2   bawk: syntax error at source line <LINE>: <BUILTIN> requires two arguments
+  G34  例数=2   bawk: syntax error at source line <LINE>: function <BUILTIN> has too many arguments
+  G35  例数=10  bawk: syntax error at source line <LINE>: function expects 1 argument
+  G36  例数=2   bawk: syntax error at source line <LINE>: function has too many arguments
+  G37  例数=1   bawk: syntax error at source line <LINE>: syntax error: second argument of split must be an array name
+  G38  例数=1   bawk: syntax error at source line <LINE>: syntax error: third argument of sub/gsub must be an lvalue
+  G39  例数=1   bawk: syntax error at source line <LINE>: illegal primary in regular expression
+  G40  例数=1   bawk: syntax error at source line <LINE>: non-terminated regular expression
+  G41  例数=1   bawk: syntax error at source line <LINE>: nonterminated character class
+  G42  例数=3   bawk: syntax error in regular expression
+  G43  例数=16  bawk: calling undefined function <FUNC>
+  G44  例数=1   bawk: safe mode: cmd | getline is unsafe
+  G45  例数=2   bawk: safe mode: getline < file is disabled in safe mode
+  G46  例数=2   bawk: safe mode: print > is unsafe
+  G47  例数=1   bawk: safe mode: print >> is unsafe
+  G48  例数=2   bawk: safe mode: print | is unsafe
+  G49  例数=7   bawk: safe mode: system is unsafe
+
+------------------------------------------------------------------------
+G01 模板：bawk: syntax error at source line <LINE> source file <FILE>: syntax error: illegal statement, bailing out
+例数：2
+
+  例 q-f-errline
+    args: ['-f', 'a.awk', '-f', 'b.awk']
+    stderr 原文: 'bawk: syntax error at source line 2 source file b.awk: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文（-f a.awk）: 'BEGIN{print 1}\n'
+      1| BEGIN{print 1}
+      2| 
+    程序原文（-f b.awk）: 'BEGIN{\nprint 1+\n}\n'
+      1| BEGIN{
+      2| print 1+
+      3| }
+      4| 
+    触发点推断：-f b.awk 第2行语句非法（见程序原文）：多文件时行号按文件内行号计、后缀 source file b.awk 标明文件；触发机制同 illegal statement（b.awk 第2行 token 使语句解析失败）。
+
+  例 z-f-stdin-err
+    args: ['-f', '-']
+    stderr 原文: 'bawk: syntax error at source line 2 source file -: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文（-f -）: 'BEGIN{\nprint 1+\n}\n'
+      1| BEGIN{
+      2| print 1+
+      3| }
+      4| 
+    触发点推断：-f - 从 stdin 读程序，第2行语句非法：后缀 source file - 表示 stdin 程序；行号为 stdin 程序内行号。
+
+------------------------------------------------------------------------
+G02 模板：bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+例数：15
+
+  例 e-div-syntax
+    args: ['BEGIN{x=1+}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{x=1+}'
+    触发点推断：x=1+ 中二元 + 后缺右操作数，下一 token 为 }：表达式解析失败，整条语句回落为 illegal statement；触发点是 } 处的“期望操作数”失败，行号取语句行。
+
+  例 x3-s-print-empty-parens
+    args: ['BEGIN{print()}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print()}'
+    触发点推断：print 后紧跟 ( 且括号内为空：print 的括号表形式要求至少一个表达式，空表使 print 语句解析失败→illegal statement。对照 print (1,2) 合法、print() 非法、print 合法（打印 $0）。
+
+  例 x3-s-two-prints-nosep
+    args: ['BEGIN{print 1 print 2}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1 print 2}'
+    触发点推断：同行两条语句间缺 ; 或换行：print 1 的表达式后紧跟关键字 print，语句终止符缺失→illegal statement；触发点为第二个 print token。
+
+  例 x3-s-print-assign
+    args: ['BEGIN{print=5}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print=5}'
+    触发点推断：print 是语句关键字而非标识符：语句起始位置出现 print 后跟 =，无法构成 print 语句（print 后期望表达式/重定向/终止符，= 不在其中）→illegal statement。
+
+  例 x3-s-comment-expr
+    args: ['BEGIN{print 1+ # c\n2}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1+ # c\n2}'
+      1| BEGIN{print 1+ # c
+      2| 2}
+    触发点推断：print 1+ 后 # 注释至行尾：换行终止语句时表达式不完整（+ 缺右操作数），下一行 2 不能续接上一行表达式→illegal statement；行号为 print 所在行1。注意注释本身合法，致命的是“未完成表达式被换行截断”。对照 BEGIN{print 1 # c\n} 合法。
+
+  例 x3c-exitcode-syntax
+    args: ['BEGIN{print 1 print}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1 print}'
+    触发点推断：print 1 后紧跟 print（无分隔）：同上，第二个 print 处触发 illegal statement；与 rc 无关，纯语法。
+
+  例 q-print-empty-paren
+    args: ['BEGIN{print()}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print()}'
+    触发点推断：同 x3-s-print-empty-parens：print() 空括号表触发 illegal statement；触发点为 ( 后的 )（期望表达式）。
+
+  例 q-extra-brace
+    args: ['BEGIN{print 1}}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1}}'
+    触发点推断：BEGIN 块已闭合后多余 } 出现在顶层（规则起始位置）：顶层只接受 BEGIN/END/模式/函数定义，} 无处安放→illegal statement；触发点为多余 }。
+
+  例 q-multiline-err
+    args: ['BEGIN{\nprint 1\nprint 1+\n}']
+    stderr 原文: 'bawk: syntax error at source line 3: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{\nprint 1\nprint 1+\n}'
+      1| BEGIN{
+      2| print 1
+      3| print 1+
+      4| }
+    触发点推断：第3行 print 1+ 缺右操作数，下一行 } 不能作操作数→illegal statement；行号取 + 所在行3而非 } 所在行4，证明此类错误行号归属“未完成语句所在行”（换行 token 的行号）。
+
+  例 w-syntax3
+    args: ['BEGIN{while() print 1}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{while() print 1}'
+    触发点推断：while ( 后条件表达式为空、紧跟 )：条件表达式缺失→illegal statement；触发点为 )（期望表达式）。与 while 1（缺括号→expected '('）区分。
+
+  例 z-split0
+    args: ['BEGIN{print split()}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print split()}'
+    触发点推断：split() 中 ( 后立即 )：split 按结构式解析（逐参解析），第一参表达式缺失→illegal statement。对照 substr()/sin() 空参给专用计数消息——split 无计数检查路径，空参在表达式解析层失败。
+
+  例 z-printf-paren0
+    args: ['BEGIN{printf()}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{printf()}'
+    触发点推断：printf() 中 ( 后无格式表达式→illegal statement；printf 的括号形式要求括号内至少格式表达式，空括号在表达式层失败。
+
+  例 z-parenlist-add
+    args: ['BEGIN{print (1,2)+3}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print (1,2)+3}'
+    触发点推断：print (1,2)+3：print 紧跟 (1,2) 时括号逗号表被解析为 print 参数表，表后 +3 无处安放→illegal statement。规则：逗号表仅在 print 表首、下标、in 左侧等位置合法，不能作普通表达式参与运算；print (1+2)（单表达式括号）合法。
+
+  例 z-in-parenlist-err
+    args: ['BEGIN{a[1,2]=1; print (1,2) in a}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a[1,2]=1; print (1,2) in a}'
+    触发点推断：print (1,2) in a：print 已消费 (1,2) 为参数表，其后 in 出现在语句结束位置→illegal statement。须写 print ((1,2) in a) 把 in 表达式整体括起；对照 x=(1,2) in a 合法（表达式语境中逗号表作 in 左侧）。
+
+  例 y-printf-redir-nofmt
+    args: ['BEGIN{printf > "o.txt"}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{printf > "o.txt"}'
+    触发点推断：printf 后直接 >：printf 期望格式表达式，> 出现时格式缺失→illegal statement；触发点为 >。对照 print > "f" 合法（print 可无表达式），printf 不可。
+
+------------------------------------------------------------------------
+G03 模板：bawk: syntax error at source line <LINE>: syntax error: missing '}', illegal statement, bailing out
+例数：3
+
+  例 p-syntax-err
+    args: ['{print ']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: missing '}', illegal statement, bailing out\n"
+    stdout: ''  rc=2
+    程序原文: '{print '
+    触发点推断：动作块 {print 后表达式缺失且块未闭合：解析器在块内语句位置遇 EOF，报 missing '}'；触发点为 EOF，行号取 EOF 所在行（本例第1行）。
+
+  例 e-missing-brace
+    args: ['BEGIN{print 1']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: missing '}', illegal statement, bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1'
+    触发点推断：BEGIN{print 1 后缺 }：块内语句已完整但块未闭合，EOF 处报 missing '}'；与“语句本身不完整”的 illegal statement 区分——此处 print 1 完整，缺的只是 }。
+
+  例 q-missing-brace-line
+    args: ['BEGIN{\nprint 1\n']
+    stderr 原文: "bawk: syntax error at source line 3: syntax error: missing '}', illegal statement, bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{\nprint 1\n'
+      1| BEGIN{
+      2| print 1
+      3| 
+    触发点推断：多行程序 BEGIN{\nprint 1\n 在 EOF 未闭合：行号=3，即 EOF 所在行（文本含2个换行，EOF 落在第3行）；证明 missing '}' 的行号按 EOF 行计，而非 { 所在行。
+
+------------------------------------------------------------------------
+G04 模板：bawk: syntax error at source line <LINE>: syntax error: unexpected end of input, bailing out
+例数：1
+
+  例 q-cli-dash-prog
+    args: ['-']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: unexpected end of input, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: '-'
+    stdin: 'x\n'
+    触发点推断：程序文本为单个 -：顶层期望规则/模式/函数定义，- 后即 EOF→unexpected end of input；触发点为 EOF。注意此处 - 被当作程序文本而非 stdin 指示（程序位置的操作数原样作程序）。
+
+------------------------------------------------------------------------
+G05 模板：bawk: syntax error at source line <LINE>: syntax error: unexpected character
+例数：1
+
+  例 q-badchar
+    args: ['BEGIN{print @}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: unexpected character\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print @}'
+    触发点推断：@ 为非法字符：词法层触发 unexpected character；行号为 @ 所在行。此类错误在词法扫描到该字符时即报，先于其后的语法/语义检查。
+
+------------------------------------------------------------------------
+G06 模板：bawk: syntax error at source line <LINE>: non-terminated string
+例数：1
+
+  例 e-unclosed
+    args: ['BEGIN{print "abc}']
+    stderr 原文: 'bawk: syntax error at source line 1: non-terminated string\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print "abc}'
+    触发点推断：字符串 "abc} 未闭合：字符串扫描至行尾/EOF 未遇闭合引号→non-terminated string；行号为字符串起始行。字面换行进入字符串同样触发（字符串不可跨行）。
+
+------------------------------------------------------------------------
+G07 模板：bawk: syntax error at source line <LINE>: syntax error: expected '(', bailing out
+例数：3
+
+  例 x3-s-if-noparens
+    args: ['BEGIN{if 1 print 1}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected '(', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{if 1 print 1}'
+    触发点推断：if 后下一 token 为 1 而非 (：if 关键字后强制 (，触发 expected '('；触发点为条件起始 token。
+
+  例 q-if-noparen
+    args: ['BEGIN{if 1 print 1}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected '(', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{if 1 print 1}'
+    触发点推断：同 x3-s-if-noparens：if 1 中 1 处触发 expected '('。
+
+  例 q-while-noparen
+    args: ['BEGIN{while 0 print 1}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected '(', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{while 0 print 1}'
+    触发点推断：while 后下一 token 为 0 而非 (：while 同样强制括号条件，触发 expected '('。
+
+------------------------------------------------------------------------
+G08 模板：bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+例数：8
+
+  例 x3-s-split-seps
+    args: ['BEGIN{n=split("a1b2",a,"[0-9]",s); print n,a[1],a[2],s[1],s[2]}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{n=split("a1b2",a,"[0-9]",s); print n,a[1],a[2],s[1],s[2]}'
+    触发点推断：split 第4参（gawk seps）：split 结构式解析在第3参后只接受 )，第4参前逗号处触发 expected ')'。即 bawk split 元数上限3由语法结构强制，而非计数检查。
+
+  例 q-match3
+    args: ['BEGIN{print match("abc",/b/,a)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("abc",/b/,a)}'
+    触发点推断：match 第3参（gawk 数组参）：第2参后只接受 )，第3参前逗号处触发 expected ')'。
+
+  例 q-missing-rparen
+    args: ['BEGIN{print (1}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print (1}'
+    触发点推断：print (1 后遇 }：括号表达式未闭合，} 处期望 )→expected ')'。
+
+  例 w-prec1
+    args: ['BEGIN{a[1]=1; print (1 in a == 1), ("x" ~ /x/ == 1), (1 == 1 in a)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a[1]=1; print (1 in a == 1), ("x" ~ /x/ == 1), (1 == 1 in a)}'
+    触发点推断：第三个子式 (1 == 1 in a)：解析器完成 1==1 后遇 in，该位置只允许 )→expected ')'。规则：in 表达式可作 == 左侧（(1 in a == 1) 合法）但不可作 == 右侧的未括子式；in 左侧须为单个表达式或括号逗号表。触发点为 in token。
+
+  例 w-arity2
+    args: ['BEGIN{print index("a","b","c")}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print index("a","b","c")}'
+    触发点推断：index 第3参：第2参后只接受 )，逗号处触发 expected ')'（index 结构式解析，元数恰2）。
+
+  例 w-arity11
+    args: ['BEGIN{s="a"; print sub(/a/,"b",s,1)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{s="a"; print sub(/a/,"b",s,1)}'
+    触发点推断：sub 第4参：第3参后只接受 )，逗号处触发 expected ')'（sub/gsub 元数上限3由结构强制）。
+
+  例 w-arity18
+    args: ['BEGIN{print split("a",b,",",c)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print split("a",b,",",c)}'
+    触发点推断：split 第4参：同 x3-s-split-seps，逗号处 expected ')'。
+
+  例 z-split-elem
+    args: ['BEGIN{split("a,b",x[1],",")}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{split("a,b",x[1],",")}'
+    触发点推断：split("a,b",x[1],",")：split 第二参位置只接受数组名标识符 token，x 后 [ 使解析器期望 )→expected ')'；触发点为 [。与第二参为字面量时报专用消息（second argument...）区分：名字后跟 [ 走结构失败路径。
+
+------------------------------------------------------------------------
+G09 模板：bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out
+例数：4
+
+  例 q-split1
+    args: ['BEGIN{print split("a")}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print split("a")}'
+    触发点推断：split 只给1参：第一参后遇 )，结构式解析期望 , 引出第二参→expected ','；触发点为 )。split 元数下限2由结构强制。
+
+  例 q-index1
+    args: ['BEGIN{print index("a")}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print index("a")}'
+    触发点推断：index 只给1参：第一参后遇 )→expected ','（index 恰2参的结构式下限）。
+
+  例 w-arity9
+    args: ['BEGIN{print match("a")}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("a")}'
+    触发点推断：match 只给1参：第一参后遇 )→expected ','（match 恰2参）。
+
+  例 w-arity10
+    args: ['BEGIN{print sub(/a/)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print sub(/a/)}'
+    触发点推断：sub 只给1参：第一参后遇 )→expected ','（sub/gsub 下限2参）。
+
+------------------------------------------------------------------------
+G10 模板：bawk: syntax error at source line <LINE>: syntax error: expected ':', bailing out
+例数：1
+
+  例 q-ternary-colon
+    args: ['BEGIN{print (1?2)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ':', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print (1?2)}'
+    触发点推断：(1?2) 中 ? 后表达式 2 后遇 ) 而非 :→expected ':'；触发点为 )。三目运算符解析在 ? 分支后强制 :。
+
+------------------------------------------------------------------------
+G11 模板：bawk: syntax error at source line <LINE>: syntax error: expected ';', bailing out
+例数：1
+
+  例 w-syntax2
+    args: ['BEGIN{for(k x) print k}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ';', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{for(k x) print k}'
+    触发点推断：for(k x)：for ( 后解析初始化段，k 后遇标识符 x——既非 ; 也非 in→expected ';'。for-in 须写 k in a；缺 in 时按三段式 for 期望 ;。触发点为 x。
+
+------------------------------------------------------------------------
+G12 模板：bawk: syntax error at source line <LINE>: syntax error: expected ']', bailing out
+例数：1
+
+  例 w-syntax1
+    args: ['BEGIN{a[1']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected ']', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a[1'
+    触发点推断：a[1 后遇 }（块结束）：下标未闭合，} 处期望 ]→expected ']'。
+
+------------------------------------------------------------------------
+G13 模板：bawk: syntax error at source line <LINE>: syntax error: expected '{', bailing out
+例数：1
+
+  例 v-begin-nobrace
+    args: ['BEGIN print 1']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected '{', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN print 1'
+    触发点推断：BEGIN 后下一 token 为 print 而非 {→expected '{'；BEGIN/END 后强制动作块 {。
+
+------------------------------------------------------------------------
+G14 模板：bawk: syntax error at source line <LINE>: syntax error: expected array name after 'in', bailing out
+例数：1
+
+  例 v-in-num
+    args: ['BEGIN{print (1 in 5)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: expected array name after 'in', bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print (1 in 5)}'
+    触发点推断：(1 in 5)：in 后 token 为数值 5 而非数组名标识符→expected array name after 'in'；触发点为 5。in 右侧只接受数组名，不接受任意表达式。
+
+------------------------------------------------------------------------
+G15 模板：bawk: syntax error at source line <LINE>: syntax error: expected array name after delete, bailing out
+例数：1
+
+  例 q-delete-bad
+    args: ['BEGIN{delete}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: expected array name after delete, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{delete}'
+    触发点推断：delete 后无标识符（紧跟 }）：delete 期望数组名→expected array name after delete；触发点为 }。
+
+------------------------------------------------------------------------
+G16 模板：bawk: syntax error at source line <LINE>: syntax error: expected function name, bailing out
+例数：2
+
+  例 v-func-noname
+    args: ['function (){return 1}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: expected function name, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'function (){return 1}'
+    触发点推断：function 后 token 为 (：函数名位置期望标识符→expected function name。
+
+  例 v-func-kwname
+    args: ['function print(){return 1}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: expected function name, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'function print(){return 1}'
+    触发点推断：function print：print 是关键字 token 而非标识符，函数名位置拒绝关键字→expected function name。与 function length（内建名）报 redefine 区分：关键字在词法层即非名字。
+
+------------------------------------------------------------------------
+G17 模板：bawk: syntax error at source line <LINE>: syntax error: invalid assignment target
+例数：3
+
+  例 x3-s-length-assign
+    args: ['BEGIN{length=5; print length}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: invalid assignment target\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{length=5; print length}'
+    触发点推断：length=5：赋值左侧 length 被识别为内建 length（裸 length 即 length($0) 表达式），非 lvalue→invalid assignment target；触发点为 = 处的目标检查。
+
+  例 q-assign-lit
+    args: ['BEGIN{1=2}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: invalid assignment target\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{1=2}'
+    触发点推断：1=2：赋值左侧为数值字面量，非 lvalue→invalid assignment target。
+
+  例 q-missing-rbrack
+    args: ['BEGIN{a[1=2}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: invalid assignment target\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a[1=2}'
+    触发点推断：a[1=2：下标内 1=2 赋值左侧为字面量→invalid assignment target；该检查先于 ] 闭合检查触发，故不报 expected ']'。
+
+------------------------------------------------------------------------
+G18 模板：bawk: syntax error at source line <LINE>: syntax error: empty subscript, bailing out
+例数：1
+
+  例 v-empty-subscript
+    args: ['BEGIN{a[]=1}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: empty subscript, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a[]=1}'
+    触发点推断：a[]=1：下标表为空，] 处触发 empty subscript；下标至少一个表达式。
+
+------------------------------------------------------------------------
+G19 模板：bawk: syntax error at source line <LINE>: function <FUNC>: duplicate argument <PARAM>
+例数：1
+
+  例 w-syntax4
+    args: ['function f(a,a){return a} BEGIN{print f(1,2)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function f: duplicate argument a\n'
+    stdout: ''  rc=2
+    程序原文: 'function f(a,a){return a} BEGIN{print f(1,2)}'
+    触发点推断：function f(a,a)：形参表内第二个 a 与先前形参同名→duplicate argument a；触发点为重复形参 token，行号为定义行。
+
+------------------------------------------------------------------------
+G20 模板：bawk: syntax error at source line <LINE>: syntax error in parameter list of <FUNC>, bailing out
+例数：1
+
+  例 q-func-bad
+    args: ['function f( {return 1}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error in parameter list of f, bailing out\n'
+    stdout: ''  rc=2
+    程序原文: 'function f( {return 1}'
+    触发点推断：function f( {：形参表 ( 后遇 {，形参名缺失→syntax error in parameter list of f；触发点为 {。形参表解析失败统一归此消息（消息带函数名）。
+
+------------------------------------------------------------------------
+G21 模板：bawk: syntax error at source line <LINE>: you can't define function <FUNC> more than once
+例数：1
+
+  例 q-func-redef
+    args: ['function f(){return 1} function f(){return 2} BEGIN{print f()}']
+    stderr 原文: "bawk: syntax error at source line 1: you can't define function f more than once\n"
+    stdout: ''  rc=2
+    程序原文: 'function f(){return 1} function f(){return 2} BEGIN{print f()}'
+    触发点推断：第二个 function f 定义：函数表已含 f，定义时查重→you can't define function f more than once；行号为第二个定义所在行。
+
+------------------------------------------------------------------------
+G22 模板：bawk: syntax error at source line <LINE>: syntax error: builtin <BUILTIN> requires '('
+例数：3
+
+  例 q-var-substr
+    args: ['BEGIN{substr=5; print substr}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: builtin substr requires '('\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{substr=5; print substr}'
+    触发点推断：substr=5：语句起始 substr 被识别为内建 token，期望 ( 紧随，实际为 =→builtin substr requires '('。内建名（length 除外）在表达式/语句位置出现时强制调用形式。
+
+  例 w-syntax6
+    args: ['BEGIN{print substr}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: builtin substr requires '('\n"
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print substr}'
+    触发点推断：print substr：print 表达式中 substr 裸名出现，期望 ( 而遇 }（语句结束）→builtin substr requires '('。
+
+  例 z-param-substr
+    args: ['function f(substr){return substr} BEGIN{print f(3)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: builtin substr requires '('\n"
+    stdout: ''  rc=2
+    程序原文: 'function f(substr){return substr} BEGIN{print f(3)}'
+    触发点推断：function f(substr){return substr}：形参表接受 substr 作形参名，但体内 return substr 裸引用被识别为内建 token→builtin substr requires '('。即形参名与内建同名时，体内裸名仍按内建解析（形参被遮蔽）；对照形参 length 可用（裸 length 合法，但引用到的是 length($0) 而非形参值，见第4节实测）。
+
+------------------------------------------------------------------------
+G23 模板：bawk: syntax error at source line <LINE>: syntax error: can't redefine builtin <BUILTIN>, bailing out
+例数：2
+
+  例 x3-s-redefine-length
+    args: ['function length(x){return 1} BEGIN{print length("abc")}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: can't redefine builtin length, bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'function length(x){return 1} BEGIN{print length("abc")}'
+    触发点推断：function length(x)：定义名 length 与内建表冲突→can't redefine builtin length；行号为定义行。内建名不可作用户函数名（与关键字 print 作函数名报 expected function name 区分）。
+
+  例 w-syntax7
+    args: ['function substr(x){return x} BEGIN{print substr(1)}']
+    stderr 原文: "bawk: syntax error at source line 1: syntax error: can't redefine builtin substr, bailing out\n"
+    stdout: ''  rc=2
+    程序原文: 'function substr(x){return x} BEGIN{print substr(1)}'
+    触发点推断：function substr(x)：同上，substr 为内建名→can't redefine builtin substr。
+
+------------------------------------------------------------------------
+G24 模板：bawk: syntax error at source line <LINE>: break illegal outside of loops
+例数：1
+
+  例 q-break-main
+    args: ['{break}']
+    stderr 原文: 'bawk: syntax error at source line 1: break illegal outside of loops\n'
+    stdout: ''  rc=2
+    程序原文: '{break}'
+    stdin: 'a\n'
+    触发点推断：主规则块内 break 且循环深度0→break illegal outside of loops。与 BEGIN 内 break 的合并消息区分：主规则/函数上下文按具体关键字分别报 break/continue illegal outside of loops。
+
+------------------------------------------------------------------------
+G25 模板：bawk: syntax error at source line <LINE>: continue illegal outside of loops
+例数：1
+
+  例 v-continue-out
+    args: ['{continue}']
+    stderr 原文: 'bawk: syntax error at source line 1: continue illegal outside of loops\n'
+    stdout: ''  rc=2
+    程序原文: '{continue}'
+    stdin: 'a\n'
+    触发点推断：主规则块内 continue 且循环深度0→continue illegal outside of loops。
+
+------------------------------------------------------------------------
+G26 模板：bawk: syntax error at source line <LINE>: illegal break, continue, next or nextfile from BEGIN
+例数：3
+
+  例 x3-s-break-outside
+    args: ['BEGIN{break}']
+    stderr 原文: 'bawk: syntax error at source line 1: illegal break, continue, next or nextfile from BEGIN\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{break}'
+    触发点推断：BEGIN 块内 break：解析上下文为 BEGIN，break/next/nextfile 在 BEGIN 内一律报 illegal break, continue, next or nextfile from BEGIN（不区分具体是哪一个关键字，消息为合并文本）。
+
+  例 x3-s-next-begin
+    args: ['BEGIN{next} {print}']
+    stderr 原文: 'bawk: syntax error at source line 1: illegal break, continue, next or nextfile from BEGIN\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{next} {print}'
+    stdin: 'x\n'
+    触发点推断：BEGIN 内 next：同上合并消息 from BEGIN。
+
+  例 x3-s-nextfile-begin
+    args: ['BEGIN{nextfile} {print}']
+    stderr 原文: 'bawk: syntax error at source line 1: illegal break, continue, next or nextfile from BEGIN\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{nextfile} {print}'
+    stdin: 'x\n'
+    触发点推断：BEGIN 内 nextfile：同上合并消息 from BEGIN。
+
+------------------------------------------------------------------------
+G27 模板：bawk: syntax error at source line <LINE>: illegal break, continue, next or nextfile from END
+例数：1
+
+  例 q-next-end
+    args: ['{print} END{next}']
+    stderr 原文: 'bawk: syntax error at source line 1: illegal break, continue, next or nextfile from END\n'
+    stdout: ''  rc=2
+    程序原文: '{print} END{next}'
+    stdin: 'a\n'
+    触发点推断：END 块内 next：上下文为 END→illegal break, continue, next or nextfile from END（与 BEGIN 版仅尾词不同）。
+
+------------------------------------------------------------------------
+G28 模板：bawk: syntax error at source line <LINE>: next is illegal inside a function
+例数：1
+
+  例 w-next-func
+    args: ['function f(){next} {f(); print "x"}']
+    stderr 原文: 'bawk: syntax error at source line 1: next is illegal inside a function\n'
+    stdout: ''  rc=2
+    程序原文: 'function f(){next} {f(); print "x"}'
+    stdin: 'a\nb\n'
+    触发点推断：函数体内 next：next 在函数体内词法非法→next is illegal inside a function；装载期按词法上下文拒绝，与函数是否被调用、调用点是否在主规则无关。
+
+------------------------------------------------------------------------
+G29 模板：bawk: syntax error at source line <LINE>: nextfile is illegal inside a function
+例数：1
+
+  例 z-nextfile-func
+    args: ['function f(){nextfile} {f()}']
+    stderr 原文: 'bawk: syntax error at source line 1: nextfile is illegal inside a function\n'
+    stdout: ''  rc=2
+    程序原文: 'function f(){nextfile} {f()}'
+    stdin: 'a\n'
+    触发点推断：函数体内 nextfile→nextfile is illegal inside a function；同上词法上下文检查。
+
+------------------------------------------------------------------------
+G30 模板：bawk: syntax error at source line <LINE>: return not in function
+例数：2
+
+  例 x3-s-return-outside
+    args: ['BEGIN{return}']
+    stderr 原文: 'bawk: syntax error at source line 1: return not in function\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{return}'
+    触发点推断：BEGIN 内 return：函数外 return→return not in function；触发点为 return token（词法上下文非函数体）。
+
+  例 q-return-begin
+    args: ['BEGIN{return}']
+    stderr 原文: 'bawk: syntax error at source line 1: return not in function\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{return}'
+    触发点推断：同 x3-s-return-outside：BEGIN 内 return→return not in function。
+
+------------------------------------------------------------------------
+G31 模板：bawk: syntax error at source line <LINE>: <BUILTIN> expects 2 or 3 arguments
+例数：3
+
+  例 q-substr1
+    args: ['BEGIN{print substr("a")}']
+    stderr 原文: 'bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print substr("a")}'
+    触发点推断：substr("a")：计数1不在[2,3]→substr expects 2 or 3 arguments（专用消息，0/1/4+参同此消息）。
+
+  例 w-arity1
+    args: ['BEGIN{print substr("a",1,2,3)}']
+    stderr 原文: 'bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print substr("a",1,2,3)}'
+    触发点推断：substr("a",1,2,3)：计数4超限→substr expects 2 or 3 arguments。
+
+  例 z-substr0
+    args: ['BEGIN{print substr()}']
+    stderr 原文: 'bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print substr()}'
+    触发点推断：substr()：计数0→substr expects 2 or 3 arguments（substr 走计数检查路径，空参不报 illegal statement，与 split() 对照）。
+
+------------------------------------------------------------------------
+G32 模板：bawk: syntax error at source line <LINE>: <BUILTIN> requires at least 1 argument
+例数：1
+
+  例 w-arity12
+    args: ['BEGIN{print sprintf()}']
+    stderr 原文: 'bawk: syntax error at source line 1: sprintf requires at least 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print sprintf()}'
+    触发点推断：sprintf()：计数0<1→sprintf requires at least 1 argument（装载期下限检查；1参时装载通过、运行时才报 not enough args in printf，见第3节）。
+
+------------------------------------------------------------------------
+G33 模板：bawk: syntax error at source line <LINE>: <BUILTIN> requires two arguments
+例数：2
+
+  例 w-arity6
+    args: ['BEGIN{print atan2(1)}']
+    stderr 原文: 'bawk: syntax error at source line 1: atan2 requires two arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print atan2(1)}'
+    触发点推断：atan2(1)：计数1≠2→atan2 requires two arguments（专用消息）。
+
+  例 w-arity7
+    args: ['BEGIN{print atan2(1,2,3)}']
+    stderr 原文: 'bawk: syntax error at source line 1: atan2 requires two arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print atan2(1,2,3)}'
+    触发点推断：atan2(1,2,3)：计数3≠2→atan2 requires two arguments。
+
+------------------------------------------------------------------------
+G34 模板：bawk: syntax error at source line <LINE>: function <BUILTIN> has too many arguments
+例数：2
+
+  例 q-length2
+    args: ['BEGIN{print length(1,2)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function length has too many arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print length(1,2)}'
+    触发点推断：length(1,2)：length 允许0..1参，计数2超限→function length has too many arguments（消息带函数名）；装载期计数检查，触发点为整个调用解析完成后。
+
+  例 q-rand1
+    args: ['BEGIN{print rand(1)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function rand has too many arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print rand(1)}'
+    触发点推断：rand(1)：rand 只允许0参，计数1超限→function rand has too many arguments（带名）。
+
+------------------------------------------------------------------------
+G35 模板：bawk: syntax error at source line <LINE>: function expects 1 argument
+例数：10
+
+  例 q-int0
+    args: ['BEGIN{print int()}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print int()}'
+    触发点推断：int()：一元内建通用路径，计数0≠1→function expects 1 argument（消息不带函数名；0参亦此消息，与 split() 的 illegal statement 路径不同）。
+
+  例 q-close0
+    args: ['BEGIN{print close()}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print close()}'
+    触发点推断：close()：计数0≠1→function expects 1 argument（close 恰1参，gawk 的可选第二参不支持）。
+
+  例 q-system0
+    args: ['BEGIN{print system()}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print system()}'
+    触发点推断：system()：计数0≠1→function expects 1 argument。
+
+  例 w-arity3
+    args: ['BEGIN{print int(1,2)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print int(1,2)}'
+    触发点推断：int(1,2)：计数2≠1→function expects 1 argument（不足与超限同消息）。
+
+  例 w-arity4
+    args: ['BEGIN{print sqrt()}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print sqrt()}'
+    触发点推断：sqrt()：计数0≠1→function expects 1 argument。
+
+  例 w-arity5
+    args: ['BEGIN{print sqrt(1,2)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print sqrt(1,2)}'
+    触发点推断：sqrt(1,2)：计数2≠1→function expects 1 argument。
+
+  例 w-arity13
+    args: ['BEGIN{print close("a","b")}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print close("a","b")}'
+    触发点推断：close("a","b")：计数2≠1→function expects 1 argument。
+
+  例 w-arity15
+    args: ['BEGIN{print system("true","x")}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print system("true","x")}'
+    触发点推断：system("true","x")：计数2≠1→function expects 1 argument。
+
+  例 w-arity16
+    args: ['BEGIN{print tolower()}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print tolower()}'
+    触发点推断：tolower()：计数0≠1→function expects 1 argument。
+
+  例 w-arity17
+    args: ['BEGIN{print exp(1,2)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function expects 1 argument\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print exp(1,2)}'
+    触发点推断：exp(1,2)：计数2≠1→function expects 1 argument。
+
+------------------------------------------------------------------------
+G36 模板：bawk: syntax error at source line <LINE>: function has too many arguments
+例数：2
+
+  例 w-arity8
+    args: ['BEGIN{print srand(1,2)}']
+    stderr 原文: 'bawk: syntax error at source line 1: function has too many arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print srand(1,2)}'
+    触发点推断：srand(1,2)：srand 允许0..1参，计数2超限→function has too many arguments（消息不带函数名；与 length/rand 的带名版区分）。
+
+  例 w-arity14
+    args: ['BEGIN{print fflush("a","b")}']
+    stderr 原文: 'bawk: syntax error at source line 1: function has too many arguments\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print fflush("a","b")}'
+    触发点推断：fflush("a","b")：fflush 允许0..1参，计数2超限→function has too many arguments（不带名）。
+
+------------------------------------------------------------------------
+G37 模板：bawk: syntax error at source line <LINE>: syntax error: second argument of split must be an array name
+例数：1
+
+  例 v-split-numtarget
+    args: ['BEGIN{split("a",1)}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: second argument of split must be an array name\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{split("a",1)}'
+    触发点推断：split("a",1)：第二参为数值字面量而非数组名 token→second argument of split must be an array name；装载期形态检查。对照 split("a,b",x)（x 为标量变量）装载通过、运行时报 can't use scalar x as an array。
+
+------------------------------------------------------------------------
+G38 模板：bawk: syntax error at source line <LINE>: syntax error: third argument of sub/gsub must be an lvalue
+例数：1
+
+  例 z-sub-lit
+    args: ['BEGIN{print sub(/a/,"b",1)}']
+    stderr 原文: 'bawk: syntax error at source line 1: syntax error: third argument of sub/gsub must be an lvalue\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print sub(/a/,"b",1)}'
+    触发点推断：sub(/a/,"b",1)：第三参为数值字面量，非变量/数组元素/字段→third argument of sub/gsub must be an lvalue；装载期对第三参作 lvalue 形态检查，触发点为第三参表达式。
+
+------------------------------------------------------------------------
+G39 模板：bawk: syntax error at source line <LINE>: illegal primary in regular expression
+例数：1
+
+  例 x3-re-bad-paren
+    args: ['BEGIN{print match("x",/a(/)}']
+    stderr 原文: 'bawk: syntax error at source line 1: illegal primary in regular expression\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("x",/a(/)}'
+    触发点推断：字面正则 /a(/：( 后缺 )，正则解析器在主项位置失败→illegal primary in regular expression（带行号前缀，装载期）。
+
+------------------------------------------------------------------------
+G40 模板：bawk: syntax error at source line <LINE>: non-terminated regular expression
+例数：1
+
+  例 x3-re-trailing-bs
+    args: ['BEGIN{print match("a",/a\\/)}']
+    stderr 原文: 'bawk: syntax error at source line 1: non-terminated regular expression\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("a",/a\\/)}'
+    触发点推断：字面正则 /a\/：尾反斜杠转义了闭合斜杠，正则未终止→non-terminated regular expression（带行号前缀）；触发点为正则扫描 EOF/行尾。
+
+------------------------------------------------------------------------
+G41 模板：bawk: syntax error at source line <LINE>: nonterminated character class
+例数：1
+
+  例 r-bad-re
+    args: ['BEGIN{print match("x", /[/)}']
+    stderr 原文: 'bawk: syntax error at source line 1: nonterminated character class\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("x", /[/)}'
+    触发点推断：字面正则 /[/：字符类 [ 未闭合即遇正则结束→nonterminated character class（带行号前缀，装载期字面正则编译）；触发点为正则 token 内的 [。
+
+------------------------------------------------------------------------
+G42 模板：bawk: syntax error in regular expression
+例数：3
+
+  例 q-re-bad3
+    args: ['BEGIN{print match("x", "a)")}']
+    stderr 原文: 'bawk: syntax error in regular expression\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("x", "a)")}'
+    触发点推断：动态正则 match("x","a)")：字符串正则在运行时编译失败→syntax error in regular expression（无行号前缀）。注意：此为运行时正则编译错误而非装载期解析——已输出保留（实测见第1节末注）；因 stderr 含 syntax error 字样列入本目录，saawk 须按运行时错误实现。
+
+  例 w-re-badclass
+    args: ['BEGIN{print match("x", "[[:foo:]]")}']
+    stderr 原文: 'bawk: syntax error in regular expression\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("x", "[[:foo:]]")}'
+    触发点推断：动态正则 "[[:foo:]]"：未知 POSIX 字符类名 foo→运行时 syntax error in regular expression（无行号前缀）。
+
+  例 v-re-word-class
+    args: ['BEGIN{print match("a", "[[:word:]]")}']
+    stderr 原文: 'bawk: syntax error in regular expression\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print match("a", "[[:word:]]")}'
+    触发点推断：动态正则 "[[:word:]]"：word 类不被支持（gawk 扩展类）→运行时 syntax error in regular expression。
+
+------------------------------------------------------------------------
+G43 模板：bawk: calling undefined function <FUNC>
+例数：16
+
+  例 p-systime
+    args: ['BEGIN{print systime() > 0}']
+    stderr 原文: 'bawk: calling undefined function systime\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print systime() > 0}'
+    触发点推断：systime()：systime 不在 bawk 内建表中→calling undefined function systime（gawk/mawk 有此函数，bawk 无）。裸名 systime 作变量则合法（见第5节）。
+
+  例 e-undef-func
+    args: ['BEGIN{print nosuch(1)}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print nosuch(1)}'
+    触发点推断：print nosuch(1)：调用名 nosuch 不在内建表与用户函数表中→calling undefined function nosuch；装载期遍历检查，无行号前缀，零输出。
+
+  例 fn-systime
+    args: ['BEGIN{print systime()}']
+    stderr 原文: 'bawk: calling undefined function systime\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print systime()}'
+    触发点推断：systime()→未定义，同 p-systime。
+
+  例 fn-strftime
+    args: ['BEGIN{print strftime("%Y", 0)}']
+    stderr 原文: 'bawk: calling undefined function strftime\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print strftime("%Y", 0)}'
+    触发点推断：strftime("%Y",0)：strftime 未定义→calling undefined function strftime。
+
+  例 x3-s-undef-dead
+    args: ['BEGIN{if(0) nosuch(1); print 1}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{if(0) nosuch(1); print 1}'
+    触发点推断：if(0) 死分支内 nosuch(1)：未定义检查为静态遍历，与可达性无关，死分支同样触发；且零输出证明检查在执行前完成。
+
+  例 x3-s-undef-live
+    args: ['BEGIN{nosuch(1)}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{nosuch(1)}'
+    触发点推断：BEGIN{nosuch(1)}：同上，未定义调用在装载期被检出。
+
+  例 x3-s-mktime
+    args: ['BEGIN{print mktime("2020 1 1 0 0 0")}']
+    stderr 原文: 'bawk: calling undefined function mktime\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print mktime("2020 1 1 0 0 0")}'
+    触发点推断：mktime(...)：mktime 未定义→calling undefined function mktime。
+
+  例 x3-s-gensub
+    args: ['BEGIN{print gensub(/a/,"b","g","aaa")}']
+    stderr 原文: 'bawk: calling undefined function gensub\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print gensub(/a/,"b","g","aaa")}'
+    触发点推断：gensub(...)：gensub 未定义→calling undefined function gensub。
+
+  例 x3-s-asort
+    args: ['BEGIN{a[1]=2;a[2]=1; print asort(a)}']
+    stderr 原文: 'bawk: calling undefined function asort\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a[1]=2;a[2]=1; print asort(a)}'
+    触发点推断：asort(a)：asort 未定义→calling undefined function asort。
+
+  例 x3-s-patsplit
+    args: ['BEGIN{print patsplit("a1b",a)}']
+    stderr 原文: 'bawk: calling undefined function patsplit\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print patsplit("a1b",a)}'
+    触发点推断：patsplit("a1b",a)：patsplit 未定义→calling undefined function patsplit。
+
+  例 x3-s-typeof
+    args: ['BEGIN{print typeof(1)}']
+    stderr 原文: 'bawk: calling undefined function typeof\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print typeof(1)}'
+    触发点推断：typeof(1)：typeof 未定义→calling undefined function typeof。
+
+  例 x3-s-systime
+    args: ['BEGIN{print systime()}']
+    stderr 原文: 'bawk: calling undefined function systime\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print systime()}'
+    触发点推断：systime()→未定义，同 p-systime。
+
+  例 x3b-undef-partial
+    args: ['BEGIN{print 1; nosuch()}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1; nosuch()}'
+    触发点推断：print 1 后 nosuch()：stdout 为空（print 1 未输出），证明未定义检查在任何执行之前完成（装载期），非运行时逐语句检查。
+
+  例 u-order1
+    args: ['BEGIN{nosuch(1); a=1; a[1]=2}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{nosuch(1); a=1; a[1]=2}'
+    触发点推断：nosuch(1) 后跟 a=1;a[1]=2（标量/数组冲突）：报未定义而非数组冲突——未定义为装载期检查，标量/数组冲突为运行时检查，装载期先行。
+
+  例 u-order3
+    args: ['function f(a){print a; a[1]=1} BEGIN{nosuch(1)}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'function f(a){print a; a[1]=1} BEGIN{nosuch(1)}'
+    触发点推断：函数 f 体内含标量/数组冲突语句、BEGIN 含 nosuch：报未定义 nosuch（装载期）；函数体内的冲突须运行时调用才触发。
+
+  例 v-call-arg-order
+    args: ['BEGIN{a=1; nosuch(a[1])}']
+    stderr 原文: 'bawk: calling undefined function nosuch\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a=1; nosuch(a[1])}'
+    触发点推断：nosuch(a[1])：参数 a[1] 不求值、a 的数组形态不先检查，装载期先报未定义 nosuch；证明未定义检查只看调用名，不依赖参数形态。
+
+------------------------------------------------------------------------
+G44 模板：bawk: safe mode: cmd | getline is unsafe
+例数：1
+
+  例 x3-s-safe-pipe-in
+    args: ['-safe', 'BEGIN{"echo hi" | getline x; print x}']
+    stderr 原文: 'bawk: safe mode: cmd | getline is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{"echo hi" | getline x; print x}'
+    触发点推断：-safe 下 "echo hi" | getline x：命令管道输入→safe mode: cmd | getline is unsafe。
+
+------------------------------------------------------------------------
+G45 模板：bawk: safe mode: getline < file is disabled in safe mode
+例数：2
+
+  例 io-safe-getline
+    args: ['-safe', 'BEGIN{print (getline line < "in1.txt")}']
+    stderr 原文: 'bawk: safe mode: getline < file is disabled in safe mode\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print (getline line < "in1.txt")}'
+    触发点推断：-safe 下 getline line < "in1.txt"（位于 print(...) 表达式内）：safe 静态扫描检出 getline<file 构造→safe mode: getline < file is disabled in safe mode；表达式形 getline 同样触发，零输出。
+
+  例 x3-s-safe-getline-file
+    args: ['-safe', 'BEGIN{getline x < "in1.txt"; print x}']
+    stderr 原文: 'bawk: safe mode: getline < file is disabled in safe mode\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{getline x < "in1.txt"; print x}'
+    触发点推断：-safe 下 getline x < "in1.txt" 语句形→同上 safe 消息。
+
+------------------------------------------------------------------------
+G46 模板：bawk: safe mode: print > is unsafe
+例数：2
+
+  例 io-safe-printfile
+    args: ['-safe', 'BEGIN{print "hi" > "out-safe.txt"}']
+    stderr 原文: 'bawk: safe mode: print > is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print "hi" > "out-safe.txt"}'
+    触发点推断：-safe 下 print "hi" > "out-safe.txt"：print 写文件构造→safe mode: print > is unsafe。
+
+  例 x3-s-safe-printf-file
+    args: ['-safe', 'BEGIN{printf "x" > "f"}']
+    stderr 原文: 'bawk: safe mode: print > is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{printf "x" > "f"}'
+    触发点推断：-safe 下 printf "x" > "f"：printf 写文件归同一类→safe mode: print > is unsafe（消息不区分 print/printf）。
+
+------------------------------------------------------------------------
+G47 模板：bawk: safe mode: print >> is unsafe
+例数：1
+
+  例 q-safe-append
+    args: ['-safe', 'BEGIN{print "x" >> "o.txt"}']
+    stderr 原文: 'bawk: safe mode: print >> is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print "x" >> "o.txt"}'
+    触发点推断：-safe 下 print "x" >> "o.txt"：追加写文件单独消息→safe mode: print >> is unsafe（与 > 版区分）。
+
+------------------------------------------------------------------------
+G48 模板：bawk: safe mode: print | is unsafe
+例数：2
+
+  例 x3-s-safe-pipe-out
+    args: ['-safe', 'BEGIN{print "x" | "cat"}']
+    stderr 原文: 'bawk: safe mode: print | is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print "x" | "cat"}'
+    触发点推断：-safe 下 print "x" | "cat"：print 管道输出→safe mode: print | is unsafe。
+
+  例 q-safe-printfpipe
+    args: ['-safe', 'BEGIN{printf "x" | "cat"}']
+    stderr 原文: 'bawk: safe mode: print | is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{printf "x" | "cat"}'
+    触发点推断：-safe 下 printf "x" | "cat"：printf 管道归同一类→safe mode: print | is unsafe。
+
+------------------------------------------------------------------------
+G49 模板：bawk: safe mode: system is unsafe
+例数：7
+
+  例 io-safe-cmd
+    args: ['-safe', 'BEGIN{system("echo hi")}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{system("echo hi")}'
+    触发点推断：-safe 下 system("echo hi")→safe mode: system is unsafe。
+
+  例 x3-s-safe-dead-system
+    args: ['-safe', 'BEGIN{if(0) system("echo hi"); print 1}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{if(0) system("echo hi"); print 1}'
+    触发点推断：-safe 下 if(0) 死分支内 system：safe 为静态扫描，与可达性无关，死分支同样拦截且零输出。
+
+  例 x3-s-safe-system
+    args: ['-safe', 'BEGIN{system("echo hi")}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{system("echo hi")}'
+    触发点推断：-safe 下 system→同上。
+
+  例 x3b-safe-partial
+    args: ['-safe', 'BEGIN{print 1; system("echo hi")}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{print 1; system("echo hi")}'
+    触发点推断：-safe 下 print 1 后 system：stdout 为空，证明 safe 检查在执行前完成（解析期静态扫描）。
+
+  例 q-safe-multi
+    args: ['-safe', 'BEGIN{nosuch(1); system("x")}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{nosuch(1); system("x")}'
+    触发点推断：-safe 下同程序含 nosuch(1) 与 system("x")：报 safe 而非未定义——safe 检查在解析到 system 构造时即触发（解析期），未定义检查在解析完成后遍历，故 safe 先行。
+
+  例 q-safe-func
+    args: ['-safe', 'function f(){system("x")} BEGIN{print 1}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'function f(){system("x")} BEGIN{print 1}'
+    触发点推断：-safe 下未被调用的函数 f 体内 system：safe 静态扫描覆盖函数体，与调用与否无关→safe mode: system is unsafe。
+
+  例 u-order2
+    args: ['-safe', 'BEGIN{a=1; a[1]=2; system("x")}']
+    stderr 原文: 'bawk: safe mode: system is unsafe\n'
+    stdout: ''  rc=2
+    程序原文: 'BEGIN{a=1; a[1]=2; system("x")}'
+    触发点推断：-safe 下 a=1;a[1]=2 后 system：报 safe（解析期）而非运行时数组冲突，证明 safe 先于运行时检查。
+
+========================================================================
+第2节  行号与文件名规则
+========================================================================
+规则摘要（证据为下列实测原文）：
+  R1 消息形态：带行号的语法错误一律为 "bawk: syntax error at source line <LINE>: <细节>"；
+     经 -f（含 -f -）读入的程序另加 " source file <FILE>" 后缀，位于行号之后、冒号之前：
+     "bawk: syntax error at source line <LINE> source file <FILE>: <细节>"。参数式程序无后缀。
+  R2 <FILE> 为 -f 操作数原文（相对路径、./ 前缀、绝对路径均原样保留，不规范化）；-f - 时为 "-"。
+     单文件 -f 亦带后缀（不因只有一个文件而省略）。
+  R3 行号 1 起，按物理行计：空行、注释行均计数；反斜杠续行不合并行号（续行后的 token 按其物理行）。
+  R4 一般语法错误行号 = 触发 token 所在行；未完成语句被换行截断时行号 = 语句所在行
+     （换行 token 的行号），不取下一行 token 的行。元数错误行号 = 调用名所在行；
+     重定义行号 = 第二个定义行；重复形参行号 = 重复形参 token 行。
+  R5 EOF 类错误（missing '}'、expected ')' 等在 EOF 触发）：参数式程序行号 = EOF 所在行
+     （= 文本换行数+1）；-f 程序行号 = 参数式 +1（等效每文件末尾多一个换行）。
+  R6 多 -f 文件：程序为文件拼接（块可跨文件闭合），但行号逐文件重置、文件间有分隔
+     （标识符不可跨文件拼接）；出错文件由后缀标明，行号为该文件内行号。
+  R7 无行号消息：calling undefined function、safe mode、运行时错误（除零、printf 缺参、
+     动态正则编译、数组误用等）均无行号与文件名。字面正则错误带行号，动态正则错误不带。
+  R8 字符串/正则不可跨行：字面换行进入字符串报 non-terminated string（行号=起始行），
+     进入字面正则报 non-terminated regular expression。CRLF 中 \r 不影响行号。
+
+【2.1 单行参数程序错误】
+$ bawk 'BEGIN{print @}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: unexpected character\n'
+
+【2.2 多行参数程序：错误 token 在第3行】
+$ bawk 'BEGIN{
+print 1
+print @
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 3: syntax error: unexpected character\n'
+
+【2.3 空行与注释行计入行号】
+$ bawk '# c1
+
+# c2
+BEGIN{
+@
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 5: syntax error: unexpected character\n'
+  注: @ 在物理第5行，报告第5行：空行与注释行均计数。
+
+【2.4 反斜杠续行按物理行计数】
+$ bawk 'BEGIN{
+print 1+\
+2; @
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 3: syntax error: unexpected character\n'
+  注: @ 在物理第3行（续行后的第2物理行），报告第3行：续行不合并行号。
+
+【2.5 未完成表达式被换行截断】
+$ bawk 'BEGIN{
+print 1+
+2
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2: syntax error: illegal statement, bailing out\n'
+  注: 错误行号=2（print 1+ 所在行）：换行终止语句时表达式不完整，行号归属语句行而非下一行 token。
+
+【2.6 缺 } 时 EOF 行号（参数程序）】
+$ bawk 'BEGIN{
+print 1
+'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 3: syntax error: missing '}', illegal statement, bailing out\n"
+  注: 文本2个换行，EOF 在第3行，报告第3行。
+
+【2.7 缺 } 且无尾换行（参数程序）】
+$ bawk 'BEGIN{
+print 1'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 2: syntax error: missing '}', illegal statement, bailing out\n"
+  注: EOF 在第2行，报告第2行：参数程序 EOF 行号=换行数+1。
+
+【2.8 缺 ) 时 EOF 行号（参数程序）】
+$ bawk 'BEGIN{print (1'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+
+【2.9 字面正则错误行号=正则所在行】
+$ bawk 'BEGIN{
+print 1
+print match("x",/[/)
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 3: nonterminated character class\n'
+
+【2.10 字符串未终止行号=起始行】
+$ bawk 'BEGIN{
+print "abc
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2: non-terminated string\n'
+
+【2.11 函数重定义行号=第二个定义行】
+$ bawk 'function f(){return 1}
+function f(){return 2}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 2: you can't define function f more than once\n"
+
+【2.12 元数错误行号=调用行】
+$ bawk 'BEGIN{
+print substr("a")
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2: substr expects 2 or 3 arguments\n'
+
+【2.13 未定义函数无行号】
+$ bawk 'BEGIN{
+print 1
+}
+BEGIN{
+nosuch()
+}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+  注: nosuch 在第5行，消息无任何行号/文件名。
+
+【2.14 -f 单文件：后缀为操作数原文（相对路径）】
+$ bawk -f prog.awk
+  file prog.awk: 'BEGIN{\n@\n}\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2 source file prog.awk: syntax error: unexpected character\n'
+
+【2.15 -f 单文件：./ 前缀原样保留】
+$ bawk -f ./prog.awk
+  file prog.awk: '@\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1 source file ./prog.awk: syntax error: unexpected character\n'
+
+【2.16 -f 缺 } 的 EOF 行号（文件程序）】
+$ bawk -f prog.awk
+  file prog.awk: 'BEGIN{\nprint 1\n'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 4 source file prog.awk: syntax error: missing '}', illegal statement, bailing out\n"
+  注: 与 2.6 相同文本经 -f 报告第4行（参数程序为第3行）：-f 在每文件末尾等效多一个换行，EOF 类错误行号=参数式+1；非 EOF 错误不受影响。
+
+【2.17 -f 无尾换行缺 }】
+$ bawk -f prog.awk
+  file prog.awk: 'BEGIN{print 1'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 2 source file prog.awk: syntax error: missing '}', illegal statement, bailing out\n"
+  注: 报告第2行（参数式同文本为第1行）：同上 +1 规则。
+
+【2.18 -f 多文件：第二文件错误按其自身行号】
+$ bawk -f a.awk -f b.awk
+  file a.awk: 'BEGIN{\nprint 1\n}\n'
+  file b.awk: 'BEGIN{\n@\n}\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2 source file b.awk: syntax error: unexpected character\n'
+  注: b.awk 的 @ 在其第2行，报告第2行（非累计行号5）：多文件行号逐文件重置，后缀标明出错文件。
+
+【2.19 -f 多文件：块可跨文件闭合】
+$ bawk -f a.awk -f b.awk
+  file a.awk: 'BEGIN{print 1'
+  file b.awk: '}\n'
+  rc=0 stdout='1\n' stderr=''
+  注: 程序为多文件拼接：a.awk 未闭合的 BEGIN 块由 b.awk 的 } 闭合，合法执行。
+
+【2.20 -f 多文件：标识符不可跨文件拼接】
+$ bawk -f a.awk -f b.awk
+  file a.awk: 'BEGIN{pri'
+  file b.awk: 'nt 1}\n'
+  rc=0 stdout='' stderr=''
+  注: rc=0 且无输出：pri 与 nt 被文件边界隔断（等效换行分隔），成为两条表达式语句（pri；nt 1 拼接求值后丢弃）；若 token 可跨文件拼接则应执行 print 1 输出 1。证明文件间有分隔符，与 2.16 的 EOF+1 同源。
+
+【2.21 -f - 程序错误】
+$ bawk -f -
+  stdin: 'BEGIN{\n@\n}\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2 source file -: syntax error: unexpected character\n'
+  注: 后缀 source file -，行号为 stdin 程序内行号。
+
+【2.22 -f - 缺 } 的 EOF 行号】
+$ bawk -f -
+  stdin: 'BEGIN{\nprint 1\n'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 4 source file -: syntax error: missing '}', illegal statement, bailing out\n"
+  注: 同 2.16：stdin 程序 EOF 类错误亦 +1。
+
+【2.23 -f - 后接输入文件操作数】
+$ bawk -f - in.txt
+  stdin: '{print}\n'
+  file in.txt: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+  注: stdin 全部作程序，输入取自 in.txt。
+
+【2.24 CRLF 程序行号（参数式含 \r）】
+$ bawk 'BEGIN{
+@
+}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2: syntax error: unexpected character\n'
+  注: \r 不影响行号计数，@ 报告第2行。
+
+【2.25 形参表跨行时重复形参行号】
+$ bawk 'function f(a,
+a){return a}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 2: function f: duplicate argument a\n'
+  注: 重复形参在第2行：行号取重复 token 所在行（定义可跨行）。
+
+【2.26 调用跨行（续行）时元数错误行号】
+$ bawk 'BEGIN{print substr(\
+"a")}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+  注: 调用名 substr 在第1行：元数错误行号取调用起始行。
+
+========================================================================
+第3节  内置函数元数检查表
+========================================================================
+检查分四类（saawk 须按类复刻消息，而非统一计数）：
+  类A 通用计数（消息不带函数名 "function expects 1 argument"）：sin/cos/exp/log/sqrt/int/
+      toupper/tolower/system/close，恰1参；0参与2+参同此消息。
+  类B 带名超限（"function <BUILTIN> has too many arguments"）：length（0..1参）、rand（0参）。
+  类C 不带名超限（"function has too many arguments"）：srand/fflush（0..1参）。
+  类D 专用计数：substr（2..3参，"substr expects 2 or 3 arguments"）、atan2（恰2参，
+      "atan2 requires two arguments"）、sprintf（>=1参，"sprintf requires at least 1 argument"）。
+  类E 结构式解析（无计数消息，由语法结构强制）：index/match（恰2参）、split（2..3参）、
+      sub/gsub（2..3参）。0参→illegal statement；缺第二参→expected ','；超限→expected ')'
+      （触发点为多余参前的逗号）。另有形态检查：split 第二参须数组名、sub/gsub 第三参须 lvalue。
+  特殊：printf 为语句（见 3P）；print 括号表为特殊语法（见 3P）；getline 为特殊形式（见 3G）；
+      length 裸名与0参均 = length($0)，length(数组)=元素个数；其余内建裸名报 builtin <BUILTIN>
+      requires '('（close 裸名例外报 illegal statement）；内建名与 ( 间可有空格/制表符但不可换行；
+      用户函数名与 ( 间不可有任何空白（见 4.36）。
+
+元数总表（装载期口径；“不足/超限消息”取实测原文，行号已抽象）：
+  length    允许 0..1 参
+            不足: （0参即合法，无不足情形）
+            超限: bawk: syntax error at source line <LINE>: function <BUILTIN> has too many arguments
+            注: 0参=length($0)；裸名 length 同0参；参为数组时返回元素个数。
+  substr    允许 2..3 参
+            不足: bawk: syntax error at source line <LINE>: <BUILTIN> expects 2 or 3 arguments
+            超限: bawk: syntax error at source line <LINE>: <BUILTIN> expects 2 or 3 arguments
+            注: 专用消息；2参为 substr(s,i)，3参为 substr(s,i,n)。
+  index     允许 2 参
+            不足: bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out；bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+            超限: bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+            注: 结构式恰2参。
+  split     允许 2..3 参
+            不足: bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out；bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+            超限: bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+            注: 结构式2..3参；第二参须数组名 token（字面量报专用消息，标量变量装载通过、运行时报错）；第4参 seps 不支持。
+  sub       允许 2..3 参
+            不足: bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out；bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+            超限: bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+            注: 结构式2..3参；两参作用于 $0；第三参须 lvalue（变量/数组元素/$0/$字段可，字面量/表达式不可）。
+  gsub      允许 2..3 参
+            不足: bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out；bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+            超限: bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+            注: 同 sub。
+  match     允许 2 参
+            不足: bawk: syntax error at source line <LINE>: syntax error: expected ',', bailing out；bawk: syntax error at source line <LINE>: syntax error: illegal statement, bailing out
+            超限: bawk: syntax error at source line <LINE>: syntax error: expected ')', bailing out
+            注: 结构式恰2参；gawk 第三参（数组）不支持。
+  sprintf   允许 1..∞（实测至5参） 参
+            不足: bawk: syntax error at source line <LINE>: <BUILTIN> requires at least 1 argument
+            超限: （实测范围内无装载期超限）
+            注: >=1参；仅格式无实参时装载通过，运行时报 not enough args in printf；多余实参忽略。
+  sin       允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  cos       允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  exp       允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  log       允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  sqrt      允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  int       允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  rand      允许 0 参
+            不足: （0参即合法，无不足情形）
+            超限: bawk: syntax error at source line <LINE>: function <BUILTIN> has too many arguments
+            注: 0参；超限带名消息。
+  srand     允许 0..1 参
+            不足: （0参即合法，无不足情形）
+            超限: bawk: syntax error at source line <LINE>: function has too many arguments
+            注: 0..1参；超限不带名消息；返回旧种子。
+  atan2     允许 2 参
+            不足: bawk: syntax error at source line <LINE>: <BUILTIN> requires two arguments
+            超限: bawk: syntax error at source line <LINE>: <BUILTIN> requires two arguments
+            注: 专用消息恰2参。
+  system    允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  close     允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参；gawk 可选第二参（"to"/"from"）不支持；裸名 close 报 illegal statement（非 requires '('）。
+  fflush    允许 0..1 参
+            不足: （0参即合法，无不足情形）
+            超限: bawk: syntax error at source line <LINE>: function has too many arguments
+            注: 0..1参；超限不带名消息。
+  toupper   允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  tolower   允许 1 参
+            不足: bawk: syntax error at source line <LINE>: function expects 1 argument
+            超限: bawk: syntax error at source line <LINE>: function expects 1 argument
+            注: 类A恰1参。
+  printf    语句形：printf fmt[,args...] 或 printf(fmt[,args...])；装载期仅要求格式表达式存在
+            （printf()/printf>文件 报 illegal statement）；格式缺参为运行时 not enough args in printf；
+            多余实参忽略。见 3P 实测。
+  getline   特殊形式：getline [var] [< file | 由 cmd | getline]；var 须 lvalue（变量/数组元素/字段）；
+            无括号元数概念：getline(x) 中 (x) 不作 var（getline 读 $0 后 (x) 为独立表达式语句）；
+            getline 后跟任意表达式时表达式被丢弃、getline 读 $0。见 3G 实测。
+
+0..5 参实测矩阵（每行：参个数、程序、rc、stdout、stderr 原文）：
+  [length]
+    n=0 $ bawk 'BEGIN{print length()}'
+        rc=0 stdout='0\n' stderr=''
+    n=1 $ bawk 'BEGIN{print length("abc")}'
+        rc=0 stdout='3\n' stderr=''
+    n=2 $ bawk 'BEGIN{print length("abc",1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function length has too many arguments\n'
+    n=3 $ bawk 'BEGIN{print length("abc",1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function length has too many arguments\n'
+    n=4 $ bawk 'BEGIN{print length("abc",1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function length has too many arguments\n'
+    n=5 $ bawk 'BEGIN{print length("abc",1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function length has too many arguments\n'
+  [substr]
+    n=0 $ bawk 'BEGIN{print substr()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+    n=1 $ bawk 'BEGIN{print substr("abc")}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+    n=2 $ bawk 'BEGIN{print substr("abc",2)}'
+        rc=0 stdout='bc\n' stderr=''
+    n=3 $ bawk 'BEGIN{print substr("abc",2,1)}'
+        rc=0 stdout='b\n' stderr=''
+    n=4 $ bawk 'BEGIN{print substr("abc",2,1,9)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+    n=5 $ bawk 'BEGIN{print substr("abc",2,1,9,8)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: substr expects 2 or 3 arguments\n'
+  [index]
+    n=0 $ bawk 'BEGIN{print index()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    n=1 $ bawk 'BEGIN{print index("abc")}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    n=2 $ bawk 'BEGIN{print index("abc","b")}'
+        rc=0 stdout='2\n' stderr=''
+    n=3 $ bawk 'BEGIN{print index("abc","b",1)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=4 $ bawk 'BEGIN{print index("abc","b",1,2)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=5 $ bawk 'BEGIN{print index("abc","b",1,2,3)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+  [split]
+    n=0 $ bawk 'BEGIN{print split()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    n=1 $ bawk 'BEGIN{print split("a,b")}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    n=2 $ bawk 'BEGIN{print split("a,b",a)}'
+        rc=0 stdout='1\n' stderr=''
+    n=3 $ bawk 'BEGIN{print split("a,b",a,",")}'
+        rc=0 stdout='2\n' stderr=''
+    n=4 $ bawk 'BEGIN{print split("a,b",a,",",b)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=5 $ bawk 'BEGIN{print split("a,b",a,",",b,c)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+  [sub]
+    n=0 $ bawk 'BEGIN{s="aaa"; print sub()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    n=1 $ bawk 'BEGIN{s="aaa"; print sub(/a/)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    n=2 $ bawk 'BEGIN{s="aaa"; print sub(/a/,"b")}'
+        rc=0 stdout='0\n' stderr=''
+    n=3 $ bawk 'BEGIN{s="aaa"; print sub(/a/,"b",s)}'
+        rc=0 stdout='1\n' stderr=''
+    n=4 $ bawk 'BEGIN{s="aaa"; print sub(/a/,"b",s,1)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=5 $ bawk 'BEGIN{s="aaa"; print sub(/a/,"b",s,1,2)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+  [gsub]
+    n=0 $ bawk 'BEGIN{s="aaa"; print gsub()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    n=1 $ bawk 'BEGIN{s="aaa"; print gsub(/a/)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    n=2 $ bawk 'BEGIN{s="aaa"; print gsub(/a/,"b")}'
+        rc=0 stdout='0\n' stderr=''
+    n=3 $ bawk 'BEGIN{s="aaa"; print gsub(/a/,"b",s)}'
+        rc=0 stdout='3\n' stderr=''
+    n=4 $ bawk 'BEGIN{s="aaa"; print gsub(/a/,"b",s,1)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=5 $ bawk 'BEGIN{s="aaa"; print gsub(/a/,"b",s,1,2)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+  [match]
+    n=0 $ bawk 'BEGIN{print match()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+    n=1 $ bawk 'BEGIN{print match("abc")}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ',', bailing out\n"
+    n=2 $ bawk 'BEGIN{print match("abc",/b/)}'
+        rc=0 stdout='2\n' stderr=''
+    n=3 $ bawk 'BEGIN{print match("abc",/b/,a)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=4 $ bawk 'BEGIN{print match("abc",/b/,a,1)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+    n=5 $ bawk 'BEGIN{print match("abc",/b/,a,1,2)}'
+        rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+  [sprintf]
+    n=0 $ bawk 'BEGIN{print sprintf()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: sprintf requires at least 1 argument\n'
+    n=1 $ bawk 'BEGIN{print sprintf("%d")}'
+        rc=2 stdout='' stderr='bawk: not enough args in printf\n'
+    n=2 $ bawk 'BEGIN{print sprintf("%d",1)}'
+        rc=0 stdout='1\n' stderr=''
+    n=3 $ bawk 'BEGIN{print sprintf("%d",1,2)}'
+        rc=0 stdout='1\n' stderr=''
+    n=4 $ bawk 'BEGIN{print sprintf("%d",1,2,3)}'
+        rc=0 stdout='1\n' stderr=''
+    n=5 $ bawk 'BEGIN{print sprintf("%d",1,2,3,4)}'
+        rc=0 stdout='1\n' stderr=''
+  [sin]
+    n=0 $ bawk 'BEGIN{print sin()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print sin(1)}'
+        rc=0 stdout='0.841471\n' stderr=''
+    n=2 $ bawk 'BEGIN{print sin(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print sin(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print sin(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print sin(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [cos]
+    n=0 $ bawk 'BEGIN{print cos()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print cos(1)}'
+        rc=0 stdout='0.540302\n' stderr=''
+    n=2 $ bawk 'BEGIN{print cos(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print cos(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print cos(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print cos(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [exp]
+    n=0 $ bawk 'BEGIN{print exp()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print exp(1)}'
+        rc=0 stdout='2.71828\n' stderr=''
+    n=2 $ bawk 'BEGIN{print exp(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print exp(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print exp(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print exp(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [log]
+    n=0 $ bawk 'BEGIN{print log()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print log(1)}'
+        rc=0 stdout='0\n' stderr=''
+    n=2 $ bawk 'BEGIN{print log(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print log(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print log(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print log(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [sqrt]
+    n=0 $ bawk 'BEGIN{print sqrt()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print sqrt(1)}'
+        rc=0 stdout='1\n' stderr=''
+    n=2 $ bawk 'BEGIN{print sqrt(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print sqrt(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print sqrt(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print sqrt(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [int]
+    n=0 $ bawk 'BEGIN{print int()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print int(1)}'
+        rc=0 stdout='1\n' stderr=''
+    n=2 $ bawk 'BEGIN{print int(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print int(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print int(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print int(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [rand]
+    n=0 $ bawk 'BEGIN{srand(1); print rand()}'
+        rc=0 stdout='0.840188\n' stderr=''
+    n=1 $ bawk 'BEGIN{srand(1); print rand(1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function rand has too many arguments\n'
+    n=2 $ bawk 'BEGIN{srand(1); print rand(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function rand has too many arguments\n'
+    n=3 $ bawk 'BEGIN{srand(1); print rand(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function rand has too many arguments\n'
+    n=4 $ bawk 'BEGIN{srand(1); print rand(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function rand has too many arguments\n'
+    n=5 $ bawk 'BEGIN{srand(1); print rand(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function rand has too many arguments\n'
+  [srand]
+    n=0 $ bawk 'BEGIN{print srand()}'
+        rc=0 stdout='1\n' stderr=''
+    n=1 $ bawk 'BEGIN{print srand(1)}'
+        rc=0 stdout='1\n' stderr=''
+    n=2 $ bawk 'BEGIN{print srand(1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+    n=3 $ bawk 'BEGIN{print srand(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+    n=4 $ bawk 'BEGIN{print srand(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+    n=5 $ bawk 'BEGIN{print srand(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+  [atan2]
+    n=0 $ bawk 'BEGIN{print atan2()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: atan2 requires two arguments\n'
+    n=1 $ bawk 'BEGIN{print atan2(1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: atan2 requires two arguments\n'
+    n=2 $ bawk 'BEGIN{print atan2(1,2)}'
+        rc=0 stdout='0.463648\n' stderr=''
+    n=3 $ bawk 'BEGIN{print atan2(1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: atan2 requires two arguments\n'
+    n=4 $ bawk 'BEGIN{print atan2(1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: atan2 requires two arguments\n'
+    n=5 $ bawk 'BEGIN{print atan2(1,2,3,4,5)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: atan2 requires two arguments\n'
+  [system]
+    n=0 $ bawk 'BEGIN{print system()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print system("true")}'
+        rc=0 stdout='0\n' stderr=''
+    n=2 $ bawk 'BEGIN{print system("true","x")}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print system("true","x",1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print system("true","x",1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print system("true","x",1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [close]
+    n=0 $ bawk 'BEGIN{print close()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print close("x")}'
+        rc=0 stdout='-1\n' stderr=''
+    n=2 $ bawk 'BEGIN{print close("x","y")}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print close("x","y",1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print close("x","y",1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print close("x","y",1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [fflush]
+    n=0 $ bawk 'BEGIN{print fflush()}'
+        rc=0 stdout='0\n' stderr=''
+    n=1 $ bawk 'BEGIN{print fflush("x")}'
+        rc=0 stdout='-1\n' stderr=''
+    n=2 $ bawk 'BEGIN{print fflush("x","y")}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+    n=3 $ bawk 'BEGIN{print fflush("x","y",1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+    n=4 $ bawk 'BEGIN{print fflush("x","y",1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+    n=5 $ bawk 'BEGIN{print fflush("x","y",1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function has too many arguments\n'
+  [toupper]
+    n=0 $ bawk 'BEGIN{print toupper()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print toupper("a")}'
+        rc=0 stdout='A\n' stderr=''
+    n=2 $ bawk 'BEGIN{print toupper("a",1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print toupper("a",1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print toupper("a",1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print toupper("a",1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  [tolower]
+    n=0 $ bawk 'BEGIN{print tolower()}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=1 $ bawk 'BEGIN{print tolower("A")}'
+        rc=0 stdout='a\n' stderr=''
+    n=2 $ bawk 'BEGIN{print tolower("A",1)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=3 $ bawk 'BEGIN{print tolower("A",1,2)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=4 $ bawk 'BEGIN{print tolower("A",1,2,3)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+    n=5 $ bawk 'BEGIN{print tolower("A",1,2,3,4)}'
+        rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+
+printf/print 形式实测：
+【3P.1 printf() 空括号】
+$ bawk 'BEGIN{printf()}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3P.2 printf 无参（语句形）】
+$ bawk 'BEGIN{printf}'
+  rc=0 stdout='' stderr=''
+
+【3P.3 printf 仅格式（装载通过，运行时缺参）】
+$ bawk 'BEGIN{printf "%d"}'
+  rc=2 stdout='' stderr='bawk: not enough args in printf\n'
+
+【3P.4 printf 格式+1参】
+$ bawk 'BEGIN{printf "%d",1}'
+  rc=0 stdout='1' stderr=''
+
+【3P.5 printf 格式+多余参（忽略）】
+$ bawk 'BEGIN{printf "%d",1,2,3}'
+  rc=0 stdout='1' stderr=''
+
+【3P.6 printf 括号形】
+$ bawk 'BEGIN{printf("%d %d",1,2)}'
+  rc=0 stdout='1 2' stderr=''
+
+【3P.7 printf 括号形仅格式】
+$ bawk 'BEGIN{printf("%d")}'
+  rc=2 stdout='' stderr='bawk: not enough args in printf\n'
+
+【3P.8 printf 后直接重定向】
+$ bawk 'BEGIN{printf > "o.txt"}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3P.9 print() 空括号】
+$ bawk 'BEGIN{print()}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3P.10 print 括号表】
+$ bawk 'BEGIN{print (1,2)}'
+  rc=0 stdout='1 2\n' stderr=''
+
+【3P.11 print 括号单表达式】
+$ bawk 'BEGIN{print (1+2)}'
+  rc=0 stdout='3\n' stderr=''
+
+【3P.12 print 括号表后运算】
+$ bawk 'BEGIN{print (1,2)+3}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3P.13 print 双重括号表】
+$ bawk 'BEGIN{print ((1,2))}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected 'in', bailing out\n"
+
+【3P.14 print 括号表后接 in】
+$ bawk 'BEGIN{a[1,2]=7; print (1,2) in a}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3P.15 print 整体括起的 in】
+$ bawk 'BEGIN{a[1,2]=7; print ((1,2) in a)}'
+  rc=0 stdout='1\n' stderr=''
+
+【3P.16 表达式语境逗号表 in】
+$ bawk 'BEGIN{a[1,2]=7; x=(1,2) in a; print x}'
+  rc=0 stdout='1\n' stderr=''
+
+【3P.17 赋值右侧逗号表】
+$ bawk 'BEGIN{x=(1,2)}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected 'in', bailing out\n"
+
+【3P.18 print 无表达式】
+$ bawk 'BEGIN{print}'
+  rc=0 stdout='\n' stderr=''
+
+【3P.19 print 括号比较（非重定向）】
+$ bawk 'BEGIN{print (1>2)}'
+  rc=0 stdout='0\n' stderr=''
+
+【3P.20 print 无括号比较（重定向）】
+$ bawk 'BEGIN{print 1>2}'
+  rc=0 stdout='' stderr=''
+  side-files: {'2': '1\n'}
+
+getline 形式实测：
+【3G.1 getline 裸形（读 $0）】
+$ bawk 'BEGIN{getline; print $0}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+
+【3G.2 getline var】
+$ bawk 'BEGIN{getline x; print x, $0}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello \n' stderr=''
+
+【3G.3 getline var < file】
+$ bawk 'BEGIN{getline x < "in.txt"; print x}'
+  file in.txt: 'fileline\n'
+  rc=0 stdout='fileline\n' stderr=''
+
+【3G.4 getline < file（读 $0）】
+$ bawk 'BEGIN{getline < "in.txt"; print $0}'
+  file in.txt: 'fileline\n'
+  rc=0 stdout='fileline\n' stderr=''
+
+【3G.5 cmd | getline var】
+$ bawk 'BEGIN{"echo hi" | getline x; print x}'
+  rc=0 stdout='hi\n' stderr=''
+
+【3G.6 cmd | getline（读 $0）】
+$ bawk 'BEGIN{"echo hi" | getline; print $0}'
+  rc=0 stdout='hi\n' stderr=''
+
+【3G.7 getline 作表达式】
+$ bawk 'BEGIN{x=getline; print x, $0}'
+  stdin: 'hello\n'
+  rc=0 stdout='1 hello\n' stderr=''
+
+【3G.8 print getline var】
+$ bawk 'BEGIN{print getline x; print x}'
+  stdin: 'hello\n'
+  rc=0 stdout='1\nhello\n' stderr=''
+
+【3G.9 getline(x) 括号形】
+$ bawk 'BEGIN{getline(x); print $0, x}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello \n' stderr=''
+
+【3G.10 getline 后跟表达式】
+$ bawk 'BEGIN{getline 1+1; print $0}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+
+【3G.11 getline x y（第二标识符）】
+$ bawk 'BEGIN{getline x y; print x}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+
+【3G.12 getline a[1]】
+$ bawk 'BEGIN{getline a[1]; print a[1]}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+
+【3G.13 getline $0】
+$ bawk 'BEGIN{getline $0; print $0}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+
+【3G.14 getline() 空括号】
+$ bawk 'BEGIN{print getline()}'
+  stdin: 'hello\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3G.15 while(getline x>0)】
+$ bawk 'BEGIN{while(getline x>0) print x}'
+  stdin: 'one\ntwo\n'
+  rc=0 stdout='one\ntwo\n' stderr=''
+
+裸名与空格实测：
+【3B 裸名 length】
+$ bawk 'BEGIN{x=length; print x}'
+  rc=0 stdout='0\n' stderr=''
+
+【3B 裸名 substr】
+$ bawk 'BEGIN{x=substr; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin substr requires '('\n"
+
+【3B 裸名 index】
+$ bawk 'BEGIN{x=index; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin index requires '('\n"
+
+【3B 裸名 split】
+$ bawk 'BEGIN{x=split; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin split requires '('\n"
+
+【3B 裸名 sub】
+$ bawk 'BEGIN{x=sub; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin sub requires '('\n"
+
+【3B 裸名 gsub】
+$ bawk 'BEGIN{x=gsub; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin gsub requires '('\n"
+
+【3B 裸名 match】
+$ bawk 'BEGIN{x=match; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin match requires '('\n"
+
+【3B 裸名 sprintf】
+$ bawk 'BEGIN{x=sprintf; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin sprintf requires '('\n"
+
+【3B 裸名 sin】
+$ bawk 'BEGIN{x=sin; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin sin requires '('\n"
+
+【3B 裸名 cos】
+$ bawk 'BEGIN{x=cos; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin cos requires '('\n"
+
+【3B 裸名 exp】
+$ bawk 'BEGIN{x=exp; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin exp requires '('\n"
+
+【3B 裸名 log】
+$ bawk 'BEGIN{x=log; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin log requires '('\n"
+
+【3B 裸名 sqrt】
+$ bawk 'BEGIN{x=sqrt; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin sqrt requires '('\n"
+
+【3B 裸名 int】
+$ bawk 'BEGIN{x=int; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin int requires '('\n"
+
+【3B 裸名 rand】
+$ bawk 'BEGIN{x=rand; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin rand requires '('\n"
+
+【3B 裸名 srand】
+$ bawk 'BEGIN{x=srand; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin srand requires '('\n"
+
+【3B 裸名 atan2】
+$ bawk 'BEGIN{x=atan2; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin atan2 requires '('\n"
+
+【3B 裸名 system】
+$ bawk 'BEGIN{x=system; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin system requires '('\n"
+
+【3B 裸名 close】
+$ bawk 'BEGIN{x=close; print x}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【3B 裸名 fflush】
+$ bawk 'BEGIN{x=fflush; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin fflush requires '('\n"
+
+【3B 裸名 toupper】
+$ bawk 'BEGIN{x=toupper; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin toupper requires '('\n"
+
+【3B 裸名 tolower】
+$ bawk 'BEGIN{x=tolower; print x}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin tolower requires '('\n"
+
+【3B length 裸名在主规则（=length($0)）】
+$ bawk '{print length}'
+  stdin: 'abcd\n'
+  rc=0 stdout='4\n' stderr=''
+
+【3B length 空格后括号】
+$ bawk 'BEGIN{print length ("abc")}'
+  rc=0 stdout='3\n' stderr=''
+
+【3B sin 空格后括号】
+$ bawk 'BEGIN{print sin (0)}'
+  rc=0 stdout='0\n' stderr=''
+
+【3B sin 换行后括号】
+$ bawk 'BEGIN{print sin
+(0)}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin sin requires '('\n"
+
+【3B length 换行后括号】
+$ bawk 'BEGIN{print length
+("abc")}'
+  rc=0 stdout='0\n' stderr=''
+  注: 换行使 length 按裸名 length($0)=0 解析，("abc") 为下一语句的表达式语句（丢弃）：输出 0。
+
+【3B length 数组参】
+$ bawk 'BEGIN{a[1]=1;a[2]=2; print length(a)}'
+  rc=0 stdout='2\n' stderr=''
+
+【3B sub 第三参 $0】
+$ bawk '{print sub(/a/,"b",$0), $0}'
+  stdin: 'aaa\n'
+  rc=0 stdout='1 baa\n' stderr=''
+
+【3B sub 第三参 $1】
+$ bawk '{print sub(/a/,"b",$1), $0}'
+  stdin: 'aaa bbb\n'
+  rc=0 stdout='1 baa bbb\n' stderr=''
+
+【3B sub 第三参 a[1]】
+$ bawk 'BEGIN{a[1]="aaa"; print sub(/a/,"b",a[1]), a[1]}'
+  rc=0 stdout='1 baa\n' stderr=''
+
+【3B sub 两参形（作用 $0）】
+$ bawk '{print sub(/a/,"b"), $0}'
+  stdin: 'aaa\n'
+  rc=0 stdout='1 baa\n' stderr=''
+
+【3B split 第二参标量变量（运行时）】
+$ bawk 'BEGIN{x=5; print split("a,b",x)}'
+  rc=2 stdout='' stderr="bawk: can't use scalar x as an array\n"
+
+【3B split 第二参字符串字面量】
+$ bawk 'BEGIN{print split("a,b","x")}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: second argument of split must be an array name\n'
+
+========================================================================
+第4节  用户函数相关规则
+========================================================================
+规则摘要：
+  U1 重定义用户函数：第二个同名定义在定义行报 you can't define function <FUNC> more than once。
+  U2 重定义内建：函数名为内建名（length/sin/substr/split/close 等）报 can't redefine builtin
+     <BUILTIN>；函数名为关键字（print/printf/getline 等）报 expected function name（关键字非名字 token）。
+     func 与 function 等价（含重定义检查）。
+  U3 重复形参：形参表内同名重复报 function <FUNC>: duplicate argument <PARAM>（报首个重复名）；
+     形参名与函数名相同报 <FUNC> is both function name and argument name；形参名为关键字报
+     syntax error in parameter list of <FUNC>。
+  U4 形参名与内建同名：形参表接受，但体内裸引用按内建解析（substr/sin→requires '(' 报错；
+     length→length($0)，形参值不可达）。形参个数上限 50：51 形参报 function <FUNC> has 51
+     arguments, limit 50（消息含实际个数）；调用侧实参个数无此上限。
+  U5 调用多参：仅警告不致命——stderr "bawk: warning: function <FUNC> called with <N> args, uses
+     only <M>"，rc=0；多余实参仍求值（副作用发生）；多余实参中的未定义调用仍在装载期报错。
+  U6 调用少参：缺失形参补 uninit（==0 且 ==""、length=0、数值化0）；uninit 形参可作数组实例化。
+  U7 形参标量/数组属性由函数体用法推断，调用时（运行时）检查：传数组给标量形参报 can't pass
+     array <X> as scalar parameter；传标量给数组形参报 can't pass scalar value as array parameter；
+     死分支不触发。数组形参为引用传递。
+  U8 前向引用合法（先调用后定义）；调用要求 ( 紧贴函数名（空格/制表符/换行均使函数名按值解析）。
+  U9 函数名作值读取/赋值（print f、f=5、f (3) 的空格形、(f)(3) 等）报合并消息 can't read value
+     of <FUNC>; it's a function / can't assign to <FUNC>; it's a function（读与赋值同此一消息）。
+     该检查为装载期遍历检查（死分支、未调用函数体中亦触发，零输出，无行号），与未定义函数
+     检查同遍历同序：谁在遍历序中先出现先报（见 4.46–4.49）。
+
+【4.1 重定义用户函数（同行）】
+$ bawk 'function f(){return 1} function f(){return 2} BEGIN{print f()}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: you can't define function f more than once\n"
+
+【4.2 重定义内建 length】
+$ bawk 'function length(x){return 1} BEGIN{print length("abc")}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: can't redefine builtin length, bailing out\n"
+
+【4.3 重定义内建 sin】
+$ bawk 'function sin(x){return 1} BEGIN{print sin(0)}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: can't redefine builtin sin, bailing out\n"
+
+【4.4 重定义内建 split】
+$ bawk 'function split(x){return 1}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: can't redefine builtin split, bailing out\n"
+
+【4.5 重定义内建 close】
+$ bawk 'function close(x){return 1}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: can't redefine builtin close, bailing out\n"
+
+【4.6 以关键字 print 作函数名】
+$ bawk 'function print(x){return 1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: expected function name, bailing out\n'
+
+【4.7 以关键字 getline 作函数名】
+$ bawk 'function getline(x){return 1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: expected function name, bailing out\n'
+
+【4.8 以关键字 printf 作函数名】
+$ bawk 'function printf(x){return 1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: expected function name, bailing out\n'
+
+【4.9 func 关键字定义并调用】
+$ bawk 'func f(x){return x*2} BEGIN{print f(3)}'
+  rc=0 stdout='6\n' stderr=''
+
+【4.10 func 重定义内建】
+$ bawk 'func length(x){return 1}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: can't redefine builtin length, bailing out\n"
+
+【4.11 重复形参 (a,a)】
+$ bawk 'function f(a,a){return a} BEGIN{print f(1,2)}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: function f: duplicate argument a\n'
+
+【4.12 重复形参 (a,b,a,b) 报首个重复】
+$ bawk 'function f(a,b,a,b){return a}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: function f: duplicate argument a\n'
+
+【4.13 形参名为内建 substr】
+$ bawk 'function f(substr){return substr} BEGIN{print f(3)}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin substr requires '('\n"
+
+【4.14 形参名为内建 sin】
+$ bawk 'function f(sin){return sin} BEGIN{print f(3)}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: builtin sin requires '('\n"
+
+【4.15 形参名为 length（裸引用）】
+$ bawk 'function f(length){return length} BEGIN{print f("abcd")}'
+  rc=0 stdout='0\n' stderr=''
+  注: 形参 length 被内建遮蔽：return length 是 length($0)=0 而非形参值。
+
+【4.16 形参名为 length（调用形）】
+$ bawk 'function f(length){return length(length)} BEGIN{print f("abcd")}'
+  rc=0 stdout='1\n' stderr=''
+  注: 内层 length 仍为 length($0)=0，length(0)=1：形参 length 不可达。
+
+【4.17 形参名与函数名相同】
+$ bawk 'function f(f){return f} BEGIN{print f(3)}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: f is both function name and argument name\n'
+
+【4.18 形参名为关键字 print】
+$ bawk 'function f(print){return 1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error in parameter list of f, bailing out\n'
+
+【4.19 形参个数 49】
+$ bawk 'function f(p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15,p16,p17,p18,p19,p20,p21,p22,p23,p24,p25,p26,p27,p28,p29,p30,p31,p32,p33,p34,p35,p36,p37,p38,p39,p40,p41,p42,p43,p44,p45,p46,p47,p48){return 1} BEGIN{print f()}'
+  rc=0 stdout='1\n' stderr=''
+
+【4.19 形参个数 50】
+$ bawk 'function f(p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15,p16,p17,p18,p19,p20,p21,p22,p23,p24,p25,p26,p27,p28,p29,p30,p31,p32,p33,p34,p35,p36,p37,p38,p39,p40,p41,p42,p43,p44,p45,p46,p47,p48,p49){return 1} BEGIN{print f()}'
+  rc=0 stdout='1\n' stderr=''
+
+【4.19 形参个数 51】
+$ bawk 'function f(p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15,p16,p17,p18,p19,p20,p21,p22,p23,p24,p25,p26,p27,p28,p29,p30,p31,p32,p33,p34,p35,p36,p37,p38,p39,p40,p41,p42,p43,p44,p45,p46,p47,p48,p49,p50){return 1} BEGIN{print f()}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: function f has 51 arguments, limit 50\n'
+  注: 上限50：50 合法，51 报 function f has 51 arguments, limit 50。
+
+【4.20 调用实参个数超形参（警告）】
+$ bawk 'function f(a){return a} BEGIN{print f(1,2,3)}'
+  rc=0 stdout='1\n' stderr='bawk: warning: function f called with 3 args, uses only 1\n'
+
+【4.21 零形参函数被传参（警告）】
+$ bawk 'function f(){return 7} BEGIN{print f(1)}'
+  rc=0 stdout='7\n' stderr='bawk: warning: function f called with 1 args, uses only 0\n'
+
+【4.22 多余实参仍求值】
+$ bawk 'function g(){print "G"; return 9} function f(a){return a} BEGIN{print f(1,g())}'
+  rc=0 stdout='G\n1\n' stderr='bawk: warning: function f called with 2 args, uses only 1\n'
+  注: 多余实参 g() 被求值（输出 G 在前），警告不改变 rc=0。
+
+【4.23 多余实参含未定义调用】
+$ bawk 'function f(a){return a} BEGIN{print f(1,nosuch())}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+  注: 未定义检查覆盖多余实参：装载期报未定义，不进入警告路径。
+
+【4.24 50形参函数以51实参调用】
+$ bawk 'function f(p0,p1,p2,p3,p4,p5,p6,p7,p8,p9,p10,p11,p12,p13,p14,p15,p16,p17,p18,p19,p20,p21,p22,p23,p24,p25,p26,p27,p28,p29,p30,p31,p32,p33,p34,p35,p36,p37,p38,p39,p40,p41,p42,p43,p44,p45,p46,p47,p48,p49){return p49} BEGIN{print f(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50)}'
+  rc=0 stdout='49\n' stderr='bawk: warning: function f called with 51 args, uses only 50\n'
+  注: 调用侧实参个数无50上限（警告 uses only 50）；上限只约束定义侧形参表。
+
+【4.25 少参：缺失形参为 uninit】
+$ bawk 'function f(a,b){print (b==0),(b==""),length(b),b+1,"["b"]"} BEGIN{f(1)}'
+  rc=0 stdout='1 1 0 1 []\n' stderr=''
+
+【4.26 少参：零实参调用二形参函数】
+$ bawk 'function f(a,b){print a+b} BEGIN{f()}'
+  rc=0 stdout='0\n' stderr=''
+
+【4.27 缺失形参作数组使用】
+$ bawk 'function f(a){a[1]=5; print a[1]} BEGIN{f()}'
+  rc=0 stdout='5\n' stderr=''
+  注: 缺失形参为 uninit，可直接作数组（uninit 可实例化为数组）。
+
+【4.28 传标量给数组形参（运行时）】
+$ bawk 'function f(a){a[1]=5} BEGIN{f(3)}'
+  rc=2 stdout='' stderr="bawk: can't pass scalar value as array parameter\n"
+  注: 形参的标量/数组属性由函数体用法推断；传标量给数组形参在调用时（运行时）报错。
+
+【4.29 传数组给标量形参（运行时）】
+$ bawk 'function f(a){print a} BEGIN{b[1]=1; f(b)}'
+  rc=2 stdout='' stderr="bawk: can't pass array b as scalar parameter\n"
+
+【4.30 形参属性不匹配在死分支不触发】
+$ bawk 'function f(a){print a} BEGIN{if(0){b[1]=1; f(b)} print 1}'
+  rc=0 stdout='1\n' stderr=''
+  注: rc=0 证明标量/数组形参检查为运行时检查（与装载期未定义检查对照）。
+
+【4.31 数组形参引用传递】
+$ bawk 'function f(a){a[1]=99} BEGIN{b[1]=1; f(b); print b[1]}'
+  rc=0 stdout='99\n' stderr=''
+
+【4.32 前向引用（先调用后定义）】
+$ bawk 'BEGIN{print f(2)} function f(x){return x*3}'
+  rc=0 stdout='6\n' stderr=''
+
+【4.33 函数名作值读取】
+$ bawk 'function f(x){return x} BEGIN{print f}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+
+【4.34 给函数名赋值】
+$ bawk 'function f(x){return x} BEGIN{f=5; print f}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+
+【4.35 函数名赋值在死分支】
+$ bawk 'function f(x){return x} BEGIN{if(0) f=5; print 1}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+  注: 死分支亦触发且零输出：函数名作值检查为装载期遍历检查，非运行时。
+
+【4.36 用户调用名与括号间空格】
+$ bawk 'function f(x){return x*2} BEGIN{print f (3)}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+  注: 用户函数调用要求 ( 紧贴函数名：空格使 f 按函数名作值解析后与 (3) 拼接，装载期遍历报函数名作值错误。与内建允许空格对照（3B）。
+
+【4.37 用户调用名与括号间制表符】
+$ bawk 'function f(x){return x*2} BEGIN{print f	(3)}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+
+【4.38 括号括起的函数名调用】
+$ bawk 'function f(x){return x*2} BEGIN{print (f)(3)}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+
+【4.39 return 无值】
+$ bawk 'function f(){return} BEGIN{print "["f()"]"}'
+  rc=0 stdout='[]\n' stderr=''
+
+【4.40 函数体内定义函数（嵌套定义）】
+$ bawk 'BEGIN{function f(){return 1}}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: illegal nested function\n'
+
+【4.41 递归深度上限】
+$ bawk 'function f(n){return f(n+1)} BEGIN{print f(0)}'
+  rc=2 stdout='' stderr='bawk: exceeded maximum call stack depth (1024)\n'
+  注: 运行时错误 exceeded maximum call stack depth (1024)，无行号；仅登记供 saawk 对照，非装载期。
+
+【4.42 变量与函数同名（先赋值后定义）】
+$ bawk 'BEGIN{f=5; print f} function f(x){return x}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+
+【4.43 形参表缺逗号】
+$ bawk 'function f(a b){return a}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ')', bailing out\n"
+
+【4.44 函数体缺 {】
+$ bawk 'function f(a) return a'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected '{', bailing out\n"
+
+【4.45 函数体缺 }】
+$ bawk 'function f(a){return a'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: missing '}', illegal statement, bailing out\n"
+
+【4.46 函数名作值：先 print 后赋值仍零输出】
+$ bawk 'function f(x){return x} BEGIN{print 1; f=5}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+  注: stdout 为空：装载期遍历在执行前完成。
+
+【4.47 函数名作值与未定义同序（未定义在前）】
+$ bawk 'function f(x){return x} BEGIN{nosuch(); f=5}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+  注: 报未定义 nosuch：同一遍历中源码在先者先报。
+
+【4.48 函数名作值与未定义同序（作值在前）】
+$ bawk 'function f(x){return x} BEGIN{f=5; nosuch()}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+  注: 报函数名作值：与 4.47 对照，证明二者同遍历。
+
+【4.49 函数名作值在未调用函数体内】
+$ bawk 'function f(x){return x} function g(){return f} BEGIN{print 1}'
+  rc=2 stdout='' stderr="bawk: can't read value of f; it's a function / can't assign to f; it's a function\n"
+
+========================================================================
+第5节  未定义函数检查与 safe 检查
+========================================================================
+规则摘要：
+  V1 未定义检查时机：解析全部完成后的装载期遍历（执行前）；死分支、未调用函数体、不匹配模式、
+     END、模式位置、范围模式端点、下标、重定向目标中的调用一律检出；零输出。
+  V2 消息： "bawk: calling undefined function <FUNC>"，无行号、无文件名；只报遍历序首个。
+  V3 遍历序：BEGIN 块 → 主规则（模式+动作）→ END 块 → 函数体；每类内源码序；表达式内源码序。
+  V4 何谓未定义：调用名不在内建表且不在用户函数表。裸名引用是变量不触发；赋值不定义函数；
+     大小写敏感（Length/Sin 未定义）；用户可定义大写名函数。调用标量变量/数组名同样报未定义。
+  V5 先后：解析期错误（语法/元数/重定义/重复形参）与 safe（解析期逐构造触发）均先于未定义；
+     safe 与语法错误之间按源码先后（先到构造先报）；未定义与函数名作值检查同遍历同序
+     （见 4.47/4.48）。运行时错误一律后于装载期检查。
+  V6 safe 消息全集：print > is unsafe（print/printf 写文件）、print >> is unsafe（追加）、
+     print | is unsafe（print/printf 管道输出，目标为变量亦触发）、cmd | getline is unsafe、
+     getline < file is disabled in safe mode、system is unsafe；均前缀 "bawk: safe mode: "，rc=2，
+     覆盖死分支与未调用函数体；初始 stdin/操作数文件的 getline/print 到 stdout 合法。
+
+候选函数名实测（BEGIN{print <NAME>(1)}；未定义者报 calling undefined）：
+  mktime           未定义  rc=2 stdout='' stderr='bawk: calling undefined function mktime\n'
+  gensub           未定义  rc=2 stdout='' stderr='bawk: calling undefined function gensub\n'
+  asort            未定义  rc=2 stdout='' stderr='bawk: calling undefined function asort\n'
+  patsplit         未定义  rc=2 stdout='' stderr='bawk: calling undefined function patsplit\n'
+  typeof           未定义  rc=2 stdout='' stderr='bawk: calling undefined function typeof\n'
+  systime          未定义  rc=2 stdout='' stderr='bawk: calling undefined function systime\n'
+  strftime         未定义  rc=2 stdout='' stderr='bawk: calling undefined function strftime\n'
+  asorti           未定义  rc=2 stdout='' stderr='bawk: calling undefined function asorti\n'
+  strtonum         未定义  rc=2 stdout='' stderr='bawk: calling undefined function strtonum\n'
+  xor              未定义  rc=2 stdout='' stderr='bawk: calling undefined function xor\n'
+  and              未定义  rc=2 stdout='' stderr='bawk: calling undefined function and\n'
+  or               未定义  rc=2 stdout='' stderr='bawk: calling undefined function or\n'
+  compl            未定义  rc=2 stdout='' stderr='bawk: calling undefined function compl\n'
+  lshift           未定义  rc=2 stdout='' stderr='bawk: calling undefined function lshift\n'
+  rshift           未定义  rc=2 stdout='' stderr='bawk: calling undefined function rshift\n'
+  isarray          未定义  rc=2 stdout='' stderr='bawk: calling undefined function isarray\n'
+  dcgettext        未定义  rc=2 stdout='' stderr='bawk: calling undefined function dcgettext\n'
+  bindtextdomain   未定义  rc=2 stdout='' stderr='bawk: calling undefined function bindtextdomain\n'
+  mkbool           未定义  rc=2 stdout='' stderr='bawk: calling undefined function mkbool\n'
+  对照：length/substr/index/split/sub/gsub/match/sprintf/sin/cos/exp/log/sqrt/int/rand/srand/
+        atan2/system/close/fflush/toupper/tolower 及语句 print/printf/getline 均为已定义（见第3节）。
+
+【5.1 裸名 systime 作变量（合法）】
+$ bawk 'BEGIN{print "[" systime "]"}'
+  rc=0 stdout='[]\n' stderr=''
+  注: 裸名是普通变量引用，不触发未定义检查；仅调用形 NAME( 触发。
+
+【5.2 大小写：Length】
+$ bawk 'BEGIN{print Length("abc")}'
+  rc=2 stdout='' stderr='bawk: calling undefined function Length\n'
+  注: 函数名大小写敏感：Length 非内建 length。
+
+【5.3 大小写：LENGTH】
+$ bawk 'BEGIN{print LENGTH("abc")}'
+  rc=2 stdout='' stderr='bawk: calling undefined function LENGTH\n'
+
+【5.4 大小写：Sin】
+$ bawk 'BEGIN{print Sin(0)}'
+  rc=2 stdout='' stderr='bawk: calling undefined function Sin\n'
+
+【5.5 用户定义大写名函数】
+$ bawk 'function Length(x){return 99} BEGIN{print Length("abc")}'
+  rc=0 stdout='99\n' stderr=''
+
+【5.6 调用标量变量】
+$ bawk 'BEGIN{x=5; print x(1)}'
+  rc=2 stdout='' stderr='bawk: calling undefined function x\n'
+  注: 赋值不定义函数：x(1) 仍按未定义函数报（装载期只看函数表）。
+
+【5.7 调用数组名】
+$ bawk 'BEGIN{a[1]=1; print a(1)}'
+  rc=2 stdout='' stderr='bawk: calling undefined function a\n'
+
+【5.8 未定义在未调用函数体内】
+$ bawk 'function f(){nosuch()} BEGIN{print 1}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.9 未定义在不匹配模式动作中】
+$ bawk '/zzz/{nosuch()}'
+  stdin: 'abc\n'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.10 未定义在模式位置】
+$ bawk 'nosuch(){print}'
+  stdin: 'x\n'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.11 未定义在范围模式第二端】
+$ bawk '/a/,nosuch(){print}'
+  stdin: 'a\n'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.12 未定义在 END 中】
+$ bawk 'END{nosuch()}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.13 未定义在下标中】
+$ bawk 'BEGIN{a[nosuch()]=1}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.14 未定义在 print 重定向目标中】
+$ bawk 'BEGIN{print 1 > nosuch()}'
+  rc=2 stdout='' stderr='bawk: calling undefined function nosuch\n'
+
+【5.15 顺序：BEGIN 先于函数体（函数在前）】
+$ bawk 'function f(){zzz()} BEGIN{aaa()}'
+  rc=2 stdout='' stderr='bawk: calling undefined function aaa\n'
+  注: 报 aaa：遍历序 BEGIN 先于函数体，与源码顺序无关。
+
+【5.16 顺序：BEGIN 先于函数体（BEGIN 在前）】
+$ bawk 'BEGIN{aaa()} function f(){zzz()}'
+  rc=2 stdout='' stderr='bawk: calling undefined function aaa\n'
+
+【5.17 顺序：主规则先于 END】
+$ bawk 'END{bbb()} {aaa()}'
+  stdin: 'x\n'
+  rc=2 stdout='' stderr='bawk: calling undefined function aaa\n'
+  注: 报 aaa（主规则），尽管 END 写在前面：遍历序 主规则→END。
+
+【5.18 顺序：END 先于函数体】
+$ bawk 'function f(){bbb()} END{aaa()}'
+  rc=2 stdout='' stderr='bawk: calling undefined function aaa\n'
+  注: 报 aaa（END）：遍历序 END→函数体。
+
+【5.19 顺序：模式属主规则类】
+$ bawk 'aaa(){print} BEGIN{bbb()}'
+  stdin: 'x\n'
+  rc=2 stdout='' stderr='bawk: calling undefined function bbb\n'
+  注: 报 bbb（BEGIN）：模式中的调用归主规则类，BEGIN 仍先行。
+
+【5.20 顺序：同类内按源码序（两 BEGIN）】
+$ bawk 'BEGIN{bbb()} BEGIN{aaa()}'
+  rc=2 stdout='' stderr='bawk: calling undefined function bbb\n'
+  注: 报 bbb：同为 BEGIN 时按源码先后。
+
+【5.21 顺序：同类内按源码序（两函数）】
+$ bawk 'function g(){yyy()} function f(){zzz()} BEGIN{print 1}'
+  rc=2 stdout='' stderr='bawk: calling undefined function yyy\n'
+  注: 报 yyy：函数体间按定义源码序。
+
+【5.22 顺序：同一表达式内按源码序】
+$ bawk 'function f(){bbb(); aaa()} BEGIN{print 1}'
+  rc=2 stdout='' stderr='bawk: calling undefined function bbb\n'
+
+【5.23 语法错误优先于未定义（未定义在前）】
+$ bawk 'BEGIN{nosuch(); @}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: unexpected character\n'
+  注: 报 @ 语法错误：解析未完成时不做未定义检查，任何位置的语法错误都先于未定义报告。
+
+【5.24 语法错误优先于未定义（语法在前）】
+$ bawk 'BEGIN{@; nosuch()}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: unexpected character\n'
+
+【5.25 元数错误优先于未定义】
+$ bawk 'BEGIN{nosuch(); int()}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: function expects 1 argument\n'
+  注: int() 元数错误属解析期检查，先于解析后的未定义遍历。
+
+【5.26 重复形参优先于未定义】
+$ bawk 'function f(a,a){return a} BEGIN{nosuch()}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: function f: duplicate argument a\n'
+
+【5.27 safe 先于未定义】
+$ bawk -safe 'BEGIN{nosuch(1); system("x")}'
+  rc=2 stdout='' stderr='bawk: safe mode: system is unsafe\n'
+
+【5.28 safe 与语法错误按源码先后（system 在前）】
+$ bawk -safe 'BEGIN{system("x"); @}'
+  rc=2 stdout='' stderr='bawk: safe mode: system is unsafe\n'
+  注: 报 safe：safe 检查在解析到 system 构造时即触发，先于其后的 @ 语法错误。
+
+【5.29 safe 与语法错误按源码先后（@ 在前）】
+$ bawk -safe 'BEGIN{@; system("x")}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: unexpected character\n'
+  注: 报 @ 语法错误：解析在 @ 处失败，未到达 system。证明 safe 为解析期逐构造触发，而非解析前全扫描。
+
+【5.30 safe：printf 追加写文件】
+$ bawk -safe 'BEGIN{printf "x" >> "o.txt"}'
+  rc=2 stdout='' stderr='bawk: safe mode: print >> is unsafe\n'
+
+【5.31 safe：print 管道目标为变量】
+$ bawk -safe 'BEGIN{c="cat"; print "x" | c}'
+  rc=2 stdout='' stderr='bawk: safe mode: print | is unsafe\n'
+  注: 管道目标为变量表达式同样触发 print | 拦截（按构造形态静态判定，不看目标值）。
+
+【5.32 safe：getline 裸形合法】
+$ bawk -safe 'BEGIN{getline x; print x}'
+  stdin: 'hello\n'
+  rc=0 stdout='hello\n' stderr=''
+  注: 从初始 stdin 的 getline 不在拦截之列。
+
+【5.33 safe：close/system 之外的普通调用合法】
+$ bawk -safe 'BEGIN{print length("abc")}'
+  rc=0 stdout='3\n' stderr=''
+
+【5.34 动态正则错误为运行时（部分输出保留）】
+$ bawk 'BEGIN{print 1; print match("x","[")}'
+  rc=2 stdout='1\n' stderr='bawk: nonterminated character class\n'
+  注: stdout 保留 1 且消息无行号：动态正则编译错误是运行时错误，与字面正则的装载期错误（5.35）对照。
+
+【5.35 字面正则错误为装载期（零输出）】
+$ bawk 'BEGIN{print 1; print match("x",/[/)}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: nonterminated character class\n'
+
+========================================================================
+第6节  补充实测：正则错误矩阵与额外语法探针
+========================================================================
+字面正则（装载期，带行号前缀）与动态正则（运行时，无前缀）对照：同一正则编译细节消息
+在字面形加 "syntax error at source line <LINE>: " 前缀，在动态形以 "bawk: <细节>" 或
+"bawk: syntax error in regular expression" 出现；动态形已输出保留，字面形零输出。
+
+  模式 '['
+    字面 $ bawk 'BEGIN{print match("x",/[/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: nonterminated character class\n'
+    动态 $ bawk 'BEGIN{print match("x","[")}'
+         rc=2 stdout='' stderr='bawk: nonterminated character class\n'
+  模式 'a('
+    字面 $ bawk 'BEGIN{print match("x",/a(/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: illegal primary in regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x","a(")}'
+         rc=2 stdout='' stderr='bawk: illegal primary in regular expression\n'
+  模式 'a\\'
+    字面 $ bawk 'BEGIN{print match("x",/a\/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: non-terminated regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x","a\\")}'
+         rc=0 stdout='0\n' stderr=''
+  模式 '[[:foo:]]'
+    字面 $ bawk 'BEGIN{print match("x",/[[:foo:]]/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error in regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x","[[:foo:]]")}'
+         rc=2 stdout='' stderr='bawk: syntax error in regular expression\n'
+  模式 '[[:word:]]'
+    字面 $ bawk 'BEGIN{print match("x",/[[:word:]]/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error in regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x","[[:word:]]")}'
+         rc=2 stdout='' stderr='bawk: syntax error in regular expression\n'
+  模式 'a{2,1}'
+    字面 $ bawk 'BEGIN{print match("x",/a{2,1}/)}'
+         rc=0 stdout='0\n' stderr=''
+    动态 $ bawk 'BEGIN{print match("x","a{2,1}")}'
+         rc=0 stdout='0\n' stderr=''
+  模式 'a**'
+    字面 $ bawk 'BEGIN{print match("x",/a**/)}'
+         rc=0 stdout='1\n' stderr=''
+    动态 $ bawk 'BEGIN{print match("x","a**")}'
+         rc=0 stdout='1\n' stderr=''
+  模式 ')'
+    字面 $ bawk 'BEGIN{print match("x",/)/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error in regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x",")")}'
+         rc=2 stdout='' stderr='bawk: syntax error in regular expression\n'
+  模式 'a{'
+    字面 $ bawk 'BEGIN{print match("x",/a{/)}'
+         rc=0 stdout='0\n' stderr=''
+    动态 $ bawk 'BEGIN{print match("x","a{")}'
+         rc=0 stdout='0\n' stderr=''
+  模式 '[a-'
+    字面 $ bawk 'BEGIN{print match("x",/[a-/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: nonterminated character class\n'
+    动态 $ bawk 'BEGIN{print match("x","[a-")}'
+         rc=2 stdout='' stderr='bawk: nonterminated character class\n'
+  模式 '[]'
+    字面 $ bawk 'BEGIN{print match("x",/[]/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: nonterminated character class\n'
+    动态 $ bawk 'BEGIN{print match("x","[]")}'
+         rc=2 stdout='' stderr='bawk: nonterminated character class\n'
+  模式 'a|'
+    字面 $ bawk 'BEGIN{print match("x",/a|/)}'
+         rc=0 stdout='1\n' stderr=''
+    动态 $ bawk 'BEGIN{print match("x","a|")}'
+         rc=0 stdout='1\n' stderr=''
+  模式 '('
+    字面 $ bawk 'BEGIN{print match("x",/(/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: illegal primary in regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x","(")}'
+         rc=2 stdout='' stderr='bawk: illegal primary in regular expression\n'
+  模式 '[[:alpha:]'
+    字面 $ bawk 'BEGIN{print match("x",/[[:alpha:]/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: nonterminated character class\n'
+    动态 $ bawk 'BEGIN{print match("x","[[:alpha:]")}'
+         rc=2 stdout='' stderr='bawk: nonterminated character class\n'
+  模式 'a{1,2}'
+    字面 $ bawk 'BEGIN{print match("x",/a{1,2}/)}'
+         rc=0 stdout='0\n' stderr=''
+    动态 $ bawk 'BEGIN{print match("x","a{1,2}")}'
+         rc=0 stdout='0\n' stderr=''
+  模式 '*a'
+    字面 $ bawk 'BEGIN{print match("x",/*a/)}'
+         rc=2 stdout='' stderr='bawk: syntax error at source line 1: illegal primary in regular expression\n'
+    动态 $ bawk 'BEGIN{print match("x","*a")}'
+         rc=2 stdout='' stderr='bawk: illegal primary in regular expression\n'
+  模式 'a\\1'
+    字面 $ bawk 'BEGIN{print match("x",/a\1/)}'
+         rc=0 stdout='0\n' stderr=''
+    动态 $ bawk 'BEGIN{print match("x","a\\1")}'
+         rc=0 stdout='0\n' stderr=''
+
+额外语法探针（gt 外，登记新模板与边界）：
+【S.1 else 无 if】
+$ bawk 'BEGIN{else print 1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.2 do 缺 while】
+$ bawk 'BEGIN{do print 1}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected 'while', bailing out\n"
+
+【S.3 do-while 正常形】
+$ bawk 'BEGIN{i=0; do i++; while(i<1); print i}'
+  rc=0 stdout='1\n' stderr=''
+
+【S.4 赋值缺右值】
+$ bawk 'BEGIN{x=}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.5 分号缺右值】
+$ bawk 'BEGIN{x=;}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.6 ++ 字面量】
+$ bawk 'BEGIN{print ++1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: invalid operand for ++/--\n'
+
+【S.7 字面量 ++】
+$ bawk 'BEGIN{print 1++}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.8 $ 后无操作数】
+$ bawk 'BEGIN{print $}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.9 $$1】
+$ bawk '{print $$1}'
+  stdin: 'a b\n'
+  rc=0 stdout='a b\n' stderr=''
+
+【S.10 下标尾逗号】
+$ bawk 'BEGIN{a[1,]=1}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.11 for-in 缺数组名】
+$ bawk 'BEGIN{for(k in) print k}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected array name after 'in', bailing out\n"
+
+【S.12 for-in 数组名为数值】
+$ bawk 'BEGIN{for(k in 5) print k}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected array name after 'in', bailing out\n"
+
+【S.13 delete 数组元素缺 ]】
+$ bawk 'BEGIN{delete a[1}'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected ']', bailing out\n"
+
+【S.14 next 后跟表达式】
+$ bawk '{next 1}'
+  stdin: 'a b\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.15 break 后跟表达式】
+$ bawk 'BEGIN{while(1){break 1}}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.16 exit 后跟表达式（合法对照）】
+$ bawk 'BEGIN{exit 1}'
+  rc=1 stdout='' stderr=''
+
+【S.17 return 在主规则】
+$ bawk '{return}'
+  stdin: 'a b\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: return not in function\n'
+
+【S.18 BEGIN 缺 {（EOF）】
+$ bawk BEGIN
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: expected '{', bailing out\n"
+
+【S.19 function 关键字后 EOF】
+$ bawk function
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: expected function name, bailing out\n'
+
+【S.20 范围模式缺第二端】
+$ bawk '/a/, {print}'
+  stdin: 'a b\n'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.21 模式后缺动作块的 }】
+$ bawk '/a/ {print'
+  stdin: 'a b\n'
+  rc=2 stdout='' stderr="bawk: syntax error at source line 1: syntax error: missing '}', illegal statement, bailing out\n"
+
+【S.22 if 条件后缺语句】
+$ bawk 'BEGIN{if(1)}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.23 while 条件后缺语句】
+$ bawk 'BEGIN{while(0)}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.24 三目缺 ? 分支】
+$ bawk 'BEGIN{print (1?:2)}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.25 in 左侧为数值表】
+$ bawk 'BEGIN{print (1,2) in 5}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.26 print 重定向缺目标】
+$ bawk 'BEGIN{print 1 >}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.27 print 管道缺目标】
+$ bawk 'BEGIN{print 1 |}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.28 getline < 缺文件表达式】
+$ bawk 'BEGIN{getline x <}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: illegal statement, bailing out\n'
+
+【S.29 字符串后跟非法字符】
+$ bawk 'BEGIN{print "a" @}'
+  rc=2 stdout='' stderr='bawk: syntax error at source line 1: syntax error: unexpected character\n'
+
+【S.30 数值后跟标识符（拼接对照）】
+$ bawk 'BEGIN{print 1x}'
+  rc=0 stdout='1\n' stderr=''
+
+【S.31 标识符后跟数值（拼接对照）】
+$ bawk 'BEGIN{x=5; print x1}'
+  rc=0 stdout='\n' stderr=''
+
+实测新见模板（gt-all.json 第1节范围外，saawk 须一并实现）：
+  bawk: syntax error at source line <LINE>: syntax error: expected 'in', bailing out
+    —— 括号逗号表出现在非 print 表首/非下标/非 in 左侧的表达式位置（如 x=(1,2)、print ((1,2))）时，
+       解析器将 (表) 读作待 in 的左侧，随后未遇 in 即报此错（见 3P）。
+  bawk: syntax error at source line <LINE>: function <FUNC> has <N> arguments, limit 50
+    —— 形参个数超 50（见 4.19）。
+  bawk: syntax error at source line <LINE>: <FUNC> is both function name and argument name
+    —— 形参名与函数名相同（见 4.17）。
+  bawk: syntax error at source line <LINE>: illegal nested function
+    —— 动作块内出现 function 定义（嵌套定义，见 4.40）；函数定义只允许在顶层。
+  bawk: illegal primary in regular expression
+  bawk: nonterminated character class
+  bawk: syntax error at source line <LINE>: syntax error in regular expression
+  bawk: syntax error at source line <LINE>: syntax error: expected 'while', bailing out
+  bawk: syntax error at source line <LINE>: syntax error: invalid operand for ++/--
+  （另：函数名作值/赋值的装载期遍历消息 can't read value of <FUNC>; it's a function / can't
+   assign to <FUNC>; it's a function（无行号，与未定义同遍历，见 U9）、多参警告 warning: function
+   <FUNC> called with <N> args, uses only <M>、递归深度 exceeded maximum call stack depth
+   (1024)，见第4节。）
+
+========================================================================
+附录  范围外 rc=2 分类与复现说明
+========================================================================
+gt-all.json 中 rc=2 共 214 例；第1节收录 127 例，其余 87 例为运行时/CLI/文件错误，按 stderr 首行分类：
+  13   bawk: can't use scalar a as an array
+  9    bawk: warning: weird printf conversion
+  7    bawk: division by zero
+  5    bawk: can't open file nope.txt (No such file or directory)
+  4    bawk: not enough args in printf
+  4    bawk: can't assign to a; it's an array name. / can't read value of a; it's an ar
+  4    bawk: can't use scalar x as an array
+  3    bawk: trying to access out of range field
+  3    bawk: division by zero in mod
+  3    bawk: can't assign to a; it's an array name.
+  2    bawk: unknown option -Z
+  2    bawk: Usage: bawk [-F fs] [-v var=value] [-f progfile | 'prog'] [file ...]
+  2    bawk: nonterminated character class
+  2    bawk: NF set to negative or out of range value
+  2    bawk: illegal primary in regular expression
+  2    bawk: can't pass array x as scalar parameter
+  2    bawk: no program given
+  2    bawk: can't pass scalar value as array parameter
+  1    bawk: no field separator
+  1    bawk: no variable argument to -v
+  1    bawk: invalid -v option argument: x
+  1    bawk: invalid -v option argument: 1x=5
+  1    bawk: no program filename
+  1    bawk: can't open file nope.awk (No such file or directory)
+  1    bawk: can't open file -F (No such file or directory)
+  1    bawk: unknown option -hV
+  1    bawk: unknown option --foo
+  1    bawk: unknown option -x
+  1    
+  1    bawk: unknown option -posix
+  1    bawk: can't open file /no-dir-xyz/f (No such file or directory)
+  1    bawk: can't open file /tmp (Is a directory)
+  1    bawk: can't pass scalar x as array parameter
+  1    bawk: exceeded maximum call stack depth (1024)
+
+复现：本目录所有实测均以 bin/bawk 在独立临时目录运行（命令、stdin、文件、rc、stdout、stderr
+原文逐条记录于各节）；第1节每例 args 与程序原文可直接重跑复现。实测总运行次数：428。
+注意：printf/sprintf 的运行时缺参（not enough args in printf）、动态正则编译、标量/数组误用
+等运行时错误与装载期错误消息形态相近但时机不同，saawk 实现时须按本目录标注的时机区分。
