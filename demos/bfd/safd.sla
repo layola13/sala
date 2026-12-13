@@ -2808,7 +2808,11 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
         st_set(st, 93, plen);
         let pat_ok: i32 = 1;
         st_set(st, 67, 0);
-        if st_get(st, 109) != 0 {
+        // phase 1 (descend) needs the pattern verdict only for prune;
+        // without --prune skip pattern matching entirely (muse 52810)
+        let need_pat: i32 = 1;
+        if phase == 1 && flag(st, 256) == 0 { need_pat = 0; };
+        if need_pat != 0 && st_get(st, 109) != 0 {
             if flag(st, 16) != 0 {
                 let alen: u64 = build_abs_match_path(st);
                 pat_ok = match_all_patterns(st, tmp_buf(st), alen);
@@ -2846,8 +2850,9 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
                 };
             };
         };
-        // filters for emit
+        // filters for emit (phase 1 never emits: skip filter work)
         let emit: i32 = pat_ok;
+        if phase == 1 { emit = 0; };
         if emit != 0 && depth < st_get(st, 8) { emit = 0; };
         if emit != 0 {
             st_set(st, 93, path_len);
