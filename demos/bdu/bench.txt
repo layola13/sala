@@ -1,0 +1,8 @@
+bench tree: /tmp/sadu-bench-tree load=(10.4619140625, 9.9365234375, 9.767578125)
+default    bdu=28.1ms(1.00x)  sadu-llvm=117.1ms(4.17x)  sadu-asm=456.6ms(16.27x)  out_eq=True (base=bdu)
+json       bdu=28.9ms(1.00x)  sadu-llvm=154.9ms(5.36x)  sadu-asm=807.1ms(27.95x)  out_eq=True (base=bdu)
+du         bdu=2.2ms(1.00x)  sadu-llvm=2.4ms(1.09x)  sadu-asm=2.9ms(1.29x)  out_eq=True (base=bdu)
+tree       bdu=45.5ms(1.00x)  sadu-llvm=180.5ms(3.97x)  sadu-asm=2711.7ms(59.60x)  out_eq=True (base=bdu)
+export     bdu=42.1ms(1.00x)  sadu-llvm=112.4ms(2.67x)  sadu-asm=340.7ms(8.09x)  out_eq=True (base=bdu)
+follow-L   bdu=78.3ms(1.00x)  sadu-llvm=173.6ms(2.22x)  sadu-asm=589.4ms(7.53x)  out_eq=True (base=bdu)
+BENCHDONE
