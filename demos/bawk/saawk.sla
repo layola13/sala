@@ -480,6 +480,7 @@ fn val_num(st: ptr, idx: u64) -> u64 {
 // Format a number with a format string (OFMT/CONVFMT engine).
 // Writes result into heap, sets slots 83=off 84=len.
 fn fmt_number(st: ptr, bits: u64, foff: u64, flen: u64) -> i32 {
+    if d_cmp(bits, d_from_i64(0)) == 0 { bits = 0; };
     if d_is_inf(bits) != 0 {
         let id: i32 = 95;
         if d_sign(bits) != 0 { id = 96; };
@@ -795,24 +796,38 @@ fn pf_c_pad(st: ptr, src: ptr, clen: u64, width: i64, minus: u64) -> i32 {
 }
 
 fn pf_c_num(st: ptr, bits: u64, width: i64, minus: u64) -> i32 {
+    // bawk %c numeric model (probed): trunc toward zero; NaN/Inf -> 0.
+    // UTF-8 locale: t<0 -> U+FFFD; t<2^63: cp=(u32)t, valid char ->
+    // UTF-8, surrogate -> U+FFFD, else single byte cp&255;
+    // 2^63<=t<2^64 -> U+FFFD; t>=2^64 -> byte 255.
+    // C locale: single byte (u64)t & 255 (saturating).
     let dst: ptr = OFFSET_PTR(scratch_buf(st), 524288);
     let clen: u64 = 0;
+    if d_is_nan(bits) != 0 || d_is_inf(bits) != 0 {
+        SET_BYTE(dst, 0, 0);
+        clen = 1;
+        return pf_c_pad(st, dst, clen, width, minus);
+    };
+    let t: u64 = d_trunc(bits);
     if utf8_on(st) != 0 {
-        let cp: u64 = 0;
-        if d_is_nan(bits) == 0 && d_is_inf(bits) == 0 {
-            let t: u64 = d_trunc(bits);
-            if d_cmp(t, d_from_i64(0)) < 0 {
-                cp = 65533;
-            } else if d_cmp(t, d_from_i64(1114111)) > 0 {
-                cp = 65533;
+        if d_cmp(t, d_from_i64(0)) < 0 {
+            clen = cp_encode_ptr(dst, 65533);
+        } else if d_cmp(t, 4890909195324358656) < 0 {
+            let cp: u64 = d_to_u64(t) & 4294967295;
+            if cp <= 1114111 {
+                clen = cp_encode_ptr(dst, cp);
             } else {
-                cp = d_to_i64(t) as u64;
-                if cp >= 55296 && cp <= 57343 { cp = 65533; };
+                SET_BYTE(dst, 0, cp & 255);
+                clen = 1;
             };
+        } else if d_cmp(t, 4895412794951729152) < 0 {
+            clen = cp_encode_ptr(dst, 65533);
+        } else {
+            SET_BYTE(dst, 0, 255);
+            clen = 1;
         };
-        clen = cp_encode_ptr(dst, cp);
     } else {
-        SET_BYTE(dst, 0, d_to_u64(bits) & 255);
+        SET_BYTE(dst, 0, d_to_u64(t) & 255);
         clen = 1;
     };
     return pf_c_pad(st, dst, clen, width, minus);
@@ -820,7 +835,7 @@ fn pf_c_num(st: ptr, bits: u64, width: i64, minus: u64) -> i32 {
 
 fn pf_c_apply(st: ptr, avidx: u64, width: i64, minus: u64) -> i32 {
     let t: u64 = vp_get(st, avidx, 0);
-    if t == 1 || t == 3 {
+    if t == 0 || t == 1 || t == 3 {
         return pf_c_num(st, val_num(st, avidx), width, minus);
     };
     val_str(st, avidx, 0);
@@ -1194,7 +1209,12 @@ fn class_new(st: ptr) -> u64 {
 }
 
 fn class_add_range(st: ptr, idx: u64, lo: u64, hi: u64) -> i32 {
-    if hi < lo { return 0; };
+    if hi < lo {
+        // Reversed range: class can match empty (bawK model).
+        let base0: ptr = class_buf(st);
+        sd64(base0, idx * 24 + 4, ld64(base0, idx * 24 + 4) | 2);
+        return 0;
+    };
     let base: ptr = class_buf(st);
     let bhi: u64 = hi;
     if bhi > 255 { bhi = 255; };
@@ -1242,7 +1262,8 @@ fn class_has(st: ptr, idx: u64, cp: u64) -> i32 {
             i = i + 1;
         }
     };
-    if ld64(base, idx * 24 + 4) != 0 {
+    if (ld64(base, idx * 24 + 4) & 4) != 0 { return 0; };
+    if (ld64(base, idx * 24 + 4) & 1) != 0 {
         if hit != 0 { return 0; };
         return 1;
     };
@@ -1251,13 +1272,16 @@ fn class_has(st: ptr, idx: u64, cp: u64) -> i32 {
 }
 
 fn class_negate(st: ptr, idx: u64) -> i32 {
-    sd64(class_buf(st), idx * 24 + 4, 1);
+    let base: ptr = class_buf(st);
+    sd64(base, idx * 24 + 4, ld64(base, idx * 24 + 4) | 1);
     return 0;
 }
 
 fn class_empty_pos(st: ptr, idx: u64) -> i32 {
     let base: ptr = class_buf(st);
-    if ld64(base, idx * 24 + 4) != 0 { return 0; };
+    if (ld64(base, idx * 24 + 4) & 1) != 0 { return 0; };
+    if (ld64(base, idx * 24 + 4) & 4) != 0 { return 0; };
+    if (ld64(base, idx * 24 + 4) & 2) == 0 { return 0; };
     if ld64(base, idx * 24 + 5) != 0 { return 0; };
     let i: u64 = 0;
     while i < 4 {
@@ -1423,7 +1447,64 @@ fn class_char(st: ptr) -> i32 {
     return 1;
 }
 
+// Scan a class element at pos: POSIX [:name:], collating [.x.] or
+// equivalence [=x=]. Returns 0 none, 1 collating/equivalence,
+// 2 posix. Slots: 271 cp (collating first codepoint), 272 empty
+// content flag, 273 end pos (past the element), 274/275 posix name
+// span. An element exists only when its closing delimiter is found;
+// otherwise '[' is an ordinary class character.
+fn class_elem_at(st: ptr, pos: u64) -> i32 {
+    let len: u64 = st_get(st, 121);
+    let off: u64 = st_get(st, 120);
+    if pos + 1 >= len { return 0; };
+    if heap_byte(st, off + pos) != 91 { return 0; };
+    let t: u64 = heap_byte(st, off + pos + 1);
+    if t == 58 {
+        let q: u64 = pos + 2;
+        while q + 1 < len {
+            if heap_byte(st, off + q) == 58 && heap_byte(st, off + q + 1) == 93 {
+                st_set(st, 274, off + pos + 2);
+                st_set(st, 275, q - pos - 2);
+                st_set(st, 273, q + 2);
+                return 2;
+            };
+            q = q + 1;
+        }
+        return 0;
+    };
+    if t == 46 || t == 61 {
+        let q: u64 = pos + 2;
+        while q + 1 < len {
+            if heap_byte(st, off + q) == t && heap_byte(st, off + q + 1) == 93 {
+                if q == pos + 2 {
+                    st_set(st, 272, 1);
+                    st_set(st, 271, 0);
+                } else {
+                    st_set(st, 272, 0);
+                    st_set(st, 271, u8_cp_at(st, off, pos + 2, len));
+                };
+                st_set(st, 273, q + 2);
+                return 1;
+            };
+            q = q + 1;
+        }
+        return 0;
+    };
+    return 0;
+}
+
+fn class_set_flag(st: ptr, idx: u64, bit: u64) -> i32 {
+    let base: ptr = class_buf(st);
+    sd64(base, idx * 24 + 4, ld64(base, idx * 24 + 4) | bit);
+    return 0;
+}
+
 // Parse [...] starting at '['. Returns class idx or 0 with 124 set.
+// bawk class model (probed): a collating/equivalence element
+// contributes its first codepoint (empty content contributes an
+// empty-match atom); an element may start a range but never end
+// one (an element as range end poisons the class to never-match,
+// even negated); after a POSIX or empty element a '-' is literal.
 fn re_parse_class(st: ptr) -> u64 {
     st_set(st, 122, st_get(st, 122) + 1);
     let neg: u64 = 0;
@@ -1433,6 +1514,9 @@ fn re_parse_class(st: ptr) -> u64 {
     };
     let idx: u64 = class_new(st);
     let first: u64 = 1;
+    let dash_literal: u64 = 0;
+    let epos: u64 = 0;
+    let lo: u64 = 0;
     while st_get(st, 124) == 0 {
         let pos: u64 = st_get(st, 122);
         if pos >= st_get(st, 121) {
@@ -1445,57 +1529,63 @@ fn re_parse_class(st: ptr) -> u64 {
             if neg != 0 { class_negate(st, idx); };
             return idx;
         };
-        if c == 91 && re_peek_at(st, 1) == 58 {
-            // POSIX class [:name:] if the closing :] exists; else the
-            // '[' is an ordinary class character.
-            let q: u64 = pos + 2;
-            let found: u64 = 0;
-            while q + 1 < st_get(st, 121) {
-                if heap_byte(st, st_get(st, 120) + q) == 58 && heap_byte(st, st_get(st, 120) + q + 1) == 93 {
-                    found = 1;
-                    break;
-                };
-                q = q + 1;
-            }
-            if found != 0 {
-                let r: i32 = class_posix(st, idx, st_get(st, 120) + pos + 2, q - pos - 2);
-                if r != 0 {
-                    st_set(st, 124, 3);
-                    return idx;
-                };
-                st_set(st, 122, q + 2);
-                first = 0;
-                continue;
+        let elem: i32 = class_elem_at(st, pos);
+        if elem == 2 {
+            let r: i32 = class_posix(st, idx, st_get(st, 274), st_get(st, 275));
+            if r != 0 {
+                st_set(st, 124, 3);
+                return idx;
             };
+            st_set(st, 122, st_get(st, 273));
+            first = 0;
+            dash_literal = 1;
+            continue;
         };
-        if c == 91 && (re_peek_at(st, 1) == 46 || re_peek_at(st, 1) == 61) {
-            // Collating [.x.] / equivalence [=x=]: degrade to first char.
-            let term: u64 = re_peek_at(st, 1) as u64;
-            let q: u64 = pos + 2;
-            let found: u64 = 0;
-            while q + 2 < st_get(st, 121) {
-                if heap_byte(st, st_get(st, 120) + q) == term && heap_byte(st, st_get(st, 120) + q + 1) == 93 && heap_byte(st, st_get(st, 120) + q + 2) == 93 {
-                    found = 1;
-                    break;
-                };
-                q = q + 1;
-            }
-            if found != 0 {
-                if q > pos + 2 {
-                    class_add(st, idx, u8_cp_at(st, st_get(st, 120), pos + 2, st_get(st, 121)));
-                };
-                st_set(st, 122, q + 3);
+        if elem == 1 {
+            st_set(st, 122, st_get(st, 273));
+            if st_get(st, 272) != 0 {
+                class_set_flag(st, idx, 2);
                 first = 0;
+                dash_literal = 1;
                 continue;
             };
+            lo = st_get(st, 271);
+            if re_peek(st) == 45 && re_peek_at(st, 1) != 93 && re_peek_at(st, 1) != -1 {
+                st_set(st, 122, st_get(st, 122) + 1);
+                epos = st_get(st, 122);
+                if class_elem_at(st, epos) != 0 {
+                    st_set(st, 122, st_get(st, 273));
+                    class_set_flag(st, idx, 4);
+                } else {
+                    if class_char(st) == 0 { return idx; };
+                    class_add_range(st, idx, lo, st_get(st, 134));
+                };
+            } else {
+                class_add(st, idx, lo);
+            };
+            first = 0;
+            dash_literal = 0;
+            continue;
         };
         if class_char(st) == 0 { return idx; };
-        let lo: u64 = st_get(st, 134);
+        lo = st_get(st, 134);
+        if dash_literal != 0 && lo == 45 {
+            class_add(st, idx, 45);
+            first = 0;
+            dash_literal = 0;
+            continue;
+        };
+        dash_literal = 0;
         if re_peek(st) == 45 && re_peek_at(st, 1) != 93 && re_peek_at(st, 1) != -1 {
             st_set(st, 122, st_get(st, 122) + 1);
-            if class_char(st) == 0 { return idx; };
-            let hi: u64 = st_get(st, 134);
-            class_add_range(st, idx, lo, hi);
+            epos = st_get(st, 122);
+            if class_elem_at(st, epos) != 0 {
+                st_set(st, 122, st_get(st, 273));
+                class_set_flag(st, idx, 4);
+            } else {
+                if class_char(st) == 0 { return idx; };
+                class_add_range(st, idx, lo, st_get(st, 134));
+            };
         } else {
             class_add(st, idx, lo);
         };
@@ -3454,10 +3544,6 @@ fn parse_print_stmt(st: ptr, is_printf: u64) -> u64 {
     let kind: u64 = 33;
     if is_printf != 0 { kind = 34; };
     if st_get(st, 7) == 1 || tok_is_op(st, 29) != 0 || tok_is_op(st, 35) != 0 || st_get(st, 7) == 0 {
-        if is_printf != 0 {
-            syn_err(st, 8);
-            return ast_new(st, kind, 0, 0, 0, 0);
-        };
         st_set(st, 140, 0);
         return ast_new(st, kind, 0, 0, 0, 0);
     };
@@ -4886,30 +4972,40 @@ fn array_resolve(st: ptr, off: u64, n: u64) -> u64 {
 
 // Build an array key from an index list. Result span slots 83/84.
 fn build_key(st: ptr, head1: u64) -> i32 {
-    let start: u64 = st_get(st, 0);
+    // Evaluate each subscript and stash its string form as a vstack
+    // value, then assemble the joined key. Subscript evaluation may
+    // push heap data (nested keys, printf output, sprintf results);
+    // assembling only after all evaluations keeps the key span clean.
+    let saved_base: u64 = st_get(st, 23);
     let cur: u64 = head1;
-    let first: u64 = 1;
+    let count: u64 = 0;
     while cur != 0 {
         let base: u64 = st_get(st, 23);
         eval_expr(st, cur - 1);
         if st_get(st, 2) != 0 {
-            vp_trunc(st, base);
-            st_set(st, 83, start);
+            vp_trunc(st, saved_base);
+            st_set(st, 83, st_get(st, 0));
             st_set(st, 84, 0);
             return 0;
         };
-        if first == 0 {
-            heap_push(st, OFFSET_PTR(heap_buf(st), st_get(st, 75)), st_get(st, 76));
-        };
-        first = 0;
-        let htop: u64 = st_get(st, 0);
         val_str(st, base, 0);
-        if st_get(st, 83) != htop {
-            heap_push(st, OFFSET_PTR(heap_buf(st), st_get(st, 83)), st_get(st, 84));
-        };
+        let coff: u64 = heap_copy_span(st, st_get(st, 83), st_get(st, 84));
+        let clen: u64 = st_get(st, 84);
         vp_trunc(st, base);
+        push_str(st, coff, clen);
+        count = count + 1;
         cur = ast_get(st, cur - 1, 5);
     }
+    let start: u64 = st_get(st, 0);
+    let i: u64 = 0;
+    while i < count {
+        if i > 0 {
+            heap_push(st, OFFSET_PTR(heap_buf(st), st_get(st, 75)), st_get(st, 76));
+        };
+        heap_push(st, OFFSET_PTR(heap_buf(st), vp_get(st, saved_base + i, 2)), vp_get(st, saved_base + i, 3));
+        i = i + 1;
+    }
+    vp_trunc(st, saved_base);
     st_set(st, 83, start);
     st_set(st, 84, st_get(st, 0) - start);
     return 0;
@@ -5062,9 +5158,12 @@ fn set_field_val(st: ptr, i: u64, vidx: u64) -> i32 {
         }
         st_set(st, 24, i);
     };
-    if t == 1 {
+    if t == 1 || t == 3 {
         field_set(st, i - 1, 0, 3);
         field_set(st, i - 1, 1, num);
+    } else if t == 0 {
+        field_set(st, i - 1, 0, 0);
+        field_set(st, i - 1, 1, 0);
     } else {
         field_set(st, i - 1, 0, 2);
         field_set(st, i - 1, 1, 0);
@@ -6153,6 +6252,20 @@ fn eval_expr(st: ptr, node: u64) -> u64 {
         val_str(st, base + 1, 0);
         let o2: u64 = st_get(st, 83);
         let n2: u64 = st_get(st, 84);
+        // In-place append when the left span ends at the heap top
+        // (the s = s x accumulation pattern): spans are immutable,
+        // so extending past the left span is safe and keeps heap
+        // growth linear instead of quadratic.
+        let top: u64 = st_get(st, 0);
+        if o1 + n1 == o2 && o2 + n2 == top {
+            vp_trunc(st, base);
+            return push_str(st, o1, n1 + n2);
+        };
+        if o1 + n1 == top {
+            heap_push(st, OFFSET_PTR(heap_buf(st), o2), n2);
+            vp_trunc(st, base);
+            return push_str(st, o1, n1 + n2);
+        };
         let start: u64 = st_get(st, 0);
         heap_push(st, OFFSET_PTR(heap_buf(st), o1), n1);
         heap_push(st, OFFSET_PTR(heap_buf(st), o2), n2);
@@ -6517,8 +6630,18 @@ fn pf_format(st: ptr, foff: u64, flen: u64, base: u64, argc: u64) -> i32 {
         let avidx: u64 = base + argi;
         argi = argi + 1;
         if conv == 115 {
+            let top0: u64 = st_get(st, 0);
             val_str(st, avidx, 0);
-            pf_s_apply_ptr(st, OFFSET_PTR(heap_buf(st), st_get(st, 83)), st_get(st, 84), width, has_prec, prec, minus);
+            let soff: u64 = st_get(st, 83);
+            let slen: u64 = st_get(st, 84);
+            if soff == top0 && slen > 0 {
+                let dst: ptr = OFFSET_PTR(scratch_buf(st), 524288);
+                memcpy(dst, OFFSET_PTR(heap_buf(st), soff), slen);
+                st_set(st, 0, top0);
+                pf_s_apply_ptr(st, dst, slen, width, has_prec, prec, minus);
+            } else {
+                pf_s_apply_ptr(st, OFFSET_PTR(heap_buf(st), soff), slen, width, has_prec, prec, minus);
+            };
         } else if conv == 99 {
             pf_c_apply(st, avidx, width, minus);
         } else {
@@ -6527,7 +6650,9 @@ fn pf_format(st: ptr, foff: u64, flen: u64, base: u64, argc: u64) -> i32 {
             let spec_off: u64 = build_spec(st, foff, fs, fe, minus, width, has_prec, prec, conv);
             let spec_len: u64 = st_get(st, 84);
             let dst: ptr = OFFSET_PTR(scratch_buf(st), 524288);
-            let n: u64 = pf_one(OFFSET_PTR(heap_buf(st), spec_off), spec_len, 0, val_num(st, avidx), dst, 0, dst, 1048576);
+            let nb: u64 = val_num(st, avidx);
+            if d_cmp(nb, d_from_i64(0)) == 0 { nb = 0; };
+            let n: u64 = pf_one(OFFSET_PTR(heap_buf(st), spec_off), spec_len, 0, nb, dst, 0, dst, 1048576);
             st_set(st, 0, spec_off);
             heap_push(st, dst, n);
         };
@@ -6574,15 +6699,19 @@ fn append_i64_heap(st: ptr, v: i64) -> i32 {
 
 fn rng_init(st: ptr, seed: i64) -> i32 {
     let base: ptr = rand_buf(st);
-    let r0: i64 = seed;
-    // Wrap seed to int32.
-    let s32: i64 = ((seed & 4294967295) as i64);
-    if s32 >= 2147483648 { r0 = s32 - 4294967296; };
-    if s32 < 2147483648 { r0 = s32; };
+    // bawk srand rule: seed32 = seed<=0 ? 0 : int32(seed mod 2^32);
+    // PM fill with prev==0 restarted from 123459876.
+    let r0: i64 = 0;
+    if seed > 0 {
+        let s32: i64 = ((seed & 4294967295) as i64);
+        if s32 >= 2147483648 { r0 = s32 - 4294967296; };
+        if s32 < 2147483648 { r0 = s32; };
+    };
     sd64(base, 0, r0 as u64);
     let i: u64 = 1;
     while i < 31 {
         let prev: i64 = ld64(base, i - 1) as i64;
+        if prev == 0 { prev = 123459876; };
         let v: i64 = (16807 * prev) % 2147483647;
         if v < 0 { v = v + 2147483647; };
         sd64(base, i, v as u64);
@@ -6662,7 +6791,7 @@ fn eval_builtin(st: ptr, node: u64) -> u64 {
     };
     if bid == 15 {
         let out: u64 = rng_next_raw(st);
-        return push_num(st, d_div(d_from_u64(out), d_from_i64(2147483647)));
+        return push_num(st, d_div(d_from_u64(out), d_from_u64(2147483648)));
     };
     if bid == 16 {
         let prev: i64 = st_get(st, 46) as i64;
@@ -6680,11 +6809,7 @@ fn eval_builtin(st: ptr, node: u64) -> u64 {
             vp_trunc(st, base);
         };
         st_set(st, 46, seed as u64);
-        if seed >= 1 {
-            rng_init(st, seed);
-        } else {
-            rng_init(st, 1);
-        };
+        rng_init(st, seed);
         return push_i64(st, prev);
     };
     // Evaluate args for remaining builtins.
@@ -6929,6 +7054,10 @@ fn eval_builtin(st: ptr, node: u64) -> u64 {
 }
 
 fn append_replacement(st: ptr, roff: u64, rlen: u64, moff: u64, mlen: u64) -> i32 {
+    // bawk replacement models (probed): POSIX: \\ -> \, \& -> &,
+    // \x -> \x. Non-POSIX: a backslash run of length k before &
+    // emits k-1 backslashes plus the match (k even) or k-2
+    // backslashes plus a literal & (k odd); runs elsewhere are kept.
     let p: u64 = 0;
     while p < rlen {
         let b: u64 = heap_byte(st, roff + p);
@@ -6938,20 +7067,42 @@ fn append_replacement(st: ptr, roff: u64, rlen: u64, moff: u64, mlen: u64) -> i3
             continue;
         };
         if b == 92 {
-            if p + 1 >= rlen {
-                heap_push_byte(st, 92);
-                p = p + 1;
-                continue;
-            };
-            let e: u64 = heap_byte(st, roff + p + 1);
-            if e == 38 && st_get(st, 48) == 0 {
-                heap_push_byte(st, 38);
+            if st_get(st, 48) != 0 {
+                if p + 1 >= rlen {
+                    heap_push_byte(st, 92);
+                    p = p + 1;
+                    continue;
+                };
+                let e: u64 = heap_byte(st, roff + p + 1);
+                if e == 38 {
+                    heap_push_byte(st, 38);
+                } else if e == 92 {
+                    heap_push_byte(st, 92);
+                } else {
+                    heap_push_byte(st, 92);
+                    heap_push_byte(st, e);
+                };
                 p = p + 2;
                 continue;
             };
-            heap_push_byte(st, 92);
-            heap_push_byte(st, e);
-            p = p + 2;
+            let k: u64 = 0;
+            while p + k < rlen && heap_byte(st, roff + p + k) == 92 { k = k + 1; }
+            if p + k < rlen && heap_byte(st, roff + p + k) == 38 {
+                if k % 2 == 1 {
+                    let j: u64 = 2;
+                    while j < k { heap_push_byte(st, 92); j = j + 1; }
+                    heap_push_byte(st, 38);
+                } else {
+                    let j: u64 = 1;
+                    while j < k { heap_push_byte(st, 92); j = j + 1; }
+                    heap_push(st, OFFSET_PTR(heap_buf(st), moff), mlen);
+                };
+                p = p + k + 1;
+                continue;
+            };
+            let j: u64 = 0;
+            while j < k { heap_push_byte(st, 92); j = j + 1; }
+            p = p + k;
             continue;
         };
         heap_push_byte(st, b);

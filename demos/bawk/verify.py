@@ -20,8 +20,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.dirname(ROOT)  # bawk-51267 dir (gt-all.json, probe scripts)
-if not os.path.exists(os.path.join(WORK, 'gt-all.json')):
-    WORK = os.path.join(ROOT, 'corpus')  # repo layout fallback
 GT = os.path.join(WORK, 'bin', 'bawk')
 LLVM = os.path.join(ROOT, 'saawk')
 ASM = os.path.join(ROOT, 'saawk-asm')
@@ -231,7 +229,7 @@ def run_one(binpath, case):
         env = dict(os.environ)
         if case.get('env'): env.update(case['env'])
         try:
-            p = subprocess.run([binpath]+case['args'], input=case['stdin'].encode(),
+            p = subprocess.run(['bawk']+case['args'], executable=binpath, input=case['stdin'].encode(),
                                capture_output=True, timeout=10, cwd=td, env=env)
             rc, out, err = p.returncode, p.stdout, p.stderr
         except subprocess.TimeoutExpired:
