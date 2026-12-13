@@ -1,0 +1,432 @@
+### bdu bin=/media/vdb/xiaohuoji-work/bdu-51163/bin/bdu
+== noargs rc=0
+   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt
+   4.0 KiB    1.0%  [▏           ]  ./.hidden
+   4.0 KiB    1.0%  [▏           ]  ./a.txt
+   4.0 KiB    1.0%  [▏           ]  ./b.txt
+   4.0 KiB    1.0%  [▏           ]  ./c.log
+   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG
+   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt
+   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz
+   4.0 KiB    1.0%  [▏           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin
+   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)
+   4.0 KiB    1.0%  [▏           ]  ./exec.sh
+   4.0 KiB    1.0%  [▏           ]  ./f1.bin
+   4.0 KiB    1.0%  [▏           ]  ./f100.bin
+   4.0 KiB    1.0%  [▏           ]  ./f4k.bin
+   4.0 KiB    1.0%  [▏           ]  ./sub/deep/deeper/h.txt
+   4.0 KiB    1.0%  [▏           ]  ./sub/deep/g.txt
+   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt
+   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin
+   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)
+   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)
+  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)
+  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)
+  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin
+  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)
+  36.0 KiB    8.8%  [█           ]  ./cache/ (4)
+ 100.0 KiB   24.5%  [███         ]  ./f100k.bin
+ 104.0 KiB   25.5%  [███         ]  ./many/ (25)
+Largest directories:
+Largest files:
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=184ms
+== dot rc=0
+   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt
+   4.0 KiB    1.0%  [▏           ]  ./.hidden
+   4.0 KiB    1.0%  [▏           ]  ./a.txt
+   4.0 KiB    1.0%  [▏           ]  ./b.txt
+   4.0 KiB    1.0%  [▏           ]  ./c.log
+   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG
+   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt
+   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz
+   4.0 KiB    1.0%  [▏           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin
+   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)
+   4.0 KiB    1.0%  [▏           ]  ./exec.sh
+   4.0 KiB    1.0%  [▏           ]  ./f1.bin
+   4.0 KiB    1.0%  [▏           ]  ./f100.bin
+   4.0 KiB    1.0%  [▏           ]  ./f4k.bin
+   4.0 KiB    1.0%  [▏           ]  ./sub/deep/deeper/h.txt
+   4.0 KiB    1.0%  [▏           ]  ./sub/deep/g.txt
+   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt
+   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin
+   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)
+   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)
+  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)
+  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)
+  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin
+  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)
+  36.0 KiB    8.8%  [█           ]  ./cache/ (4)
+ 100.0 KiB   24.5%  [███         ]  ./f100k.bin
+ 104.0 KiB   25.5%  [███         ]  ./many/ (25)
+Largest directories:
+Largest files:
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms
+== sum rc=0
+408	.
+== sum-k rc=0
+408	.
+== sum-m rc=0
+1	.
+== sum-b rc=0
+1229753	.
+== sum-apparent rc=0
+1201	.
+== sum-apparent-k rc=0
+1201	.
+== sum-h rc=0
+408K	.
+== sum-si rc=0
+408	.
+== total rc=0
+104	many
+136	total
+32	sub
+== total-nonsum rc=0
+16	sub/deep
+32	sub
+32	total
+8	sub/deep/deeper
+== file-root rc=0
+100	f100k.bin
+== file-root-b rc=0
+100000	f100k.bin
+== multi-roots rc=0
+16	hlA
+32	sub
+8	hlB
+== overlap-roots rc=0
+408	.
+== dup-roots rc=0
+32	sub
+== missing rc=2
+(no stdout)
+--stderr: bdu: nope-xyz: No such file or directory
+== mixed-roots rc=2
+(no stdout)
+--stderr: bdu: nope-xyz: No such file or directory
+== empty-dir rc=0
+4	emptydir
+== depth0 rc=0
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=3ms
+== depth1 rc=0
+       0 B    0.0%  [            ]  ./f0.bin
+       0 B    0.0%  [            ]  ./fifo1
+       0 B    0.0%  [            ]  ./link-abs
+       0 B    0.0%  [            ]  ./link-broken
+       0 B    0.0%  [            ]  ./link-dir
+       0 B    0.0%  [            ]  ./link-file
+       0 B    0.0%  [            ]  ./sparse.bin
+   4.0 KiB    1.0%  [▏           ]  ./.hidden
+   4.0 KiB    1.0%  [▏           ]  ./a.txt
+   4.0 KiB    1.0%  [▏           ]  ./b.txt
+   4.0 KiB    1.0%  [▏           ]  ./c.log
+   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz
+   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)
+   4.0 KiB    1.0%  [▏           ]  ./exec.sh
+   4.0 KiB    1.0%  [▏           ]  ./f1.bin
+   4.0 KiB    1.0%  [▏           ]  ./f100.bin
+   4.0 KiB    1.0%  [▏           ]  ./f4k.bin
+   4.0 KiB    1.0%  [▏           ]  ./name with space.bin
+   4.0 KiB    1.0%  [▏           ]  ./noext
+   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)
+  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)
+  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)
+  36.0 KiB    8.8%  [█           ]  ./cache/ (4)
+  52.0 KiB   12.7%  [█▌          ]  ./d/ (12)
+ 100.0 KiB   24.5%  [███         ]  ./f100k.bin
+ 104.0 KiB   25.5%  [███         ]  ./many/ (25)
+Largest directories:
+Largest files:
+Largest symlinks:
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=73ms
+== depth2 rc=0
+   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt
+   4.0 KiB    1.0%  [▏           ]  ./.hidden
+   4.0 KiB    1.0%  [▏           ]  ./a.txt
+   4.0 KiB    1.0%  [▏           ]  ./b.txt
+   4.0 KiB    1.0%  [▏           ]  ./c.log
+   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG
+   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz
+   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)
+   4.0 KiB    1.0%  [▏           ]  ./exec.sh
+   4.0 KiB    1.0%  [▏           ]  ./f1.bin
+   4.0 KiB    1.0%  [▏           ]  ./f100.bin
+   4.0 KiB    1.0%  [▏           ]  ./f4k.bin
+   4.0 KiB    1.0%  [▏           ]  ./many/m01.bin
+   4.0 KiB    1.0%  [▏           ]  ./many/m02.bin
+   4.0 KiB    1.0%  [▏           ]  ./many/m03.bin
+   4.0 KiB    1.0%  [▏           ]  ./many/m04.bin
+   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt
+   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin
+   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)
+   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)
+  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)
+  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin
+  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)
+  36.0 KiB    8.8%  [█           ]  ./cache/ (4)
+  48.0 KiB   11.8%  [█▍          ]  ./d/d/ (11)
+  52.0 KiB   12.7%  [█▌          ]  ./d/ (12)
+ 100.0 KiB   24.5%  [███         ]  ./f100k.bin
+ 104.0 KiB   25.5%  [███         ]  ./many/ (25)
+Largest directories:
+Largest files:
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms
+== depth1-k rc=0
+104	./many
+16	./hlA
+32	./sub
+36	./cache
+4	./emptydir
+408	.
+52	./d
+8	./.hdir
+8	./hlB
+== depth-bad rc=2
+(no stdout)
+--stderr: error: invalid value 'abc' for '--max-depth <MAX_DEPTH>': expected a number /  / Usage: bdu [OPTIONS] [PATHS]... /  / For more information, try '--help'.
+== depth-neg rc=2
+(no stdout)
+--stderr: error: invalid value '-1' for '--max-depth <MAX_DEPTH>': expected a number /  / Usage: bdu [OPTIONS] [PATHS]... /  / For more information, try '--help'.
+== top3 rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=7ms|Largest directories:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|Largest files:| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+== top0 rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=4ms
+== top1 rc=0
+ORDER:bdu: many  total=104.0 KiB (disk; apparent=31.7 KiB)  files=25 dirs=1 errors=0 scan=0ms|Largest files:|   4.0 KiB    3.8%  [▌           ]  many/m01.bin
+== top-bad rc=2
+(no stdout)
+--stderr: error: invalid value 'abc' for '--top <TOP>': expected a number /  / Usage: bdu [OPTIONS] [PATHS]... /  / For more information, try '--help'.
+== flat rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms|Top entries:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  52.0 KiB   12.7%  [█▌          ]  ./d/ (12)|  48.0 KiB   11.8%  [█▍          ]  ./d/d/ (11)|  44.0 KiB   10.8%  [█▎          ]  ./d/d/d/ (10)|  40.0 KiB    9.8%  [█▏          ]  ./d/d/d/d/ (9)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  36.0 KiB    8.8%  [█           ]  ./d/d/d/d/d/ (8)|  32.0 KiB    7.8%  [▉           ]  ./d/d/d/d/d/d/ (7)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  28.0 KiB    6.9%  [▉           ]  ./d/d/d/d/d/d/d/ (6)|  24.0 KiB    5.9%  [▊           ]  ./d/d/d/d/d/d/d/d/ (5)|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|  20.0 KiB    4.9%  [▋           ]  ./d/d/d/d/d/d/d/d/d/ (4)|  16.0 KiB    3.9%  [▌           ]  ./d/d/d/d/d/d/d/d/d/d/ (3)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|  12.0 KiB    2.9%  [▍           ]  ./d/d/d/d/d/d/d/d/d/d/d/ (2)|   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)|   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+== flat-top5 rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms|Top entries:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  52.0 KiB   12.7%  [█▌          ]  ./d/ (12)|  48.0 KiB   11.8%  [█▍          ]  ./d/d/ (11)|  44.0 KiB   10.8%  [█▎          ]  ./d/d/d/ (10)
+== tree rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms| 408.0 KiB  100.0%  [████████████]  .| 104.0 KiB   25.5%  [███         ]    many/|   4.0 KiB    1.0%  [▏           ]      m01.bin|   4.0 KiB    1.0%  [▏           ]      m02.bin|   4.0 KiB    1.0%  [▏           ]      m03.bin|   4.0 KiB    1.0%  [▏           ]      m04.bin|   4.0 KiB    1.0%  [▏           ]      m05.bin|   4.0 KiB    1.0%  [▏           ]      m06.bin|   4.0 KiB    1.0%  [▏           ]      m07.bin|   4.0 KiB    1.0%  [▏           ]      m08.bin|   4.0 KiB    1.0%  [▏           ]      m09.bin|   4.0 KiB    1.0%  [▏           ]      m10.bin|   4.0 KiB    1.0%  [▏           ]      m11.bin|   4.0 KiB    1.0%  [▏           ]      m12.bin|   4.0 KiB    1.0%  [▏           ]      m13.bin|   4.0 KiB    1.0%  [▏           ]      m14.bin|   4.0 KiB    1.0%  [▏           ]      m15.bin|   4.0 KiB    1.0%  [▏           ]      m16.bin|   4.0 KiB    1.0%  [▏           ]      m17.bin|   4.0 KiB    1.0%  [▏           ]      m18.bin|   4.0 KiB    1.0%  [▏           ]      m19.bin|   4.0 KiB    1.0%  [▏           ]      m20.bin|   4.0 KiB    1.0%  [▏           ]      m21.bin|   4.0 KiB    1.0%  [▏           ]      m22.bin|   4.0 KiB    1.0%  [▏           ]      m23.bin|   4.0 KiB    1.0%  [▏           ]      m24.bin|   4.0 KiB    1.0%  [▏           ]      m25.bin| 100.0 KiB   24.5%  [███         ]    f100k.bin|  52.0 KiB   12.7%  [█▌          ]    d/|  48.0 KiB   11.8%  [█▍          ]      d/|  44.0 KiB   10.8%  [█▎          ]        d/|  40.0 KiB    9.8%  [█▏          ]          d/|  36.0 KiB    8.8%  [█           ]            d/|  32.0 KiB    7.8%  [▉           ]              d/|  28.0 KiB    6.9%  [▉           ]                d/|  24.0 KiB    5.9%  [▊           ]                  d/|  20.0 KiB    4.9%  [▋           ]                    d/|  16.0 KiB    3.9%  [▌           ]                      d/|  12.0 KiB    2.9%  [▍           ]                        d/|   8.0 KiB    2.0%  [▎           ]                          d/|   4.0 KiB    1.0%  [▏           ]                            leaf.bin|  36.0 KiB    8.8%  [█           ]    cache/|  20.0 KiB    4.9%  [▋           ]      big.bin|   8.0 KiB    2.0%  [▎           ]      sub/|   4.0 KiB    1.0%  [▏           ]        c.txt|   4.0 KiB    1.0%  [▏           ]      CACHEDIR.TAG|  32.0 KiB    7.8%  [▉           ]    sub/|  16.0 KiB    3.9%  [▌           ]      deep/|   8.0 KiB    2.0%  [▎           ]        deeper/|   4.0 KiB    1.0%  [▏           ]          h.txt|   4.0 KiB    1.0%  [▏           ]        g.txt|   8.0 KiB    2.0%  [▎           ]      F.bin|   4.0 KiB    1.0%  [▏           ]      e.txt|  16.0 KiB    3.9%  [▌           ]    hlA/|   8.0 KiB    2.0%  [▎           ]      shared.bin|   4.0 KiB    1.0%  [▏           ]      only-a.bin|   8.0 KiB    2.0%  [▎           ]    .hdir/|   4.0 KiB    1.0%  [▏           ]      i.txt|   8.0 KiB    2.0%  [▎           ]    hlB/|   4.0 KiB    1.0%  [▏           ]      only-b.bin|       0 B    0.0%  [            ]      shared.bin|   4.0 KiB    1.0%  [▏           ]    .hidden|   4.0 KiB    1.0%  [▏           ]    a.txt|   4.0 KiB    1.0%  [▏           ]    b.txt|   4.0 KiB    1.0%  [▏           ]    c.log|   4.0 KiB    1.0%  [▏           ]    d.tar.gz|   4.0 KiB    1.0%  [▏           ]    emptydir/|   4.0 KiB    1.0%  [▏           ]    exec.sh|   4.0 KiB    1.0%  [▏           ]    f1.bin|   4.0 KiB    1.0%  [▏           ]    f100.bin|   4.0 KiB    1.0%  [▏           ]    f4k.bin|   4.0 KiB    1.0%  [▏           ]    name with space.bin|   4.0 KiB    1.0%  [▏           ]    noext|       0 B    0.0%  [            ]    f0.bin|       0 B    0.0%  [            ]    fifo1|       0 B    0.0%  [            ]    link-abs|       0 B    0.0%  [            ]    link-broken|       0 B    0.0%  [            ]    link-dir|       0 B    0.0%  [            ]    link-file|       0 B    0.0%  [            ]    shared-top.bin|       0 B    0.0%  [            ]    sparse.bin
+== tree-d1 rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=76ms| 408.0 KiB  100.0%  [████████████]  .| 104.0 KiB   25.5%  [███         ]    many/| 100.0 KiB   24.5%  [███         ]    f100k.bin|  52.0 KiB   12.7%  [█▌          ]    d/|  36.0 KiB    8.8%  [█           ]    cache/|  32.0 KiB    7.8%  [▉           ]    sub/|  16.0 KiB    3.9%  [▌           ]    hlA/|   8.0 KiB    2.0%  [▎           ]    .hdir/|   8.0 KiB    2.0%  [▎           ]    hlB/|   4.0 KiB    1.0%  [▏           ]    .hidden|   4.0 KiB    1.0%  [▏           ]    a.txt|   4.0 KiB    1.0%  [▏           ]    b.txt|   4.0 KiB    1.0%  [▏           ]    c.log|   4.0 KiB    1.0%  [▏           ]    d.tar.gz|   4.0 KiB    1.0%  [▏           ]    emptydir/|   4.0 KiB    1.0%  [▏           ]    exec.sh|   4.0 KiB    1.0%  [▏           ]    f1.bin|   4.0 KiB    1.0%  [▏           ]    f100.bin|   4.0 KiB    1.0%  [▏           ]    f4k.bin|   4.0 KiB    1.0%  [▏           ]    name with space.bin|   4.0 KiB    1.0%  [▏           ]    noext|       0 B    0.0%  [            ]    f0.bin|       0 B    0.0%  [            ]    fifo1|       0 B    0.0%  [            ]    link-abs|       0 B    0.0%  [            ]    link-broken|       0 B    0.0%  [            ]    link-dir|       0 B    0.0%  [            ]    link-file|       0 B    0.0%  [            ]    shared-top.bin|       0 B    0.0%  [            ]    sparse.bin
+== paths-only rc=0
+ORDER:./many|./f100k.bin|./d|./d/d|./d/d/d|./d/d/d/d|./cache|./d/d/d/d/d|./d/d/d/d/d/d|./sub|./d/d/d/d/d/d/d|./d/d/d/d/d/d/d/d|./cache/big.bin|./d/d/d/d/d/d/d/d/d|./d/d/d/d/d/d/d/d/d/d|./sub/deep|./hlA|./d/d/d/d/d/d/d/d/d/d/d|./.hdir|./sub/F.bin|./d/d/d/d/d/d/d/d/d/d/d/d|./sub/deep/deeper|./hlB|./hlA/shared.bin|./cache/sub|./.hidden|./cache/CACHEDIR.TAG|./a.txt|./b.txt|./c.log|./cache/sub/c.txt|./d.tar.gz|./sub/e.txt|./emptydir|./exec.sh|./f1.bin|./f100.bin|./f4k.bin|./sub/deep/g.txt|./sub/deep/deeper/h.txt|./.hdir/i.txt|./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin|./many/m01.bin|./many/m02.bin|./many/m03.bin|./many/m04.bin|./many/m05.bin|./many/m06.bin|./many/m07.bin|./many/m08.bin|./many/m09.bin|./many/m10.bin|./many/m11.bin|./many/m12.bin|./many/m13.bin|./many/m14.bin|./many/m15.bin|./many/m16.bin|./many/m17.bin|./many/m18.bin|./many/m19.bin|./many/m20.bin|./many/m21.bin|./many/m22.bin|./many/m23.bin|./many/m24.bin|./many/m25.bin|./name with space.bin|./noext|./hlA/only-a.bin|./hlB/only-b.bin|./f0.bin|./fifo1|./link-abs|./link-broken|./link-dir|./link-file|./sparse.bin
+== paths-top3 rc=0
+ORDER:./many|./f100k.bin|./d
+== print0 rc=0
+NUL:./many|./f100k.bin|./d|./d/d|./d/d/d|./d/d/d/d|./cache|./d/d/d/d/d|./d/d/d/d/d/d|./sub|./d/d/d/d/d/d/d|./d/d/d/d/d/d/d/d|./cache/big.bin|./d/d/d/d/d/d/d/d/d|./d/d/d/d/d/d/d/d/d/d|./sub/deep|./hlA|./d/d/d/d/d/d/d/d/d/d/d|./.hdir|./sub/F.bin|./d/d/d/d/d/d/d/d/d/d/d/d|./sub/deep/deeper|./hlB|./hlA/shared.bin|./cache/sub|./.hidden|./cache/CACHEDIR.TAG|./a.txt|./b.txt|./c.log|./cache/sub/c.txt|./d.tar.gz|./sub/e.txt|./emptydir|./exec.sh|./f1.bin|./f100.bin|./f4k.bin|./sub/deep/g.txt|./sub/deep/deeper/h.txt|./.hdir/i.txt|./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin|./many/m01.bin|./many/m02.bin|./many/m03.bin|./many/m04.bin|./many/m05.bin|./many/m06.bin|./many/m07.bin|./many/m08.bin|./many/m09.bin|./many/m10.bin|./many/m11.bin|./many/m12.bin|./many/m13.bin|./many/m14.bin|./many/m15.bin|./many/m16.bin|./many/m17.bin|./many/m18.bin|./many/m19.bin|./many/m20.bin|./many/m21.bin|./many/m22.bin|./many/m23.bin|./many/m24.bin|./many/m25.bin|./name with space.bin|./noext|./hlA/only-a.bin|./hlB/only-b.bin|./f0.bin|./fifo1|./link-abs|./link-broken|./link-dir|./link-file|./sparse.bin
+== json rc=0
+{"root":".","total_bytes":417792,"disk_bytes":417792,"apparent_bytes":1229753,"file_count":53,"symlink_count":4,"dir_count":23,"error_count":0,"scan_ms":73,"top_dirs":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1},{"path":"./d/d","name":"d","kind":"dir","bytes":49152,"disk_bytes":49152,"apparent_bytes":1234,"share_pct":11.76,"items":11,"depth":2},{"path":"./d/d/d","name":"d","kind":"dir","bytes":45056,"disk_bytes":45056,"apparent_bytes":1234,"share_pct":10.78,"items":10,"depth":3},{"path":"./d/d/d/d","name":"d","kind":"dir","bytes":40960,"disk_bytes":40960,"apparent_bytes":1234,"share_pct":9.80,"items":9,"depth":4},{"path":"./cache","name":"cache","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":20143,"share_pct":8.82,"items":4,"depth":1},{"path":"./d/d/d/d/d","name":"d","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":1234,"share_pct":8.82,"items":8,"depth":5},{"path":"./d/d/d/d/d/d","name":"d","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":1234,"share_pct":7.84,"items":7,"depth":6},{"path":"./sub","name":"sub","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":8100,"share_pct":7.84,"items":6,"depth":1},{"path":"./d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":28672,"disk_bytes":28672,"apparent_bytes":1234,"share_pct":6.86,"items":6,"depth":7},{"path":"./d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":24576,"disk_bytes":24576,"apparent_bytes":1234,"share_pct":5.88,"items":5,"depth":8},{"path":"./d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":20480,"disk_bytes":20480,"apparent_bytes":1234,"share_pct":4.90,"items":4,"depth":9},{"path":"./d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1234,"share_pct":3.92,"items":3,"depth":10},{"path":"./sub/deep","name":"deep","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1500,"share_pct":3.92,"items":3,"depth":2},{"path":"./hlA","name":"hlA","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":5300,"share_pct":3.92,"items":2,"depth":1},{"path":"./d/d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":1234,"share_pct":2.94,"items":2,"depth":11},{"path":"./.hdir","name":".hdir","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":20,"share_pct":1.96,"items":1,"depth":1},{"path":"./d/d/d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":1234,"share_pct":1.96,"items":1,"depth":12},{"path":"./sub/deep/deeper","name":"deeper","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":800,"share_pct":1.96,"items":1,"depth":3},{"path":"./hlB","name":"hlB","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":400,"share_pct":1.96,"items":2,"depth":1}],"top_files":[{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./cache/big.bin","name":"big.bin","kind":"file","bytes":20480,"disk_bytes":20480,"apparent_bytes":20000,"share_pct":4.90,"items":1,"depth":2},{"path":"./sub/F.bin","name":"F.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":6000,"share_pct":1.96,"items":1,"depth":2},{"path":"./hlA/shared.bin","name":"shared.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":5000,"share_pct":1.96,"items":1,"depth":2},{"path":"./.hidden","name":".hidden","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./cache/CACHEDIR.TAG","name":"CACHEDIR.TAG","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":43,"share_pct":0.98,"items":1,"depth":2},{"path":"./a.txt","name":"a.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":500,"share_pct":0.98,"items":1,"depth":1},{"path":"./b.txt","name":"b.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1500,"share_pct":0.98,"items":1,"depth":1},{"path":"./c.log","name":"c.log","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":2500,"share_pct":0.98,"items":1,"depth":1},{"path":"./cache/sub/c.txt","name":"c.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":0.98,"items":1,"depth":3},{"path":"./d.tar.gz","name":"d.tar.gz","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":3500,"share_pct":0.98,"items":1,"depth":1},{"path":"./sub/e.txt","name":"e.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":600,"share_pct":0.98,"items":1,"depth":2},{"path":"./exec.sh","name":"exec.sh","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./f1.bin","name":"f1.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.98,"items":1,"depth":1},{"path":"./f100.bin","name":"f100.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":0.98,"items":1,"depth":1},{"path":"./f4k.bin","name":"f4k.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":4096,"share_pct":0.98,"items":1,"depth":1},{"path":"./sub/deep/g.txt","name":"g.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":700,"share_pct":0.98,"items":1,"depth":3},{"path":"./sub/deep/deeper/h.txt","name":"h.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":800,"share_pct":0.98,"items":1,"depth":4},{"path":"./.hdir/i.txt","name":"i.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.98,"items":1,"depth":2},{"path":"./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin","name":"leaf.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1234,"share_pct":0.98,"items":1,"depth":13}],"entries":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1},{"path":"./d/d","name":"d","kind":"dir","bytes":49152,"disk_bytes":49152,"apparent_bytes":1234,"share_pct":11.76,"items":11,"depth":2},{"path":"./d/d/d","name":"d","kind":"dir","bytes":45056,"disk_bytes":45056,"apparent_bytes":1234,"share_pct":10.78,"items":10,"depth":3},{"path":"./d/d/d/d","name":"d","kind":"dir","bytes":40960,"disk_bytes":40960,"apparent_bytes":1234,"share_pct":9.80,"items":9,"depth":4},{"path":"./cache","name":"cache","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":20143,"share_pct":8.82,"items":4,"depth":1},{"path":"./d/d/d/d/d","name":"d","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":1234,"share_pct":8.82,"items":8,"depth":5},{"path":"./d/d/d/d/d/d","name":"d","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":1234,"share_pct":7.84,"items":7,"depth":6},{"path":"./sub","name":"sub","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":8100,"share_pct":7.84,"items":6,"depth":1},{"path":"./d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":28672,"disk_bytes":28672,"apparent_bytes":1234,"share_pct":6.86,"items":6,"depth":7},{"path":"./d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":24576,"disk_bytes":24576,"apparent_bytes":1234,"share_pct":5.88,"items":5,"depth":8},{"path":"./cache/big.bin","name":"big.bin","kind":"file","bytes":20480,"disk_bytes":20480,"apparent_bytes":20000,"share_pct":4.90,"items":1,"depth":2},{"path":"./d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":20480,"disk_bytes":20480,"apparent_bytes":1234,"share_pct":4.90,"items":4,"depth":9},{"path":"./d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1234,"share_pct":3.92,"items":3,"depth":10},{"path":"./sub/deep","name":"deep","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1500,"share_pct":3.92,"items":3,"depth":2},{"path":"./hlA","name":"hlA","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":5300,"share_pct":3.92,"items":2,"depth":1},{"path":"./d/d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":1234,"share_pct":2.94,"items":2,"depth":11},{"path":"./.hdir","name":".hdir","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":20,"share_pct":1.96,"items":1,"depth":1},{"path":"./sub/F.bin","name":"F.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":6000,"share_pct":1.96,"items":1,"depth":2}],"total_entries":78,"truncated":true}
+== json-byext rc=0
+{"root":".","total_bytes":417792,"disk_bytes":417792,"apparent_bytes":1229753,"file_count":53,"symlink_count":4,"dir_count":23,"error_count":0,"scan_ms":3,"top_dirs":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1},{"path":"./d/d","name":"d","kind":"dir","bytes":49152,"disk_bytes":49152,"apparent_bytes":1234,"share_pct":11.76,"items":11,"depth":2},{"path":"./d/d/d","name":"d","kind":"dir","bytes":45056,"disk_bytes":45056,"apparent_bytes":1234,"share_pct":10.78,"items":10,"depth":3},{"path":"./d/d/d/d","name":"d","kind":"dir","bytes":40960,"disk_bytes":40960,"apparent_bytes":1234,"share_pct":9.80,"items":9,"depth":4},{"path":"./cache","name":"cache","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":20143,"share_pct":8.82,"items":4,"depth":1},{"path":"./d/d/d/d/d","name":"d","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":1234,"share_pct":8.82,"items":8,"depth":5},{"path":"./d/d/d/d/d/d","name":"d","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":1234,"share_pct":7.84,"items":7,"depth":6},{"path":"./sub","name":"sub","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":8100,"share_pct":7.84,"items":6,"depth":1},{"path":"./d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":28672,"disk_bytes":28672,"apparent_bytes":1234,"share_pct":6.86,"items":6,"depth":7},{"path":"./d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":24576,"disk_bytes":24576,"apparent_bytes":1234,"share_pct":5.88,"items":5,"depth":8},{"path":"./d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":20480,"disk_bytes":20480,"apparent_bytes":1234,"share_pct":4.90,"items":4,"depth":9},{"path":"./d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1234,"share_pct":3.92,"items":3,"depth":10},{"path":"./sub/deep","name":"deep","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1500,"share_pct":3.92,"items":3,"depth":2},{"path":"./hlA","name":"hlA","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":5300,"share_pct":3.92,"items":2,"depth":1},{"path":"./d/d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":1234,"share_pct":2.94,"items":2,"depth":11},{"path":"./.hdir","name":".hdir","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":20,"share_pct":1.96,"items":1,"depth":1},{"path":"./d/d/d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":1234,"share_pct":1.96,"items":1,"depth":12},{"path":"./sub/deep/deeper","name":"deeper","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":800,"share_pct":1.96,"items":1,"depth":3},{"path":"./hlB","name":"hlB","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":400,"share_pct":1.96,"items":2,"depth":1}],"top_files":[{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./cache/big.bin","name":"big.bin","kind":"file","bytes":20480,"disk_bytes":20480,"apparent_bytes":20000,"share_pct":4.90,"items":1,"depth":2},{"path":"./sub/F.bin","name":"F.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":6000,"share_pct":1.96,"items":1,"depth":2},{"path":"./hlA/shared.bin","name":"shared.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":5000,"share_pct":1.96,"items":1,"depth":2},{"path":"./.hidden","name":".hidden","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./cache/CACHEDIR.TAG","name":"CACHEDIR.TAG","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":43,"share_pct":0.98,"items":1,"depth":2},{"path":"./a.txt","name":"a.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":500,"share_pct":0.98,"items":1,"depth":1},{"path":"./b.txt","name":"b.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1500,"share_pct":0.98,"items":1,"depth":1},{"path":"./c.log","name":"c.log","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":2500,"share_pct":0.98,"items":1,"depth":1},{"path":"./cache/sub/c.txt","name":"c.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":0.98,"items":1,"depth":3},{"path":"./d.tar.gz","name":"d.tar.gz","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":3500,"share_pct":0.98,"items":1,"depth":1},{"path":"./sub/e.txt","name":"e.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":600,"share_pct":0.98,"items":1,"depth":2},{"path":"./exec.sh","name":"exec.sh","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./f1.bin","name":"f1.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.98,"items":1,"depth":1},{"path":"./f100.bin","name":"f100.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":0.98,"items":1,"depth":1},{"path":"./f4k.bin","name":"f4k.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":4096,"share_pct":0.98,"items":1,"depth":1},{"path":"./sub/deep/g.txt","name":"g.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":700,"share_pct":0.98,"items":1,"depth":3},{"path":"./sub/deep/deeper/h.txt","name":"h.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":800,"share_pct":0.98,"items":1,"depth":4},{"path":"./.hdir/i.txt","name":"i.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":20,"share_pct":0.98,"items":1,"depth":2},{"path":"./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin","name":"leaf.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1234,"share_pct":0.98,"items":1,"depth":13}],"entries":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1},{"path":"./d/d","name":"d","kind":"dir","bytes":49152,"disk_bytes":49152,"apparent_bytes":1234,"share_pct":11.76,"items":11,"depth":2},{"path":"./d/d/d","name":"d","kind":"dir","bytes":45056,"disk_bytes":45056,"apparent_bytes":1234,"share_pct":10.78,"items":10,"depth":3},{"path":"./d/d/d/d","name":"d","kind":"dir","bytes":40960,"disk_bytes":40960,"apparent_bytes":1234,"share_pct":9.80,"items":9,"depth":4},{"path":"./cache","name":"cache","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":20143,"share_pct":8.82,"items":4,"depth":1},{"path":"./d/d/d/d/d","name":"d","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":1234,"share_pct":8.82,"items":8,"depth":5},{"path":"./d/d/d/d/d/d","name":"d","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":1234,"share_pct":7.84,"items":7,"depth":6},{"path":"./sub","name":"sub","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":8100,"share_pct":7.84,"items":6,"depth":1},{"path":"./d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":28672,"disk_bytes":28672,"apparent_bytes":1234,"share_pct":6.86,"items":6,"depth":7},{"path":"./d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":24576,"disk_bytes":24576,"apparent_bytes":1234,"share_pct":5.88,"items":5,"depth":8},{"path":"./cache/big.bin","name":"big.bin","kind":"file","bytes":20480,"disk_bytes":20480,"apparent_bytes":20000,"share_pct":4.90,"items":1,"depth":2},{"path":"./d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":20480,"disk_bytes":20480,"apparent_bytes":1234,"share_pct":4.90,"items":4,"depth":9},{"path":"./d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1234,"share_pct":3.92,"items":3,"depth":10},{"path":"./sub/deep","name":"deep","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":1500,"share_pct":3.92,"items":3,"depth":2},{"path":"./hlA","name":"hlA","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":5300,"share_pct":3.92,"items":2,"depth":1},{"path":"./d/d/d/d/d/d/d/d/d/d/d","name":"d","kind":"dir","bytes":12288,"disk_bytes":12288,"apparent_bytes":1234,"share_pct":2.94,"items":2,"depth":11},{"path":"./.hdir","name":".hdir","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":20,"share_pct":1.96,"items":1,"depth":1},{"path":"./sub/F.bin","name":"F.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":6000,"share_pct":1.96,"items":1,"depth":2}],"total_entries":78,"truncated":true,"by_ext":[{"ext":".bin","bytes":270336,"count":38},{"ext":".txt","bytes":28672,"count":7},{"ext":"(no ext)","bytes":8192,"count":7},{"ext":".gz","bytes":4096,"count":1},{"ext":".log","bytes":4096,"count":1},{"ext":".sh","bytes":4096,"count":1},{"ext":".tag","bytes":4096,"count":1}]}
+== byext rc=0
+   4.0 KiB    1.0%        1  .gz
+   4.0 KiB    1.0%        1  .log
+   4.0 KiB    1.0%        1  .sh
+   4.0 KiB    1.0%        1  .tag
+   8.0 KiB    2.0%        7  (no ext)
+  28.0 KiB    6.9%        7  .txt
+ 264.0 KiB   64.7%       38  .bin
+By extension:
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms
+== json-d1 rc=0
+{"root":".","total_bytes":417792,"disk_bytes":417792,"apparent_bytes":1229753,"file_count":53,"symlink_count":4,"dir_count":23,"error_count":0,"scan_ms":4,"top_dirs":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1},{"path":"./cache","name":"cache","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":20143,"share_pct":8.82,"items":4,"depth":1},{"path":"./sub","name":"sub","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":8100,"share_pct":7.84,"items":6,"depth":1},{"path":"./hlA","name":"hlA","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":5300,"share_pct":3.92,"items":2,"depth":1},{"path":"./.hdir","name":".hdir","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":20,"share_pct":1.96,"items":1,"depth":1},{"path":"./hlB","name":"hlB","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":400,"share_pct":1.96,"items":2,"depth":1},{"path":"./emptydir","name":"emptydir","kind":"dir","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":0.98,"items":0,"depth":1}],"top_files":[{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./.hidden","name":".hidden","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./a.txt","name":"a.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":500,"share_pct":0.98,"items":1,"depth":1},{"path":"./b.txt","name":"b.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1500,"share_pct":0.98,"items":1,"depth":1},{"path":"./c.log","name":"c.log","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":2500,"share_pct":0.98,"items":1,"depth":1},{"path":"./d.tar.gz","name":"d.tar.gz","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":3500,"share_pct":0.98,"items":1,"depth":1},{"path":"./exec.sh","name":"exec.sh","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./f1.bin","name":"f1.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.98,"items":1,"depth":1},{"path":"./f100.bin","name":"f100.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":0.98,"items":1,"depth":1},{"path":"./f4k.bin","name":"f4k.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":4096,"share_pct":0.98,"items":1,"depth":1},{"path":"./name with space.bin","name":"name with space.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":777,"share_pct":0.98,"items":1,"depth":1},{"path":"./noext","name":"noext","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":450,"share_pct":0.98,"items":1,"depth":1},{"path":"./f0.bin","name":"f0.bin","kind":"file","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":1},{"path":"./fifo1","name":"fifo1","kind":"other","bytes":0,"disk_bytes":0,"apparent_bytes":0,"share_pct":0.00,"items":1,"depth":1},{"path":"./link-abs","name":"link-abs","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":13,"share_pct":0.00,"items":1,"depth":1},{"path":"./link-broken","name":"link-broken","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":11,"share_pct":0.00,"items":1,"depth":1},{"path":"./link-dir","name":"link-dir","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":3,"share_pct":0.00,"items":1,"depth":1},{"path":"./link-file","name":"link-file","kind":"symlink","bytes":0,"disk_bytes":0,"apparent_bytes":9,"share_pct":0.00,"items":1,"depth":1},{"path":"./sparse.bin","name":"sparse.bin","kind":"file","bytes":0,"disk_bytes":0,"apparent_bytes":1048576,"share_pct":0.00,"items":1,"depth":1}],"entries":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1},{"path":"./cache","name":"cache","kind":"dir","bytes":36864,"disk_bytes":36864,"apparent_bytes":20143,"share_pct":8.82,"items":4,"depth":1},{"path":"./sub","name":"sub","kind":"dir","bytes":32768,"disk_bytes":32768,"apparent_bytes":8100,"share_pct":7.84,"items":6,"depth":1},{"path":"./hlA","name":"hlA","kind":"dir","bytes":16384,"disk_bytes":16384,"apparent_bytes":5300,"share_pct":3.92,"items":2,"depth":1},{"path":"./.hdir","name":".hdir","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":20,"share_pct":1.96,"items":1,"depth":1},{"path":"./hlB","name":"hlB","kind":"dir","bytes":8192,"disk_bytes":8192,"apparent_bytes":400,"share_pct":1.96,"items":2,"depth":1},{"path":"./.hidden","name":".hidden","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./a.txt","name":"a.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":500,"share_pct":0.98,"items":1,"depth":1},{"path":"./b.txt","name":"b.txt","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1500,"share_pct":0.98,"items":1,"depth":1},{"path":"./c.log","name":"c.log","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":2500,"share_pct":0.98,"items":1,"depth":1},{"path":"./d.tar.gz","name":"d.tar.gz","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":3500,"share_pct":0.98,"items":1,"depth":1},{"path":"./emptydir","name":"emptydir","kind":"dir","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":0.98,"items":0,"depth":1},{"path":"./exec.sh","name":"exec.sh","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":10,"share_pct":0.98,"items":1,"depth":1},{"path":"./f1.bin","name":"f1.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1,"share_pct":0.98,"items":1,"depth":1},{"path":"./f100.bin","name":"f100.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":0.98,"items":1,"depth":1},{"path":"./f4k.bin","name":"f4k.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":4096,"share_pct":0.98,"items":1,"depth":1},{"path":"./name with space.bin","name":"name with space.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":777,"share_pct":0.98,"items":1,"depth":1},{"path":"./noext","name":"noext","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":450,"share_pct":0.98,"items":1,"depth":1}],"total_entries":27,"truncated":true}
+== json-file rc=0
+{"root":"f100k.bin","total_bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"file_count":1,"symlink_count":0,"dir_count":0,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":100.00,"items":1,"depth":0}],"entries":[{"path":"f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":100.00,"items":1,"depth":0}],"total_entries":1}
+== minbytes-1k rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms|Largest directories:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)|   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)|   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)|   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)|   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)|   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)|Largest files:| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin|   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin|   4.0 KiB    1.0%  [▏           ]  ./.hidden|   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG|   4.0 KiB    1.0%  [▏           ]  ./a.txt|   4.0 KiB    1.0%  [▏           ]  ./b.txt|   4.0 KiB    1.0%  [▏           ]  ./c.log|   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt|   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz|   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt|   4.0 KiB    1.0%  [▏           ]  ./exec.sh|   4.0 KiB    1.0%  [▏           ]  ./f1.bin|   4.0 KiB    1.0%  [▏           ]  ./f100.bin|   4.0 KiB    1.0%  [▏           ]  ./f4k.bin|   4.0 KiB    1.0%  [▏           ]  ./sub/deep/g.txt|   4.0 KiB    1.0%  [▏           ]  ./sub/deep/deeper/h.txt|   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt|   4.0 KiB    1.0%  [▏           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin
+== minbytes-10k rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms|Largest directories:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|  12.0 KiB    2.9%  [▍           ]  ./d/d/d/d/d/d/d/d/d/d/d/ (2)|Largest files:| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin
+== minbytes-1m rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms
+== minbytes-bad rc=2
+(no stdout)
+--stderr: bdu: invalid size 'abc'
+== threshold-5k rc=0
+408	.
+== threshold-neg rc=2
+(no stdout)
+--stderr: bdu: invalid size '-5K'
+== exclude-bin rc=0
+144	.
+== exclude-sub rc=0
+368	.
+== exclude-multi rc=0
+140	.
+== exclude-caches rc=0
+372	.
+== caches-nocache rc=0
+0	cache
+== onefs rc=0
+408	.
+== kernfs rc=0
+0	/proc
+== deref rc=1
+412	.
+--stderr: bdu: cannot access './link-broken': No such file or directory
+== deref-linkdir rc=0
+32	link-dir
+== linkdir-noderef rc=0
+0	link-dir
+== linkfile rc=0
+0	link-file
+== linkfile-L rc=0
+100	link-file
+== count-links rc=0
+424	.
+== count-links-hl rc=0
+16	hlA
+16	hlB
+== hl-default rc=0
+16	hlA
+8	hlB
+== hl-d1 rc=0
+104	./many
+16	./hlA
+32	./sub
+36	./cache
+4	./emptydir
+408	.
+52	./d
+8	./.hdir
+8	./hlB
+== sparse-a rc=0
+1024	sparse.bin
+== sparse-blocks rc=0
+0	sparse.bin
+== sort-name rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms|Largest directories:|   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)|   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)|   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)| 104.0 KiB   25.5%  [███         ]  ./many/ (25)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)|Largest files:|   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt|   4.0 KiB    1.0%  [▏           ]  ./.hidden|   4.0 KiB    1.0%  [▏           ]  ./a.txt|   4.0 KiB    1.0%  [▏           ]  ./b.txt|   4.0 KiB    1.0%  [▏           ]  ./c.log|   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt|   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz|   4.0 KiB    1.0%  [▏           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin|   4.0 KiB    1.0%  [▏           ]  ./exec.sh|       0 B    0.0%  [            ]  ./f0.bin|   4.0 KiB    1.0%  [▏           ]  ./f1.bin|   4.0 KiB    1.0%  [▏           ]  ./f100.bin| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|   4.0 KiB    1.0%  [▏           ]  ./f4k.bin|       0 B    0.0%  [            ]  ./fifo1|   4.0 KiB    1.0%  [▏           ]  ./hlA/only-a.bin|   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin|   4.0 KiB    1.0%  [▏           ]  ./hlB/only-b.bin
+== sort-count rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms|Largest directories:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)|   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)|   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)|   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)|   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)|   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)|Largest files:|   4.0 KiB    1.0%  [▏           ]  ./.hidden|   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG|   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin|   4.0 KiB    1.0%  [▏           ]  ./a.txt|   4.0 KiB    1.0%  [▏           ]  ./b.txt|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|   4.0 KiB    1.0%  [▏           ]  ./c.log|   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt|   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz|   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt|   4.0 KiB    1.0%  [▏           ]  ./exec.sh|       0 B    0.0%  [            ]  ./f0.bin|   4.0 KiB    1.0%  [▏           ]  ./f1.bin|   4.0 KiB    1.0%  [▏           ]  ./f100.bin| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|   4.0 KiB    1.0%  [▏           ]  ./f4k.bin|       0 B    0.0%  [            ]  ./fifo1|   4.0 KiB    1.0%  [▏           ]  ./sub/deep/g.txt|   4.0 KiB    1.0%  [▏           ]  ./sub/deep/deeper/h.txt|   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt
+== sort-size rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms|Largest directories:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)|   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)|   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)|   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)|   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)|   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)|Largest files:| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin|   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin|   4.0 KiB    1.0%  [▏           ]  ./.hidden|   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG|   4.0 KiB    1.0%  [▏           ]  ./a.txt|   4.0 KiB    1.0%  [▏           ]  ./b.txt|   4.0 KiB    1.0%  [▏           ]  ./c.log|   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt|   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz|   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt|   4.0 KiB    1.0%  [▏           ]  ./exec.sh|   4.0 KiB    1.0%  [▏           ]  ./f1.bin|   4.0 KiB    1.0%  [▏           ]  ./f100.bin|   4.0 KiB    1.0%  [▏           ]  ./f4k.bin|   4.0 KiB    1.0%  [▏           ]  ./sub/deep/g.txt|   4.0 KiB    1.0%  [▏           ]  ./sub/deep/deeper/h.txt|   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt|   4.0 KiB    1.0%  [▏           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin
+== sort-bad rc=2
+(no stdout)
+--stderr: bdu: invalid --sort value 'bogus'; expected size, name, or count
+== threads1 rc=0
+408	.
+== threads0 rc=0
+408	.
+== threads-bad rc=2
+(no stdout)
+--stderr: error: invalid value 'abc' for '--threads <THREADS>': expected a number /  / Usage: bdu [OPTIONS] [PATHS]... /  / For more information, try '--help'.
+== export-stdout rc=0
+[1,0,{"progname":"bdu","progver":"0.1.0","timestamp":1797121212},[{"name":".","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"a.txt","asize":500,"dsize":4096,"mtime":1797121209},{"name":"exec.sh","asize":10,"dsize":4096,"mtime":1797121209},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"leaf.bin","asize":1234,"dsize":4096,"mtime":1797121209}]]]]]]]]]]]],[{"name":"hlB","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"shared.bin","asize":5000,"dsize":8192,"ino":188866,"hlnkc":true,"nlink":3},{"name":"only-b.bin","asize":400,"dsize":4096,"mtime":1797121209}],{"name":"f4k.bin","asize":4096,"dsize":4096,"mtime":1797121209},{"name":"f100k.bin","asize":100000,"dsize":102400,"mtime":1797121209},[{"name":".hdir","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"i.txt","asize":20,"dsize":4096,"mtime":1797121209}],{"name":"f100.bin","asize":100,"dsize":4096,"mtime":1797121209},{"name":"link-dir","asize":3,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"d.tar.gz","asize":3500,"dsize":4096,"mtime":1797121209},[{"name":"many","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"m17.bin","asize":1700,"dsize":4096,"mtime":1797121209},{"name":"m11.bin","asize":1100,"dsize":4096,"mtime":1797121209},{"name":"m16.bin","asize":1600,"dsize":4096,"mtime":1797121209},{"name":"m20.bin","asize":2000,"dsize":4096,"mtime":1797121209},{"name":"m21.bin","asize":2100,"dsize":4096,"mtime":1797121209},{"name":"m18.bin","asize":1800,"dsize":4096,"mtime":1797121209},{"name":"m24.bin","asize":2400,"dsize":4096,"mtime":1797121209},{"name":"m19.bin","asize":1900,"dsize":4096,"mtime":1797121209},{"name":"m03.bin","asize":300,"dsize":4096,"mtime":1797121209},{"name":"m10.bin","asize":1000,"dsize":4096,"mtime":1797121209},{"name":"m09.bin","asize":900,"dsize":4096,"mtime":1797121209},{"name":"m02.bin","asize":200,"dsize":4096,"mtime":1797121209},{"name":"m14.bin","asize":1400,"dsize":4096,"mtime":1797121209},{"name":"m25.bin","asize":2500,"dsize":4096,"mtime":1797121209},{"name":"m06.bin","asize":600,"dsize":4096,"mtime":1797121209},{"name":"m15.bin","asize":1500,"dsize":4096,"mtime":1797121209},{"name":"m01.bin","asize":100,"dsize":4096,"mtime":1797121209},{"name":"m08.bin","asize":800,"dsize":4096,"mtime":1797121209},{"name":"m13.bin","asize":1300,"dsize":4096,"mtime":1797121209},{"name":"m05.bin","asize":500,"dsize":4096,"mtime":1797121209},{"name":"m04.bin","asize":400,"dsize":4096,"mtime":1797121209},{"name":"m22.bin","asize":2200,"dsize":4096,"mtime":1797121209},{"name":"m23.bin","asize":2300,"dsize":4096,"mtime":1797121209},{"name":"m12.bin","asize":1200,"dsize":4096,"mtime":1797121209},{"name":"m07.bin","asize":700,"dsize":4096,"mtime":1797121209}],{"name":"f0.bin","mtime":1797121209},[{"name":"cache","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"CACHEDIR.TAG","asize":43,"dsize":4096,"mtime":1797121209},{"name":"big.bin","asize":20000,"dsize":20480,"mtime":1797121209},[{"name":"sub","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"c.txt","asize":100,"dsize":4096,"mtime":1797121209}]],{"name":".hidden","asize":10,"dsize":4096,"mtime":1797121209},{"name":"fifo1","mtime":1797121209,"notreg":true},{"name":"name with space.bin","asize":777,"dsize":4096,"mtime":1797121209},[{"name":"sub","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"e.txt","asize":600,"dsize":4096,"mtime":1797121209},{"name":"F.bin","asize":6000,"dsize":8192,"mtime":1797121209},[{"name":"deep","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"deeper","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"h.txt","asize":800,"dsize":4096,"mtime":1797121209}],{"name":"g.txt","asize":700,"dsize":4096,"mtime":1797121209}]],{"name":"link-broken","asize":11,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"shared-top.bin","asize":5000,"dsize":8192,"ino":188866,"hlnkc":true,"nlink":3},[{"name":"emptydir","dsize":4096,"mtime":1797121209,"dev":64784}],{"name":"noext","asize":450,"dsize":4096,"mtime":1797121209},{"name":"link-file","asize":9,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"b.txt","asize":1500,"dsize":4096,"mtime":1797121209},{"name":"link-abs","asize":13,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"c.log","asize":2500,"dsize":4096,"mtime":1797121209},{"name":"sparse.bin","asize":1048576,"mtime":1797121209},[{"name":"hlA","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"shared.bin","asize":5000,"dsize":8192,"ino":188866,"hlnkc":true,"nlink":3},{"name":"only-a.bin","asize":300,"dsize":4096,"mtime":1797121209}],{"name":"f1.bin","asize":1,"dsize":4096,"mtime":1797121209}]]
+== export-d1 rc=0
+[1,0,{"progname":"bdu","progver":"0.1.0","timestamp":1797121212},[{"name":".","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"a.txt","asize":500,"dsize":4096,"mtime":1797121209},{"name":"exec.sh","asize":10,"dsize":4096,"mtime":1797121209},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"d","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"leaf.bin","asize":1234,"dsize":4096,"mtime":1797121209}]]]]]]]]]]]],[{"name":"hlB","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"shared.bin","asize":5000,"dsize":8192,"ino":188866,"hlnkc":true,"nlink":3},{"name":"only-b.bin","asize":400,"dsize":4096,"mtime":1797121209}],{"name":"f4k.bin","asize":4096,"dsize":4096,"mtime":1797121209},{"name":"f100k.bin","asize":100000,"dsize":102400,"mtime":1797121209},[{"name":".hdir","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"i.txt","asize":20,"dsize":4096,"mtime":1797121209}],{"name":"f100.bin","asize":100,"dsize":4096,"mtime":1797121209},{"name":"link-dir","asize":3,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"d.tar.gz","asize":3500,"dsize":4096,"mtime":1797121209},[{"name":"many","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"m17.bin","asize":1700,"dsize":4096,"mtime":1797121209},{"name":"m11.bin","asize":1100,"dsize":4096,"mtime":1797121209},{"name":"m16.bin","asize":1600,"dsize":4096,"mtime":1797121209},{"name":"m20.bin","asize":2000,"dsize":4096,"mtime":1797121209},{"name":"m21.bin","asize":2100,"dsize":4096,"mtime":1797121209},{"name":"m18.bin","asize":1800,"dsize":4096,"mtime":1797121209},{"name":"m24.bin","asize":2400,"dsize":4096,"mtime":1797121209},{"name":"m19.bin","asize":1900,"dsize":4096,"mtime":1797121209},{"name":"m03.bin","asize":300,"dsize":4096,"mtime":1797121209},{"name":"m10.bin","asize":1000,"dsize":4096,"mtime":1797121209},{"name":"m09.bin","asize":900,"dsize":4096,"mtime":1797121209},{"name":"m02.bin","asize":200,"dsize":4096,"mtime":1797121209},{"name":"m14.bin","asize":1400,"dsize":4096,"mtime":1797121209},{"name":"m25.bin","asize":2500,"dsize":4096,"mtime":1797121209},{"name":"m06.bin","asize":600,"dsize":4096,"mtime":1797121209},{"name":"m15.bin","asize":1500,"dsize":4096,"mtime":1797121209},{"name":"m01.bin","asize":100,"dsize":4096,"mtime":1797121209},{"name":"m08.bin","asize":800,"dsize":4096,"mtime":1797121209},{"name":"m13.bin","asize":1300,"dsize":4096,"mtime":1797121209},{"name":"m05.bin","asize":500,"dsize":4096,"mtime":1797121209},{"name":"m04.bin","asize":400,"dsize":4096,"mtime":1797121209},{"name":"m22.bin","asize":2200,"dsize":4096,"mtime":1797121209},{"name":"m23.bin","asize":2300,"dsize":4096,"mtime":1797121209},{"name":"m12.bin","asize":1200,"dsize":4096,"mtime":1797121209},{"name":"m07.bin","asize":700,"dsize":4096,"mtime":1797121209}],{"name":"f0.bin","mtime":1797121209},[{"name":"cache","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"CACHEDIR.TAG","asize":43,"dsize":4096,"mtime":1797121209},{"name":"big.bin","asize":20000,"dsize":20480,"mtime":1797121209},[{"name":"sub","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"c.txt","asize":100,"dsize":4096,"mtime":1797121209}]],{"name":".hidden","asize":10,"dsize":4096,"mtime":1797121209},{"name":"fifo1","mtime":1797121209,"notreg":true},{"name":"name with space.bin","asize":777,"dsize":4096,"mtime":1797121209},[{"name":"sub","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"e.txt","asize":600,"dsize":4096,"mtime":1797121209},{"name":"F.bin","asize":6000,"dsize":8192,"mtime":1797121209},[{"name":"deep","dsize":4096,"mtime":1797121209,"dev":64784},[{"name":"deeper","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"h.txt","asize":800,"dsize":4096,"mtime":1797121209}],{"name":"g.txt","asize":700,"dsize":4096,"mtime":1797121209}]],{"name":"link-broken","asize":11,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"shared-top.bin","asize":5000,"dsize":8192,"ino":188866,"hlnkc":true,"nlink":3},[{"name":"emptydir","dsize":4096,"mtime":1797121209,"dev":64784}],{"name":"noext","asize":450,"dsize":4096,"mtime":1797121209},{"name":"link-file","asize":9,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"b.txt","asize":1500,"dsize":4096,"mtime":1797121209},{"name":"link-abs","asize":13,"mtime":1797121209,"notreg":true,"symlink":true},{"name":"c.log","asize":2500,"dsize":4096,"mtime":1797121209},{"name":"sparse.bin","asize":1048576,"mtime":1797121209},[{"name":"hlA","dsize":4096,"mtime":1797121209,"dev":64784},{"name":"shared.bin","asize":5000,"dsize":8192,"ino":188866,"hlnkc":true,"nlink":3},{"name":"only-a.bin","asize":300,"dsize":4096,"mtime":1797121209}],{"name":"f1.bin","asize":1,"dsize":4096,"mtime":1797121209}]]
+== readonly rc=0
+408	.
+== notui rc=0
+   4.0 KiB    1.0%  [▏           ]  ./.hdir/i.txt
+   4.0 KiB    1.0%  [▏           ]  ./.hidden
+   4.0 KiB    1.0%  [▏           ]  ./a.txt
+   4.0 KiB    1.0%  [▏           ]  ./b.txt
+   4.0 KiB    1.0%  [▏           ]  ./c.log
+   4.0 KiB    1.0%  [▏           ]  ./cache/CACHEDIR.TAG
+   4.0 KiB    1.0%  [▏           ]  ./cache/sub/c.txt
+   4.0 KiB    1.0%  [▏           ]  ./d.tar.gz
+   4.0 KiB    1.0%  [▏           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/leaf.bin
+   4.0 KiB    1.0%  [▏           ]  ./emptydir/ (0)
+   4.0 KiB    1.0%  [▏           ]  ./exec.sh
+   4.0 KiB    1.0%  [▏           ]  ./f1.bin
+   4.0 KiB    1.0%  [▏           ]  ./f100.bin
+   4.0 KiB    1.0%  [▏           ]  ./f4k.bin
+   4.0 KiB    1.0%  [▏           ]  ./sub/deep/deeper/h.txt
+   4.0 KiB    1.0%  [▏           ]  ./sub/deep/g.txt
+   4.0 KiB    1.0%  [▏           ]  ./sub/e.txt
+   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./cache/sub/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./d/d/d/d/d/d/d/d/d/d/d/d/ (1)
+   8.0 KiB    2.0%  [▎           ]  ./hlA/shared.bin
+   8.0 KiB    2.0%  [▎           ]  ./hlB/ (2)
+   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+   8.0 KiB    2.0%  [▎           ]  ./sub/deep/deeper/ (1)
+  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)
+  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)
+  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin
+  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)
+  36.0 KiB    8.8%  [█           ]  ./cache/ (4)
+ 100.0 KiB   24.5%  [███         ]  ./f100k.bin
+ 104.0 KiB   25.5%  [███         ]  ./many/ (25)
+Largest directories:
+Largest files:
+bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=3ms
+== bad-opt rc=2
+(no stdout)
+--stderr: error: unexpected argument '--bogus-opt' found /  /   tip: to pass '--bogus-opt' as a value, use '-- --bogus-opt' /  / Usage: bdu [OPTIONS] [PATHS]... /  / For more information, try '--help'.
+== dashdash rc=2
+(no stdout)
+--stderr: bdu: -hidden: No such file or directory
+== version rc=0
+bdu 0.1.1
+== version-long rc=0
+bdu 0.1.1
+== help rc=0
+      --allow-downgrade   with --self-update: permit a target older than this build
+      --check             with --self-update: report what would change, write nothing
+      --help              show this help
+      --sort KEY          order ranked rows by size, name, or count
+      --version X.Y.Z     with --self-update: install exactly X.Y.Z
+  --by-ext                include breakdown by file extension
+  --exclude-caches        skip directories containing CACHEDIR.TAG
+  --exclude-kernfs        skip virtual kernel filesystems (/proc, /sys, /dev)
+  --flat                  single ranked list of dirs and files
+  --json                  emit compact structured JSON summary
+  --min-bytes SIZE        only show entries >= SIZE (e.g. 10M, 1.5G)
+  --no-tui                force non-interactive summary on a TTY
+  --paths-only            print matching paths only (largest first)
+  --self-update           replace this binary with the latest released build
+  --si                    use decimal SI units (KB/MB/GB)
+  --top N                 show top N entries (default 20; unlimited for --tree/--paths-only/-0)
+  --tree                  indented tree with subcell Unicode bars
+  -0, --print0            NUL-delimited paths (implies --paths-only)
+  -E, --exclude GLOB      exclude entries matching GLOB (repeatable)
+  -L, --dereference       follow symlinks (operands and file links)
+  -V, --version           show version
+  -a, --apparent          use apparent file sizes instead of disk blocks
+  -b                      apparent bytes, block size 1 (du -b)
+  -c, --total             add a grand total line (du-style)
+  -d, --max-depth N       limit output depth to N levels
+  -f, --import-file FILE  import ncdu JSON v1 (`-` for stdin)
+  -h, --human-readable    human sizes (du -h); implies the ranked view
+  -j, --threads N         worker threads for parallel scan (0 = auto)
+  -k                      print 1K blocks (du-style)
+  -l, --count-links       count hard links once per name instead of once per inode
+  -m                      print 1M blocks (du-style)
+  -o, --export-json FILE  export ncdu JSON v1 (`-` for stdout)
+  -r, --read-only         disable delete in interactive TUI
+  -s, --summarize         print one total line per path (du-style)
+  -t, --threshold SIZE    only print entries >= SIZE
+  -x, --one-file-system   do not cross filesystem boundaries
+`--self-update` verifies the published SHA-256 and the new binary before replacing this one, and
+bdu 0.1.1 — fast pure-Blood disk usage analyzer
+refuses (exit 2) an install a package manager owns instead of clobbering it.
+usage: bdu [OPTIONS] [PATH...]
+== si-h rc=0
+417K	.
+== apparent-b rc=0
+1048576	sparse.bin
+== deep-sum rc=0
+52	d
+== deep-d3 rc=0
+40	d/d/d/d
+44	d/d/d
+48	d/d
+52	d
+== many-top10 rc=0
+ORDER:bdu: many  total=104.0 KiB (disk; apparent=31.7 KiB)  files=25 dirs=1 errors=0 scan=0ms|Largest files:|   4.0 KiB    3.8%  [▌           ]  many/m01.bin|   4.0 KiB    3.8%  [▌           ]  many/m02.bin|   4.0 KiB    3.8%  [▌           ]  many/m03.bin|   4.0 KiB    3.8%  [▌           ]  many/m04.bin|   4.0 KiB    3.8%  [▌           ]  many/m05.bin|   4.0 KiB    3.8%  [▌           ]  many/m06.bin|   4.0 KiB    3.8%  [▌           ]  many/m07.bin|   4.0 KiB    3.8%  [▌           ]  many/m08.bin|   4.0 KiB    3.8%  [▌           ]  many/m09.bin|   4.0 KiB    3.8%  [▌           ]  many/m10.bin
+== many-paths rc=0
+ORDER:many/m01.bin|many/m02.bin|many/m03.bin|many/m04.bin|many/m05.bin|many/m06.bin|many/m07.bin|many/m08.bin|many/m09.bin|many/m10.bin|many/m11.bin|many/m12.bin|many/m13.bin|many/m14.bin|many/m15.bin|many/m16.bin|many/m17.bin|many/m18.bin|many/m19.bin|many/m20.bin|many/m21.bin|many/m22.bin|many/m23.bin|many/m24.bin|many/m25.bin
+== json-top rc=0
+{"root":".","total_bytes":417792,"disk_bytes":417792,"apparent_bytes":1229753,"file_count":53,"symlink_count":4,"dir_count":23,"error_count":0,"scan_ms":3,"top_dirs":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./d","name":"d","kind":"dir","bytes":53248,"disk_bytes":53248,"apparent_bytes":1234,"share_pct":12.75,"items":12,"depth":1}],"top_files":[{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1},{"path":"./cache/big.bin","name":"big.bin","kind":"file","bytes":20480,"disk_bytes":20480,"apparent_bytes":20000,"share_pct":4.90,"items":1,"depth":2}],"entries":[{"path":"./many","name":"many","kind":"dir","bytes":106496,"disk_bytes":106496,"apparent_bytes":32500,"share_pct":25.49,"items":25,"depth":1},{"path":"./f100k.bin","name":"f100k.bin","kind":"file","bytes":102400,"disk_bytes":102400,"apparent_bytes":100000,"share_pct":24.51,"items":1,"depth":1}],"total_entries":78,"truncated":true}
+== flat-minbytes rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=2ms|Top entries:| 104.0 KiB   25.5%  [███         ]  ./many/ (25)| 100.0 KiB   24.5%  [███         ]  ./f100k.bin|  52.0 KiB   12.7%  [█▌          ]  ./d/ (12)|  48.0 KiB   11.8%  [█▍          ]  ./d/d/ (11)|  44.0 KiB   10.8%  [█▎          ]  ./d/d/d/ (10)|  40.0 KiB    9.8%  [█▏          ]  ./d/d/d/d/ (9)|  36.0 KiB    8.8%  [█           ]  ./cache/ (4)|  36.0 KiB    8.8%  [█           ]  ./d/d/d/d/d/ (8)|  32.0 KiB    7.8%  [▉           ]  ./d/d/d/d/d/d/ (7)|  32.0 KiB    7.8%  [▉           ]  ./sub/ (6)|  28.0 KiB    6.9%  [▉           ]  ./d/d/d/d/d/d/d/ (6)|  24.0 KiB    5.9%  [▊           ]  ./d/d/d/d/d/d/d/d/ (5)|  20.0 KiB    4.9%  [▋           ]  ./cache/big.bin|  20.0 KiB    4.9%  [▋           ]  ./d/d/d/d/d/d/d/d/d/ (4)|  16.0 KiB    3.9%  [▌           ]  ./d/d/d/d/d/d/d/d/d/d/ (3)|  16.0 KiB    3.9%  [▌           ]  ./sub/deep/ (3)|  16.0 KiB    3.9%  [▌           ]  ./hlA/ (2)|  12.0 KiB    2.9%  [▍           ]  ./d/d/d/d/d/d/d/d/d/d/d/ (2)|   8.0 KiB    2.0%  [▎           ]  ./.hdir/ (1)|   8.0 KiB    2.0%  [▎           ]  ./sub/F.bin
+== tree-top rc=0
+ORDER:bdu: .  total=408.0 KiB (disk; apparent=1.2 MiB)  files=53 symlinks=4 dirs=23 errors=0 scan=1ms| 408.0 KiB  100.0%  [████████████]  .| 104.0 KiB   25.5%  [███         ]    many/|   4.0 KiB    1.0%  [▏           ]      m01.bin

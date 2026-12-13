@@ -1,0 +1,24 @@
+ARGS [] rc 0
+   4.0 KiB   10.0%  [█▎          ]  ./a\x7fb.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a�b.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a�b.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a�b.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a b.bin
+   4.0 KiB   10.0%  [█▎          ]  ./aéb.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a中b.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a😀b.bin
+   4.0 KiB   10.0%  [█▎          ]  ./a�b.bin
+ARGS ['--json'] rc 0
+{"root":".","total_bytes":40960,"disk_bytes":40960,"apparent_bytes":9036,"file_count":9,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"./ab.bin","name":"ab.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1008,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1001,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1002,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1000,"share_pct":10.00,"items":1,"depth":1},{"path":"./a b.bin","name":"a b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1006,"share_pct":10.00,"items":1,"depth":1},{"path":"./aéb.bin","name":"aéb.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1004,"share_pct":10.00,"items":1,"depth":1},{"path":"./a中b.bin","name":"a中b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1005,"share_pct":10.00,"items":1,"depth":1},{"path":"./a😀b.bin","name":"a😀b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1007,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1003,"share_pct":10.00,"items":1,"depth":1}],"entries":[{"path":"./ab.bin","name":"ab.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1008,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1001,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1002,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1000,"share_pct":10.00,"items":1,"depth":1},{"path":"./a b.bin","name":"a b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1006,"share_pct":10.00,"items":1,"depth":1},{"path":"./aéb.bin","name":"aéb.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1004,"share_pct":10.00,"items":1,"depth":1},{"path":"./a中b.bin","name":"a中b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1005,"share_pct":10.00,"items":1,"depth":1},{"path":"./a😀b.bin","name":"a😀b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1007,"share_pct":10.00,"items":1,"depth":1},{"path":"./a�b.bin","name":"a�b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":1003,"share_pct":10.00,"items":1,"depth":1}],"total_entries":9}
+ARGS ['-o', '-'] rc 0
+[1,0,{"progname":"P","progver":"0.1.0","timestamp":0},[{"name":".","dsize":4096,"mtime":0,"dev":0},{"name":"a�b.bin","asize":1003,"dsize":4096,"mtime":0},{"name":"a�b.bin","asize":1001,"dsize":4096,"mtime":0},{"name":"a�b.bin","asize":1000,"dsize":4096,"mtime":0},{"name":"a b.bin","asize":1006,"dsize":4096,"mtime":0},{"name":"aéb.bin","asize":1004,"dsize":4096,"mtime":0},{"name":"a中b.bin","asize":1005,"dsize":4096,"mtime":0},{"name":"ab.bin","asize":1008,"dsize":4096,"mtime":0},{"name":"a�b.bin","asize":1002,"dsize":4096,"mtime":0},{"name":"a😀b.bin","asize":1007,"dsize":4096,"mtime":0}]]
+ARGS ['--tree'] rc 0
+   4.0 KiB   10.0%  [█▎          ]    a\x7fb.bin
+   4.0 KiB   10.0%  [█▎          ]    a�b.bin
+   4.0 KiB   10.0%  [█▎          ]    a�b.bin
+   4.0 KiB   10.0%  [█▎          ]    a�b.bin
+   4.0 KiB   10.0%  [█▎          ]    a b.bin
+   4.0 KiB   10.0%  [█▎          ]    aéb.bin
+   4.0 KiB   10.0%  [█▎          ]    a中b.bin
+   4.0 KiB   10.0%  [█▎          ]    a😀b.bin
+   4.0 KiB   10.0%  [█▎          ]    a�b.bin

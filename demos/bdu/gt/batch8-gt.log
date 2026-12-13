@@ -1,0 +1,260 @@
+== flat-top0 rc=0
+OUT:P: .  total=36.0 KiB (disk; apparent=12.6 KiB)  files=6 symlinks=3 dirs=2 errors=0 scan=Xms
+
+ERR:
+== ranked-top0 rc=0
+OUT:P: .  total=36.0 KiB (disk; apparent=12.6 KiB)  files=6 symlinks=3 dirs=2 errors=0 scan=Xms
+
+ERR:
+== byext-top0 rc=0
+OUT:P: .  total=36.0 KiB (disk; apparent=12.6 KiB)  files=6 symlinks=3 dirs=2 errors=0 scan=Xms
+
+ERR:
+== paths-top0 rc=0
+OUT:
+ERR:
+== deref-excl-broken rc=0
+OUT:36	.
+
+ERR:
+== deref-excl-glob rc=0
+OUT:36	.
+
+ERR:
+== export-dir rc=2
+OUT:
+ERR:P: /tmp: Is a directory
+
+== import-dir rc=2
+OUT:
+ERR:P: /tmp: Is a directory
+
+== export-nodir rc=2
+OUT:
+ERR:P: /nonexistent-dir-xyz/x.json: No such file or directory
+
+== deref-broken-json rc=2
+OUT:{"root":"link-broken","error":"No such file or directory","total_bytes":0,"disk_bytes":0,"apparent_bytes":0,"file_count":0,"symlink_count":0,"dir_count":0,"error_count":1,"scan_ms":0,"top_dirs":[],"top_files":[],"entries":[],"total_entries":0}
+
+ERR:
+== deref-broken-ranked rc=2
+OUT:
+ERR:P: link-broken: No such file or directory
+
+== deref-broken-du rc=2
+OUT:
+ERR:P: link-broken: No such file or directory
+
+== top-neg rc=2
+OUT:
+ERR:error: invalid value '-1' for '--top <TOP>': expected a number
+
+Usage: P [OPTIONS] [PATHS]...
+
+For more information, try '--help'.
+
+== top-abc rc=2
+OUT:
+ERR:error: invalid value 'abc' for '--top <TOP>': expected a number
+
+Usage: P [OPTIONS] [PATHS]...
+
+For more information, try '--help'.
+
+== depth-neg rc=2
+OUT:
+ERR:error: invalid value '-1' for '--max-depth <MAX_DEPTH>': expected a number
+
+Usage: P [OPTIONS] [PATHS]...
+
+For more information, try '--help'.
+
+== minbytes-neg rc=2
+OUT:
+ERR:P: invalid size '-5'
+
+== minbytes-4K rc=0
+OUT:36	.
+
+ERR:
+== minbytes-1M rc=0
+OUT:
+ERR:
+== minbytes-B rc=0
+OUT:36	.
+
+ERR:
+== minbytes-float rc=0
+OUT:36	.
+
+ERR:
+== multi-missing rc=2
+OUT:
+ERR:P: missing-xyz: No such file or directory
+
+== multi-missing-first rc=2
+OUT:
+ERR:P: missing-xyz: No such file or directory
+
+== linkfile-du rc=0
+OUT:0	link-file
+
+ERR:
+== linkfile-L-du rc=0
+OUT:8	link-file
+
+ERR:
+== linkdir-export rc=0
+OUT:[1,0,{"progname":"P","progver":"0.1.0","timestamp":0},[{"name":"."},{"name":"link-dir","asize":2,"mtime":0,"notreg":true,"symlink":true}]]
+
+ERR:
+== byext-ctl rc=0
+OUT:P: .  total=36.0 KiB (disk; apparent=12.6 KiB)  files=6 symlinks=3 dirs=2 errors=0 scan=Xms
+
+By extension:
+  12.0 KiB   33.3%        2  .bin
+   4.0 KiB   11.1%        1  .ctl\x01ext
+   4.0 KiB   11.1%        1  .json
+   4.0 KiB   11.1%        1  .t\tb
+   4.0 KiB   11.1%        1  .txt
+       0 B    0.0%        3  (no ext)
+
+ERR:
+== import-reexport rc=0
+OUT:[1,0,{"progname":"P","progver":"0.1.0","timestamp":0},[{"name":"root\tdir","dsize":4096,"dev":0},{"name":"a.bin","asize":5000,"dsize":8192},{"name":"sub","dsize":4096},{"name":"b.bin","asize":100,"dsize":4096}]]
+
+ERR:
+== import-du rc=0
+OUT:20	root	dir
+
+ERR:
+== import-paths rc=0
+OUT:root	dir/a.bin
+root	dir/b.bin
+root	dir/sub
+
+ERR:
+== import-byext rc=0
+OUT:P: root\tdir  total=20.0 KiB (disk; apparent=5.0 KiB)  files=3 dirs=1 errors=0 scan=Xms
+
+By extension:
+  12.0 KiB   60.0%        2  .bin
+   4.0 KiB   20.0%        1  (no ext)
+
+ERR:
+== import-tree rc=0
+OUT:P: root\tdir  total=20.0 KiB (disk; apparent=5.0 KiB)  files=3 dirs=1 errors=0 scan=Xms
+
+  20.0 KiB  100.0%  [████████████]  root\tdir
+   8.0 KiB   40.0%  [████▊       ]    a.bin
+   4.0 KiB   20.0%  [██▍         ]    b.bin
+   4.0 KiB   20.0%  [██▍         ]    sub
+
+ERR:
+== import-json rc=0
+OUT:{"root":"root\tdir","total_bytes":20480,"disk_bytes":20480,"apparent_bytes":5100,"file_count":3,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"root\tdir/a.bin","name":"a.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":5000,"share_pct":40.00,"items":1,"depth":1},{"path":"root\tdir/b.bin","name":"b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":20.00,"items":1,"depth":1},{"path":"root\tdir/sub","name":"sub","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":20.00,"items":1,"depth":1}],"entries":[{"path":"root\tdir/a.bin","name":"a.bin","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":5000,"share_pct":40.00,"items":1,"depth":1},{"path":"root\tdir/b.bin","name":"b.bin","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":100,"share_pct":20.00,"items":1,"depth":1},{"path":"root\tdir/sub","name":"sub","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":20.00,"items":1,"depth":1}],"total_entries":3}
+
+ERR:
+== imp-rootleaf-emptyname rc=2
+OUT:
+ERR:P: ncdu parse error at byte 29: non-empty entry name
+
+== imp-rootleaf-emptyname-json rc=2
+OUT:
+ERR:P: ncdu parse error at byte 29: non-empty entry name
+
+== imp-rootleaf-nulname rc=2
+OUT:
+ERR:P: ncdu parse error at byte 27: entry name without NUL byte
+
+== imp-rootleaf-nulname-json rc=2
+OUT:
+ERR:P: ncdu parse error at byte 27: entry name without NUL byte
+
+== imp-rootleaf-noname rc=2
+OUT:
+ERR:P: ncdu parse error at byte 10: non-empty entry name
+
+== imp-rootleaf-noname-json rc=2
+OUT:
+ERR:P: ncdu parse error at byte 10: non-empty entry name
+
+== imp-dup-names rc=0
+OUT:P: r  total=16.0 KiB (disk; apparent=0 B)  files=2 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   8.0 KiB   50.0%  [██████      ]  r/x
+   4.0 KiB   25.0%  [███         ]  r/x
+
+ERR:
+== imp-dup-names-json rc=0
+OUT:{"root":"r","total_bytes":16384,"disk_bytes":16384,"apparent_bytes":0,"file_count":2,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"r/x","name":"x","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1},{"path":"r/x","name":"x","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":25.00,"items":1,"depth":1}],"entries":[{"path":"r/x","name":"x","kind":"file","bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1},{"path":"r/x","name":"x","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":25.00,"items":1,"depth":1}],"total_entries":2}
+
+ERR:
+== imp-name-slash rc=0
+OUT:P: r  total=8.0 KiB (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   4.0 KiB   50.0%  [██████      ]  r/a/b
+
+ERR:
+== imp-name-slash-json rc=0
+OUT:{"root":"r","total_bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"file_count":1,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"r/a/b","name":"a/b","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"entries":[{"path":"r/a/b","name":"a/b","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"total_entries":1}
+
+ERR:
+== imp-name-dotdot rc=0
+OUT:P: r  total=8.0 KiB (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   4.0 KiB   50.0%  [██████      ]  r/..
+
+ERR:
+== imp-name-dotdot-json rc=0
+OUT:{"root":"r","total_bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"file_count":1,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"r/..","name":"..","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"entries":[{"path":"r/..","name":"..","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"total_entries":1}
+
+ERR:
+== imp-name-trailslash rc=0
+OUT:P: r  total=8.0 KiB (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   4.0 KiB   50.0%  [██████      ]  r/d/
+
+ERR:
+== imp-name-trailslash-json rc=0
+OUT:{"root":"r","total_bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"file_count":1,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"r/d/","name":"d/","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"entries":[{"path":"r/d/","name":"d/","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"total_entries":1}
+
+ERR:
+== imp-name-dot rc=0
+OUT:P: r  total=8.0 KiB (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   4.0 KiB   50.0%  [██████      ]  r/.
+
+ERR:
+== imp-name-dot-json rc=0
+OUT:{"root":"r","total_bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"file_count":1,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"r/.","name":".","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"entries":[{"path":"r/.","name":".","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"total_entries":1}
+
+ERR:
+== imp-rootname-ctl rc=0
+OUT:P: a\x01b  total=8.0 KiB (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   4.0 KiB   50.0%  [██████      ]  a\x01b/x
+
+ERR:
+== imp-rootname-ctl-json rc=0
+OUT:{"root":"a\u0001b","total_bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"file_count":1,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"a\u0001b/x","name":"x","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"entries":[{"path":"a\u0001b/x","name":"x","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"total_entries":1}
+
+ERR:
+== imp-name-fffd rc=0
+OUT:P: r  total=8.0 KiB (disk; apparent=0 B)  files=1 dirs=1 errors=0 scan=Xms
+
+Largest files:
+   4.0 KiB   50.0%  [██████      ]  r/�
+
+ERR:
+== imp-name-fffd-json rc=0
+OUT:{"root":"r","total_bytes":8192,"disk_bytes":8192,"apparent_bytes":0,"file_count":1,"symlink_count":0,"dir_count":1,"error_count":0,"scan_ms":0,"top_dirs":[],"top_files":[{"path":"r/�","name":"�","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"entries":[{"path":"r/�","name":"�","kind":"file","bytes":4096,"disk_bytes":4096,"apparent_bytes":0,"share_pct":50.00,"items":1,"depth":1}],"total_entries":1}
+
+ERR:
+BATCH8DONE
