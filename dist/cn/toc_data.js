@@ -1028,6 +1028,11 @@ var TOC = [
     "t": "当前局限与路线图状态",
     "f": "content/08_faq/05_limitations_roadmap.html",
     "c": []
+   },
+   {
+    "t": "SCI / SLA 漏洞账页",
+    "f": "content/08_faq/06_vulnerability_ledger.html",
+    "c": []
    }
   ]
  },

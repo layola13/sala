@@ -1033,6 +1033,11 @@ var TOC = [
     "t": "Current Limitations and Roadmap Status",
     "f": "content/08_faq/05_limitations_roadmap.html",
     "c": []
+   },
+   {
+    "t": "SCI / SLA Vulnerability Ledger",
+    "f": "content/08_faq/06_vulnerability_ledger.html",
+    "c": []
    }
   ]
  },
