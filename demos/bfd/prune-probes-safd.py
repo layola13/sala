@@ -27,10 +27,14 @@ CASES = [
     ("P8 prune-off min-depth", ["--min-depth", "2", "needle"]),
     ("P9 prune-on no pattern", ["--prune"]),
     ("P10 prune-off exclude interplay", ["-E", "skipme", "needle"]),
+    ("P11 prune-on empty-type prune interplay", ["--prune", "-t", "e", "skipme"]),
+    ("P12 prune-off max-results cap interplay", ["--max-results", "2", "needle"]),
+    ("P13 prune-on case-insensitive pattern", ["--prune", "-i", "SKIPME"]),
+    ("P14 prune-off changed-within filter", ["--changed-within", "1d", "needle"]),
 ]
 
 def build_tree(root):
-    for d in ["keep/deep", "skipme/inner", "other"]:
+    for d in ["keep/deep", "skipme/inner", "skipme/empty_inner", "other", "emptydir"]:
         os.makedirs(os.path.join(root, d))
     files = {
         "keep/needle.txt": "x" * 64,
