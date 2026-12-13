@@ -544,6 +544,9 @@ static const char *const lit_table[] = {
     "I/O read error\n",
     "/dev/stdout",
     "/dev/stderr",
+    "syntax error: extra ), bailing out",
+    "syntax error after pattern, bailing out",
+    "syntax error in range rule, bailing out",
 };
 
 const char *lit(int id)

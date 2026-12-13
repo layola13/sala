@@ -204,6 +204,56 @@ B('concat-shared', r'BEGIN{s="abc"; a=s; s=s "x"; print a, s}')
 B('concat-field', r'{s=$2 "!"; print s, $2}', b'a b\n')
 B('concat-num-right', r'BEGIN{s="v"; for(i=1;i<=100;i++) s=s i; print length(s), substr(s,1,5)}')
 B('concat-self-num', r'BEGIN{s=1; s=s s; print s}')
+# computed negative zero: printf float conversions keep the sign bit
+# (muse 52772); print/%s/concat and integer conversions normalize to 0
+for nm, prog in [
+ ('nz-mul-g', r'BEGIN{x=0*-1; printf "%g|%f|%e\n", x, x, x}'),
+ ('nz-mul2-g', r'BEGIN{x=-1*0; printf "%g\n", x}'),
+ ('nz-div-g', r'BEGIN{x=0/-1; printf "%g\n", x}'),
+ ('nz-mul1', r'BEGIN{x=0*-1; printf "%g\n", x*1}'),
+ ('nz-div1', r'BEGIN{x=0*-1; printf "%g\n", x/1}'),
+ ('nz-a', r'BEGIN{x=0*-1; printf "%a\n", x}'),
+ ('nz-width', r'BEGIN{x=0*-1; printf "%5.1f|\n", x}'),
+ ('nz-prec0', r'BEGIN{x=0*-1; printf "%.0f\n", x}'),
+ ('nz-plus', r'BEGIN{x=0*-1; printf "%+d|% d|%+g\n", x, x, x}'),
+ ('nz-sprintf', r'BEGIN{x=0*-1; s=sprintf("%g", x); print s}'),
+ ('nz-print', r'BEGIN{x=0*-1; print x}'),
+ ('nz-str', r'BEGIN{x=0*-1; printf "%s\n", x}'),
+ ('nz-concat', r'BEGIN{x=0*-1; print x ""}'),
+ ('nz-add0', r'BEGIN{x=0*-1; y=x+0; printf "%g\n", y}'),
+ ('nz-lit', r'BEGIN{printf "%g\n", -0}'),
+ ('nz-unary', r'BEGIN{x=0; printf "%g\n", -x}'),
+ ('nz-neg04', r'BEGIN{x=-0.4; printf "%.0f\n", x}'),
+ ('nz-int', r'BEGIN{x=0*-1; printf "%d\n", x}'),
+]: B(nm, prog)
+
+# extra right paren: stray ')' after a complete statement reports
+# extra ) (muse 52772); ')' where a statement or operand is expected
+# stays illegal statement
+for nm, prog in [
+ ('xp-print', r'BEGIN{print 1)}'),
+ ('xp-assign', r'BEGIN{x=(1))}'),
+ ('xp-paren', r'BEGIN{print (1))}'),
+ ('xp-call', r'BEGIN{print length(1))}'),
+ ('xp-list', r'BEGIN{print (1,2))}'),
+ ('xp-nested', r'BEGIN{{print 1)}}'),
+ ('xp-while', r'BEGIN{while(0) print 1)}'),
+ ('xp-if', r'BEGIN{if(1) print 1)}'),
+ ('xp-do', r'BEGIN{do print 1; while(0))}'),
+ ('xp-action', r'{print 1)}'),
+ ('xp-stmt-start', r'BEGIN{)}'),
+ ('xp-operand', r'BEGIN{x=1+)}'),
+ ('xp-comma', r'BEGIN{print 1,)}'),
+ ('xp-semi', r'BEGIN{print 1;)}'),
+ ('xp-ifcond', r'BEGIN{if (1)) print 1}'),
+ ('xp-for', r'BEGIN{for(i=0;i<1;i++)) print i}'),
+ ('xp-prog', r')'),
+ ('xp-pattern', r'x==1)'),
+ ('xp-pattern-brace', r'x==1 }'),
+ ('xp-range', r'x==1,2,3'),
+ ('xp-range-paren', r'1,2)'),
+]: B(nm, prog)
+
 def main():
     fails = []
     for name, args, inp, env in CASES:

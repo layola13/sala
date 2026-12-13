@@ -3490,7 +3490,11 @@ fn parse_block(st: ptr) -> u64 {
             break;
         };
         if st_get(st, 140) != 0 { continue; };
-        syn_err(st, 8);
+        if tok_is_op(st, 31) != 0 {
+            syn_err(st, 182);
+        } else {
+            syn_err(st, 8);
+        };
         break;
     }
     return ast_new(st, 20, head, 0, 0, 0);
@@ -4045,7 +4049,11 @@ fn parse_program(st: ptr) -> i32 {
                 let body: u64 = parse_block(st);
                 act1 = body + 1;
             } else if st_get(st, 7) != 1 && tok_is_op(st, 29) == 0 && st_get(st, 7) != 0 {
-                syn_err(st, 8);
+                if rkind == 3 {
+                    syn_err(st, 184);
+                } else {
+                    syn_err(st, 183);
+                };
                 break;
             };
             rule = ast_new(st, 36, rkind, pat1 + 1, pat2_1, act1);
@@ -6651,7 +6659,11 @@ fn pf_format(st: ptr, foff: u64, flen: u64, base: u64, argc: u64) -> i32 {
             let spec_len: u64 = st_get(st, 84);
             let dst: ptr = OFFSET_PTR(scratch_buf(st), 524288);
             let nb: u64 = val_num(st, avidx);
-            if d_cmp(nb, d_from_i64(0)) == 0 { nb = 0; };
+            // Integer conversions normalize -0 to 0; float conversions
+            // preserve the sign bit like bawk (-0 from * and / prints -0).
+            if conv == 100 || conv == 105 || conv == 111 || conv == 117 || conv == 120 || conv == 88 {
+                if d_cmp(nb, d_from_i64(0)) == 0 { nb = 0; };
+            };
             let n: u64 = pf_one(OFFSET_PTR(heap_buf(st), spec_off), spec_len, 0, nb, dst, 0, dst, 1048576);
             st_set(st, 0, spec_off);
             heap_push(st, dst, n);
