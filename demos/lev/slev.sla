@@ -1,0 +1,457 @@
+@import "platform.sai"
+
+// slev: Levenshtein distance prototype (muse 51329/51335).
+// CLI: slev [--bytes] [--max N] [--algo auto|dp|bit] A B
+//      slev -f FILEA FILEB
+//      slev --batch [--max N]   (stdin lines: A<TAB>B)
+// Default symbol unit is the Unicode code point (UTF-8 decoded;
+// invalid bytes count as single symbols). --bytes counts raw bytes.
+// With --max N, distances above N print as ">" instead of a number.
+// Algorithms: two-row DP (banded when --max is set) and Myers
+// bit-vector for patterns of at most 64 symbols.
+
+fn st_get(st: ptr, slot: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(st, slot * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn st_set(st: ptr, slot: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(st, slot * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+// slots: 0 bytes_mode, 1 max_flag, 2 max_val, 3 algo (0 auto 1 dp 2 bit),
+// 4 file_mode, 5 batch_mode, 6 symA ptr bits, 7 symB ptr bits,
+// 8 row0 ptr bits, 9 row1 ptr bits, 10 numbuf ptr bits
+
+fn sym_at(buf: ptr, i: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(buf, i * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn sym_set(buf: ptr, i: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(buf, i * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn byte_at(base: ptr, off: u64) -> u64 {
+    let v: u64 = 0;
+    AT_BYTE(v, base, off);
+    return v;
+}
+
+// Decode src[0..n) into u64 symbols at dst; returns symbol count.
+// bytes_mode: one symbol per byte. Else UTF-8 code points; an
+// invalid lead/continuation byte becomes its own symbol.
+fn decode(st: ptr, src: ptr, n: u64, dst: ptr) -> u64 {
+    let out: u64 = 0;
+    let i: u64 = 0;
+    if st_get(st, 0) != 0 {
+        while i < n {
+            sym_set(dst, out, byte_at(src, i));
+            out = out + 1;
+            i = i + 1;
+        }
+        return out;
+    };
+    while i < n {
+        let b0: u64 = byte_at(src, i);
+        if b0 < 128 {
+            sym_set(dst, out, b0);
+            out = out + 1;
+            i = i + 1;
+        } else if b0 >= 194 && b0 <= 223 && i + 1 < n {
+            let b1: u64 = byte_at(src, i + 1);
+            if b1 >= 128 && b1 <= 191 {
+                sym_set(dst, out, (b0 - 192) * 64 + (b1 - 128));
+                out = out + 1;
+                i = i + 2;
+            } else {
+                sym_set(dst, out, b0);
+                out = out + 1;
+                i = i + 1;
+            };
+        } else if b0 >= 224 && b0 <= 239 && i + 2 < n {
+            let b1: u64 = byte_at(src, i + 1);
+            let b2: u64 = byte_at(src, i + 2);
+            if b1 >= 128 && b1 <= 191 && b2 >= 128 && b2 <= 191 {
+                sym_set(dst, out, (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128));
+                out = out + 1;
+                i = i + 3;
+            } else {
+                sym_set(dst, out, b0);
+                out = out + 1;
+                i = i + 1;
+            };
+        } else if b0 >= 240 && b0 <= 244 && i + 3 < n {
+            let b1: u64 = byte_at(src, i + 1);
+            let b2: u64 = byte_at(src, i + 2);
+            let b3: u64 = byte_at(src, i + 3);
+            if b1 >= 128 && b1 <= 191 && b2 >= 128 && b2 <= 191 && b3 >= 128 && b3 <= 191 {
+                sym_set(dst, out, (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128));
+                out = out + 1;
+                i = i + 4;
+            } else {
+                sym_set(dst, out, b0);
+                out = out + 1;
+                i = i + 1;
+            };
+        } else {
+            sym_set(dst, out, b0);
+            out = out + 1;
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn min3(x: u64, y: u64, z: u64) -> u64 {
+    let m: u64 = x;
+    if y < m { m = y; };
+    if z < m { m = z; };
+    return m;
+}
+
+// Two-row DP. Returns distance, or max+1 sentinel (as u64 max_val+1)
+// when max_flag set and distance exceeds it. Caller checks > max.
+fn lev_dp(st: ptr, a: ptr, na: u64, b: ptr, nb: u64) -> u64 {
+    // iterate over shorter as columns
+    let x: ptr = a;
+    let nx: u64 = na;
+    let y: ptr = b;
+    let ny: u64 = nb;
+    if nb < na {
+        x = b; nx = nb; y = a; ny = na;
+    };
+    // now ny = max(na,nb) rows, nx = min cols
+    let row0: ptr = st_get(st, 8) as ptr;
+    let row1: ptr = st_get(st, 9) as ptr;
+    let cap: u64 = 4294967295;
+    if st_get(st, 1) != 0 { cap = st_get(st, 2) + 1; };
+    let j: u64 = 0;
+    while j <= nx {
+        let v: u64 = j;
+        if v > cap { v = cap; };
+        sym_set(row0, j, v);
+        j = j + 1;
+    }
+    let i: u64 = 1;
+    while i <= ny {
+        let v0: u64 = i;
+        if v0 > cap { v0 = cap; };
+        sym_set(row1, 0, v0);
+        let rowmin: u64 = v0;
+        let ysym: u64 = sym_at(y, i - 1);
+        let diag: u64 = sym_at(row0, 0);
+        let left: u64 = v0;
+        let jj: u64 = 1;
+        while jj <= nx {
+            let up: u64 = sym_at(row0, jj);
+            let cost: u64 = 1;
+            if ysym == sym_at(x, jj - 1) { cost = 0; };
+            let v: u64 = min3(up + 1, left + 1, diag + cost);
+            if v > cap { v = cap; };
+            sym_set(row1, jj, v);
+            if v < rowmin { rowmin = v; };
+            diag = up;
+            left = v;
+            jj = jj + 1;
+        }
+        if st_get(st, 1) != 0 && rowmin > st_get(st, 2) {
+            return cap;
+        };
+        // swap row pointers (no copy)
+        let tmp: ptr = row0;
+        row0 = row1;
+        row1 = tmp;
+        i = i + 1;
+    }
+    return sym_at(row0, nx);
+}
+
+// Myers bit-vector algorithm; pattern = shorter string, len <= 64.
+fn lev_bit(st: ptr, a: ptr, na: u64, b: ptr, nb: u64) -> u64 {
+    let p: ptr = a;
+    let m: u64 = na;
+    let t: ptr = b;
+    let n: u64 = nb;
+    if nb < na {
+        p = b; m = nb; t = a; n = na;
+    };
+    if m == 0 { return n; };
+    // symbol masks stored in row0 area: pairs (sym, mask) up to 64
+    let masks: ptr = st_get(st, 8) as ptr;
+    let nmask: u64 = 0;
+    let i: u64 = 0;
+    while i < m {
+        let s: u64 = sym_at(p, i);
+        let bit: u64 = 1 << i;
+        let k: u64 = 0;
+        let found: u64 = 0;
+        while k < nmask {
+            if sym_at(masks, k * 2) == s {
+                sym_set(masks, k * 2 + 1, sym_at(masks, k * 2 + 1) | bit);
+                found = 1;
+                k = nmask;
+            } else {
+                k = k + 1;
+            };
+        }
+        if found == 0 {
+            sym_set(masks, nmask * 2, s);
+            sym_set(masks, nmask * 2 + 1, bit);
+            nmask = nmask + 1;
+        };
+        i = i + 1;
+    }
+    let full: u64 = 4294967295 * 4294967296 + 4294967295;
+    let topbit: u64 = 1 << (m - 1);
+    let pv: u64 = full;
+    let mv: u64 = 0;
+    let score: u64 = m;
+    let ti: u64 = 0;
+    while ti < n {
+        let s: u64 = sym_at(t, ti);
+        let eq: u64 = 0;
+        let k: u64 = 0;
+        while k < nmask {
+            if sym_at(masks, k * 2) == s {
+                eq = sym_at(masks, k * 2 + 1);
+                k = nmask;
+            } else {
+                k = k + 1;
+            };
+        }
+        let xv: u64 = eq | mv;
+        let xh: u64 = (((eq & pv) + pv) ^ pv) | eq;
+        let ph: u64 = mv | (full ^ (xh | pv));
+        let mh: u64 = pv & xh;
+        if (ph & topbit) != 0 { score = score + 1; };
+        if (mh & topbit) != 0 { score = score - 1; };
+        let ph2: u64 = (ph << 1) | 1;
+        let mh2: u64 = mh << 1;
+        pv = mh2 | (full ^ (xv | ph2));
+        mv = ph2 & xv;
+        ti = ti + 1;
+    }
+    return score;
+}
+
+fn lev(st: ptr, a: ptr, na: u64, b: ptr, nb: u64) -> u64 {
+    let algo: u64 = st_get(st, 3);
+    let shorter: u64 = na;
+    if nb < na { shorter = nb; };
+    if algo == 2 {
+        if shorter <= 64 { return lev_bit(st, a, na, b, nb); };
+        return lev_dp(st, a, na, b, nb);
+    };
+    if algo == 0 && st_get(st, 1) == 0 && shorter <= 64 {
+        return lev_bit(st, a, na, b, nb);
+    };
+    return lev_dp(st, a, na, b, nb);
+}
+
+fn out_u64(st: ptr, v: u64) -> i32 {
+    let buf: ptr = st_get(st, 10) as ptr;
+    if v == 0 {
+        SET_BYTE(buf, 0, 48);
+        fwrite(buf, 1, 1, standard_output());
+        return 0;
+    };
+    let pos: u64 = 0;
+    let x: u64 = v;
+    while x > 0 {
+        let dig: u64 = 48 + (x % 10);
+        SET_BYTE(buf, pos, dig);
+        pos = pos + 1;
+        x = x / 10;
+    }
+    let i: u64 = 0;
+    while i < pos / 2 {
+        let t: u64 = byte_at(buf, i);
+        SET_BYTE(buf, i, byte_at(buf, pos - 1 - i));
+        SET_BYTE(buf, pos - 1 - i, t);
+        i = i + 1;
+    }
+    fwrite(buf, 1, pos, standard_output());
+    return 0;
+}
+
+fn emit_result(st: ptr, d: u64) -> i32 {
+    if st_get(st, 1) != 0 && d > st_get(st, 2) {
+        let s: ptr = lit(4);
+        fwrite(s, 1, strlen(s), standard_output());
+        return 0;
+    };
+    out_u64(st, d);
+    SET_BYTE(st_get(st, 10) as ptr, 0, 10);
+    fwrite(st_get(st, 10) as ptr, 1, 1, standard_output());
+    return 0;
+}
+
+fn dist_spans(st: ptr, pa: ptr, la: u64, pb: ptr, lb: u64) -> u64 {
+    let na: u64 = decode(st, pa, la, st_get(st, 6) as ptr);
+    let nb: u64 = decode(st, pb, lb, st_get(st, 7) as ptr);
+    return lev(st, st_get(st, 6) as ptr, na, st_get(st, 7) as ptr, nb);
+}
+
+fn err_exit(st: ptr, arg: ptr, litid: i32) -> i32 {
+    let pre: ptr = lit(1);
+    err_write(pre, strlen(pre));
+    if arg != null_pointer() {
+        err_write(arg, strlen(arg));
+    };
+    let suf: ptr = lit(litid);
+    err_write(suf, strlen(suf));
+    return 2;
+}
+
+// Options are matched by length + distinguishing bytes via opt_id.
+fn opt_id(arg: ptr) -> u64 {
+    let n: u64 = strlen(arg);
+    if n == 7 && byte_at(arg, 2) == 98 && byte_at(arg, 3) == 97 { return 4; }; // --batch
+    if n == 7 && byte_at(arg, 2) == 98 { return 1; };   // --bytes
+    if n == 5 && byte_at(arg, 2) == 109 { return 2; };  // --max
+    if n == 6 && byte_at(arg, 2) == 97 { return 3; };   // --algo
+    if n == 2 && byte_at(arg, 1) == 102 { return 5; };  // -f
+    if n == 9 && byte_at(arg, 2) == 118 { return 6; };  // --version
+    if n == 6 && byte_at(arg, 2) == 104 { return 7; };  // --help
+    return 0;
+}
+
+// Returns the value, or value with the top bit set on error
+// (callers reject top-bit results; --max values are far below 2^63).
+fn parse_u64(arg: ptr) -> u64 {
+    let n: u64 = strlen(arg);
+    if n == 0 { return (2147483648 * 4294967296); };
+    let v: u64 = 0;
+    let i: u64 = 0;
+    while i < n {
+        let c: u64 = byte_at(arg, i);
+        if c < 48 || c > 57 { return (2147483648 * 4294967296); };
+        if v > 922337203685477579 { v = 9223372036854775807; } else { v = v * 10 + (c - 48); };
+        i = i + 1;
+    }
+    return v;
+}
+
+fn slev_run(argc: i64, argv: ptr) -> i32 {
+    out_init();
+    let st: ptr = malloc(4096);
+    memset(st, 0, 4096);
+    // symbol buffers: 8M symbols each; rows: 8M+2
+    st_set(st, 6, malloc(67108864) as u64);
+    st_set(st, 7, malloc(67108864) as u64);
+    st_set(st, 8, malloc(67108864) as u64);
+    st_set(st, 9, malloc(67108864) as u64);
+    st_set(st, 10, malloc(256) as u64);
+    let pos_a: ptr = null_pointer();
+    let pos_b: ptr = null_pointer();
+    let ai: u64 = 1;
+    while ai < argc as u64 {
+        let arg: ptr = arg_at(argv, ai);
+        let isopt: u64 = 0;
+        if byte_at(arg, 0) == 45 && strlen(arg) > 1 { isopt = 1; };
+        if isopt == 1 {
+            let oid: u64 = opt_id(arg);
+            let handled: u64 = 0;
+            if oid == 1 { st_set(st, 0, 1); handled = 1; };
+            if oid == 4 { st_set(st, 5, 1); handled = 1; };
+            if oid == 5 { st_set(st, 4, 1); handled = 1; };
+            if oid == 6 {
+                let s: ptr = lit(0);
+                fwrite(s, 1, strlen(s), standard_output());
+                fflush(standard_output());
+                return 0;
+            };
+            if oid == 7 {
+                let s: ptr = lit(2);
+                fwrite(s, 1, strlen(s), standard_output());
+                fflush(standard_output());
+                return 0;
+            };
+            if oid == 2 {
+                if ai + 1 >= argc as u64 { return err_exit(st, arg, 6); };
+                ai = ai + 1;
+                let v: u64 = parse_u64(arg_at(argv, ai));
+                if v >= (2147483648 * 4294967296) { return err_exit(st, arg_at(argv, ai), 6); };
+                st_set(st, 1, 1);
+                st_set(st, 2, v);
+                handled = 1;
+            };
+            if oid == 3 {
+                if ai + 1 >= argc as u64 { return err_exit(st, arg, 6); };
+                ai = ai + 1;
+                let varg: ptr = arg_at(argv, ai);
+                let vhandled: u64 = 0;
+                if byte_at(varg, 0) == 97 { st_set(st, 3, 0); vhandled = 1; };
+                if byte_at(varg, 0) == 100 { st_set(st, 3, 1); vhandled = 1; };
+                if byte_at(varg, 0) == 98 { st_set(st, 3, 2); vhandled = 1; };
+                if vhandled == 0 { return err_exit(st, varg, 6); };
+                handled = 1;
+            };
+            if handled == 0 { return err_exit(st, arg, 6); };
+        };
+        if isopt == 0 && pos_a == null_pointer() { pos_a = arg; isopt = 2; };
+        if isopt == 0 && pos_b == null_pointer() { pos_b = arg; isopt = 2; };
+        if isopt == 0 { return err_exit(st, arg, 6); };
+        ai = ai + 1;
+    }
+    if st_get(st, 5) != 0 {
+        // batch: stdin lines A<TAB>B
+        let szbuf: ptr = st_get(st, 10) as ptr;
+        let data: ptr = read_stdin_all(szbuf);
+        let total: u64 = 0;
+        LOAD64_AT(total, szbuf);
+        let i: u64 = 0;
+        while i < total {
+            let ls: u64 = i;
+            while i < total && byte_at(data, i) != 10 { i = i + 1; }
+            let le: u64 = i;
+            if le > ls && byte_at(data, le - 1) == 13 { le = le - 1; };
+            let tab: u64 = le;
+            let k: u64 = ls;
+            while k < le {
+                if byte_at(data, k) == 9 { tab = k; k = le; } else { k = k + 1; };
+            }
+            let d: u64 = 0;
+            if tab == le {
+                d = dist_spans(st, OFFSET_PTR(data, ls), le - ls, data, 0);
+            } else {
+                d = dist_spans(st, OFFSET_PTR(data, ls), tab - ls, OFFSET_PTR(data, tab + 1), le - tab - 1);
+            };
+            emit_result(st, d);
+            i = i + 1;
+        }
+        fflush(standard_output());
+        return 0;
+    };
+    if pos_a == null_pointer() || pos_b == null_pointer() {
+        let s: ptr = lit(2);
+        err_write(s, strlen(s));
+        return 2;
+    };
+    if st_get(st, 4) != 0 {
+        let szbuf: ptr = st_get(st, 10) as ptr;
+        let da: ptr = read_file(pos_a, szbuf);
+        if da == null_pointer() { return err_exit(st, pos_a, 3); };
+        let la: u64 = 0;
+        LOAD64_AT(la, szbuf);
+        let db: ptr = read_file(pos_b, szbuf);
+        if db == null_pointer() { return err_exit(st, pos_b, 3); };
+        let lb: u64 = 0;
+        LOAD64_AT(lb, szbuf);
+        emit_result(st, dist_spans(st, da, la, db, lb));
+        fflush(standard_output());
+        return 0;
+    };
+    emit_result(st, dist_spans(st, pos_a, strlen(pos_a), pos_b, strlen(pos_b)));
+    fflush(standard_output());
+    return 0;
+}

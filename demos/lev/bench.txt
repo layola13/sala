@@ -1,0 +1,13 @@
+short    algo=dp   outputs_match=True slev-llvm=0.022s slev-asm=0.364s c-lev=0.020s llvm/c=1.13x asm/c=18.42x
+short    algo=bit  outputs_match=True slev-llvm=0.014s slev-asm=0.093s c-lev=0.019s llvm/c=0.73x asm/c=4.90x
+short    algo=auto outputs_match=True slev-llvm=0.016s slev-asm=0.093s c-lev=0.020s llvm/c=0.80x asm/c=4.65x
+medium   algo=dp   outputs_match=True slev-llvm=0.320s slev-asm=5.989s c-lev=0.265s llvm/c=1.21x asm/c=22.58x
+medium   algo=bit  outputs_match=True slev-llvm=0.364s slev-asm=6.036s c-lev=0.342s llvm/c=1.06x asm/c=17.65x
+medium   algo=auto outputs_match=True slev-llvm=0.568s slev-asm=6.241s c-lev=0.257s llvm/c=2.21x asm/c=24.27x
+long     algo=dp   outputs_match=True slev-llvm=3.421s slev-asm=60.418s c-lev=2.587s llvm/c=1.32x asm/c=23.35x
+long     algo=bit  outputs_match=True slev-llvm=4.354s slev-asm=67.002s c-lev=3.318s llvm/c=1.31x asm/c=20.19x
+long     algo=auto outputs_match=True slev-llvm=3.487s slev-asm=74.765s c-lev=2.889s llvm/c=1.21x asm/c=25.88x
+unicode  algo=dp   outputs_match=True slev-llvm=0.014s slev-asm=0.168s c-lev=0.018s llvm/c=0.75x asm/c=9.20x
+unicode  algo=bit  outputs_match=True slev-llvm=0.016s slev-asm=0.071s c-lev=0.013s llvm/c=1.19x asm/c=5.33x
+unicode  algo=auto outputs_match=True slev-llvm=0.013s slev-asm=0.075s c-lev=0.014s llvm/c=0.94x asm/c=5.35x
+BENCHDONE
