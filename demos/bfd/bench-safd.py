@@ -46,11 +46,19 @@ def main():
         _, rc_s, out_s, _ = run_once(a.safd, args, root)
         _, rc_b, out_b, _ = run_once(a.bfd, args, root)
         equal = (rc_s == rc_b) and (sorted(out_s.splitlines()) == sorted(out_b.splitlines()))
-        # interleaved same-window timing, median of reps
+        # interleaved same-window timing, median of reps; every timed
+        # rep re-checks output equality so a timing win can never ride
+        # on a silently divergent run (claim-surface guard).
         ts, tb = [], []
+        base = sorted(out_b.splitlines())
         for _ in range(a.reps):
-            ts.append(run_once(a.safd, args, root)[0])
-            tb.append(run_once(a.bfd, args, root)[0])
+            dt_s, rc_sr, out_sr, _ = run_once(a.safd, args, root)
+            dt_b, rc_br, out_br, _ = run_once(a.bfd, args, root)
+            ts.append(dt_s)
+            tb.append(dt_b)
+            if rc_sr != rc_br or sorted(out_sr.splitlines()) != sorted(out_br.splitlines()):
+                equal = False
+                print(f"  REP MISMATCH {name} rc safd={rc_sr} bfd={rc_br}", file=sys.stderr)
         ms, mb = statistics.median(ts) * 1000, statistics.median(tb) * 1000
         ratio = ms / mb if mb > 0 else float("inf")
         print(f"{name} {ms:.2f} {mb:.2f} {ratio:.3f} {'YES' if equal else 'NO'}")
