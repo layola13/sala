@@ -1,0 +1,81 @@
+@extern arg_at(args: ptr, index: u64) -> ptr
+@extern standard_output() -> ptr
+@extern standard_input() -> ptr
+@extern out_init() -> void
+@extern null_pointer() -> ptr
+@extern strlen(text: ptr) -> u64
+@extern malloc(size: u64) -> ptr
+@extern free(buf: ptr) -> void
+@extern memcpy(dst: ptr, src: ptr, len: u64) -> ptr
+@extern memmove(dst: ptr, src: ptr, len: u64) -> ptr
+@extern memset(dst: ptr, byte: i32, len: u64) -> ptr
+@extern memchr(buf: ptr, byte: i32, len: u64) -> ptr
+@extern err_write(buf: ptr, len: u64) -> void
+@extern file_open_read(path: ptr, errbuf: ptr, errcap: u64) -> ptr
+@extern file_open_write(path: ptr, append: u64, errbuf: ptr, errcap: u64) -> ptr
+@extern pipe_open_read(cmd: ptr) -> ptr
+@extern pipe_open_write(cmd: ptr) -> ptr
+@extern file_read_all(file: ptr, size_out: ptr) -> ptr
+@extern file_read_all_cap(file: ptr, cap: u64, size_out: ptr, over_out: ptr) -> ptr
+@extern file_read_chunk(file: ptr, buf: ptr, cap: u64) -> i64
+@extern file_write(file: ptr, buf: ptr, len: u64) -> u64
+@extern file_flush(file: ptr) -> i32
+@extern file_close(file: ptr) -> i32
+@extern pipe_close(file: ptr) -> i64
+@extern system_run(cmd: ptr) -> i64
+@extern env_get(name: ptr, namelen: u64, dst: ptr, cap: u64) -> i64
+@extern env_count() -> u64
+@extern env_entry(idx: u64, dst: ptr, cap: u64) -> i64
+@extern time_seconds() -> i64
+@extern d_add(a: u64, b: u64) -> u64
+@extern d_sub(a: u64, b: u64) -> u64
+@extern d_mul(a: u64, b: u64) -> u64
+@extern d_div(a: u64, b: u64) -> u64
+@extern d_mod(a: u64, b: u64) -> u64
+@extern d_pow(a: u64, b: u64) -> u64
+@extern d_sqrt(a: u64) -> u64
+@extern d_exp(a: u64) -> u64
+@extern d_log(a: u64) -> u64
+@extern d_sin(a: u64) -> u64
+@extern d_cos(a: u64) -> u64
+@extern d_atan2(a: u64, b: u64) -> u64
+@extern d_trunc(a: u64) -> u64
+@extern d_neg(a: u64) -> u64
+@extern d_cmp(a: u64, b: u64) -> i64
+@extern d_is_nan(a: u64) -> i32
+@extern d_is_inf(a: u64) -> i32
+@extern d_sign(a: u64) -> i32
+@extern d_is_int(a: u64) -> i32
+@extern d_to_i64(a: u64) -> i64
+@extern d_to_u64(a: u64) -> u64
+@extern d_from_i64(v: i64) -> u64
+@extern d_from_u64(v: u64) -> u64
+@extern d_strtod(buf: ptr, len: u64) -> u64
+@extern d_fmt_int(a: u64, dst: ptr) -> u64
+@extern d_fmt_spec(spec: ptr, speclen: u64, a: u64, dst: ptr, cap: u64) -> u64
+@extern pf_one(spec: ptr, speclen: u64, kind: u64, a: u64, sbuf: ptr, slen: u64, dst: ptr, cap: u64) -> u64
+
+[MACRO] OFFSET_PTR %out, %base, %offset
+    %out = ptr_add %base, %offset
+[END_MACRO]
+
+[MACRO] AT_BYTE %out, %base, %offset
+    __byte_ptr_%out = ptr_add %base, %offset
+    %out = load __byte_ptr_%out+0 as u8
+    !__byte_ptr_%out
+[END_MACRO]
+
+[MACRO] SET_BYTE %base, %offset, %byte
+    __set_ptr_%base = ptr_add %base, %offset
+    store __set_ptr_%base+0, %byte as u8
+    !__set_ptr_%base
+[END_MACRO]
+
+[MACRO] LOAD64_AT %out, %ptr
+    %out = load %ptr+0 as u64
+[END_MACRO]
+
+[MACRO] STORE64_AT %ptr, %val
+    store %ptr+0, %val as u64
+[END_MACRO]
+@extern lit(id: i32) -> ptr
