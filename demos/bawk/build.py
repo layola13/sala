@@ -50,7 +50,7 @@ def main(argv):
             shutil.move(scratch / 'saawk', ROOT / 'saawk')
         else:
             run([sys.executable, 'asm-prepare.py'], scratch, env)
-            run([BACKEND, 'build-asm', 'saawk.sa', '--lib', '--asm-opt=off',
+            run([BACKEND, 'build-asm', 'saawk.sa', '--lib',
                  '-o', 'saawk.s'], scratch, env)
             run([CC, '-pthread', '-DSAAWK_ASM', '-O2', '-Wall', '-Wextra',
                  '-no-pie', '-Wl,-z,noexecstack', 'platform.c', 'saawk.s', '-lm',

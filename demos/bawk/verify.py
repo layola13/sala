@@ -20,6 +20,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.dirname(ROOT)  # bawk-51267 dir (gt-all.json, probe scripts)
+# Repo layout: corpus (gt-all.json + probes) lives in corpus/ beside
+# verify.py; work-dir layout keeps it in WORK. Use whichever holds it.
+CORPUS = WORK if os.path.exists(os.path.join(WORK, 'gt-all.json')) else os.path.join(ROOT, 'corpus')
 GT = os.path.join(WORK, 'bin', 'bawk')
 LLVM = os.path.join(ROOT, 'saawk')
 ASM = os.path.join(ROOT, 'saawk-asm')
@@ -35,9 +38,9 @@ def lit(node):
 def recover_inputs():
     """case -> (stdin, files, env) from probe scripts' literal calls."""
     out = {}
-    for fn in sorted(os.listdir(WORK)):
+    for fn in sorted(os.listdir(CORPUS)):
         if not (fn.startswith('bawk-probe') and fn.endswith('.py')): continue
-        try: tree = ast.parse(open(os.path.join(WORK, fn)).read())
+        try: tree = ast.parse(open(os.path.join(CORPUS, fn)).read())
         except Exception: continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Assign) and getattr(node.targets[0],'id','')=='CASES':
@@ -57,7 +60,7 @@ def recover_inputs():
     return out
 
 def load_cases():
-    rec = json.load(open(os.path.join(WORK, 'gt-all.json')))
+    rec = json.load(open(os.path.join(CORPUS, 'gt-all.json')))
     inputs = recover_inputs()
     cases = []
     for e in rec:
