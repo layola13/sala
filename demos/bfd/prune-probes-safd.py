@@ -31,10 +31,25 @@ CASES = [
     ("P12 prune-off max-results cap interplay", ["--max-results", "2", "needle"]),
     ("P13 prune-on case-insensitive pattern", ["--prune", "-i", "SKIPME"]),
     ("P14 prune-off changed-within filter", ["--changed-within", "1d", "needle"]),
+    ("P15 prune-on follow symlink-dir name", ["--prune", "-L", "linkdir"]),
+    ("P16 prune-off follow symlink deep hit", ["-L", "needle"]),
+    ("P17 prune-on max-depth interplay", ["--prune", "-d", "2", "skipme"]),
+    ("P18 prune-on substring dir pattern", ["--prune", "skip"]),
+    ("P19 prune-on regex dir pattern", ["--prune", "skip.*e"]),
+    ("P20a prune-off empty pattern", [""]),
+    ("P20b prune-on empty pattern", ["--prune", ""]),
+    ("P21 prune-off hidden hits", ["-H", "needle"]),
+    ("P22 prune-on hidden dir pattern", ["--prune", "-H", "hiddendir"]),
 ]
 
+# Cap cases: truncation picks the first N in walk order, which may
+# legitimately differ between implementations. Compare rc + line count
+# + safd lines being a subset of the uncapped bfd result instead of
+# exact set equality, so a walk-order difference cannot false-fail.
+CAP_CASES = {"P12"}
+
 def build_tree(root):
-    for d in ["keep/deep", "skipme/inner", "skipme/empty_inner", "other", "emptydir"]:
+    for d in ["keep/deep", "skipme/inner", "skipme/empty_inner", "other", "emptydir", ".hiddendir"]:
         os.makedirs(os.path.join(root, d))
     files = {
         "keep/needle.txt": "x" * 64,
@@ -43,10 +58,16 @@ def build_tree(root):
         "skipme/inner/needle3.txt": "x" * 64,
         "skipme/top.txt": "x" * 64,
         "other/needle4.txt": "x" * 64,
+        "keep/.hidden_needle.txt": "x" * 64,
+        ".hiddendir/needle5.txt": "x" * 64,
     }
     for rel, data in files.items():
         with open(os.path.join(root, rel), "w") as f:
             f.write(data)
+    try:
+        os.symlink("keep", os.path.join(root, "linkdir"))
+    except OSError:
+        pass
 
 def run(binpath, argv, cwd):
     p = subprocess.run([binpath] + argv, cwd=cwd, capture_output=True, text=True, timeout=60)
@@ -63,7 +84,14 @@ def main():
         for name, argv in CASES:
             rc_s, out_s = run(SAFD, argv, root)
             rc_b, out_b = run(BFD, argv, root)
-            ok = (rc_s == rc_b) and (out_s == out_b)
+            if name.split()[0] in CAP_CASES:
+                uncapped = [a for a in argv if a not in ("--max-results", "2")]
+                _, out_full = run(BFD, uncapped, root)
+                ok = (rc_s == rc_b
+                      and len(out_s.splitlines()) == len(out_b.splitlines())
+                      and set(out_s.splitlines()) <= set(out_full.splitlines()))
+            else:
+                ok = (rc_s == rc_b) and (out_s == out_b)
             print(("PASS " if ok else "FAIL ") + name)
             if not ok:
                 fails += 1
