@@ -107,6 +107,14 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
         PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no length");
         break;
     case 13: PUTS("Cannot use a non-string as an object key"); break;
+    case 15: PUTS("limit doesn't support negative count"); break;
+    case 16: PUTS("nth doesn't support negative indices"); break;
+    case 17:
+        PUTS("range needs numbers, not "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1));
+        break;
+    case 18: PUTS("until ran too long"); break;
+    case 19: PUTS("repeat ran too long"); break;
+    case 20: PUTS("while ran too long"); break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
 #undef PUTS
