@@ -2853,7 +2853,10 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
         // emit-criteria chain: pattern + depth + type + ext + size +
         // changed. Phase 0 emits on it; phase 1 with --prune prunes on
         // it (bfd/fd prune only dirs passing full criteria, verified
-        // against bfd 0.1.2 + fd 2026-12-14). Phase 1 without --prune
+        // against bfd 0.1.2 + fd 2026-12-14; muse 52878 ruled this
+        // semantic fix part of the perf segment acceptance: probes
+        // must falsify the old pat+type rule, 293 cells no regression).
+        // Phase 1 without --prune
         // skips the chain entirely (muse 52810 perf).
         let emit: i32 = pat_ok;
         if phase == 1 && flag(st, 256) == 0 { emit = 0; };
