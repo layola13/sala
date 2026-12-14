@@ -132,6 +132,11 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
         break;
     case 28: PUTS("combinations needs a count"); break;
     case 29: PUTS("from_entries needs an array of objects"); break;
+    case 30: PUTS("Invalid path expression"); break;
+    case 31: PUTS("Out of bounds negative array index"); break;
+    case 32: PUTS("Cannot slice this value"); break;
+    case 33: PUTS("A slice of an array can only be assigned another array"); break;
+    case 34: PUTS("Cannot index with a value that is neither a string nor a number"); break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
 #undef PUTS

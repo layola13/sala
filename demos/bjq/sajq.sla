@@ -49,7 +49,10 @@
 //   83 group_by (a = f), 84 unique, 85 unique_by (a = f),
 //   86 minmax (a = arg + 1 or 0 plain, b = 0 min / 1 max), 87 reverse,
 //   88 transpose, 89 combinations (a = arg + 1 or 0 bare),
-//   90 to_entries, 91 from_entries, 92 walk (a = f), 93 values.
+//   90 to_entries, 91 from_entries, 92 walk (a = f), 93 values,
+//   94 assign (a = lhs, b = rhs), 95 update (a = lhs, b = f),
+//   96 compound (a = lhs, b = rhs, c = 0 + 1 - 2 * 3 / 4 % 5 //),
+//   97 del (a = path arg).
 //   src 0 = text span in fstrs, src 1 = expr filter in field 3).
 //   A seg kind + 32 (34, 35, 36, 50, 59, 60) is that seg with a postfix ?
 //   (application errors suppressed per value; subscript/slice bound
@@ -1280,8 +1283,55 @@ fn parse_pipe(st: ptr) -> u64 {
     return left;
 }
 
-fn parse_comma(st: ptr) -> u64 {
+// Assignment level (segment-two step4): = |= and compound ops bind
+// looser than // and tighter than comma; the RHS recurses at this level
+// so .a = .z = 9 chains right-associatively like bjq.
+fn parse_assign(st: ptr) -> u64 {
     let left: u64 = parse_alt(st);
+    if st_get(st, 34) != 0 { return 0; };
+    f_skip_ws(st);
+    let pos: u64 = st_get(st, 23);
+    let len: u64 = st_get(st, 22);
+    if pos >= len { return left; };
+    let b0: u64 = f_byte(st, pos);
+    let b1: u64 = 0;
+    if pos + 1 < len { b1 = f_byte(st, pos + 1); };
+    let b2: u64 = 0;
+    if pos + 2 < len { b2 = f_byte(st, pos + 2); };
+    if b0 == 124 && b1 == 61 {
+        st_set(st, 23, pos + 2);
+        let rhs: u64 = parse_assign(st);
+        if st_get(st, 34) != 0 { return 0; };
+        return ast_new(st, 95, left, rhs, 0);
+    };
+    if b0 == 47 && b1 == 47 && b2 == 61 {
+        st_set(st, 23, pos + 3);
+        let rhs2: u64 = parse_assign(st);
+        if st_get(st, 34) != 0 { return 0; };
+        return ast_new(st, 96, left, rhs2, 5);
+    };
+    if b1 == 61 && (b0 == 43 || b0 == 45 || b0 == 42 || b0 == 47 || b0 == 37) {
+        let op: u64 = 0;
+        if b0 == 45 { op = 1; };
+        if b0 == 42 { op = 2; };
+        if b0 == 47 { op = 3; };
+        if b0 == 37 { op = 4; };
+        st_set(st, 23, pos + 2);
+        let rhs3: u64 = parse_assign(st);
+        if st_get(st, 34) != 0 { return 0; };
+        return ast_new(st, 96, left, rhs3, op);
+    };
+    if b0 == 61 && b1 != 61 {
+        st_set(st, 23, pos + 1);
+        let rhs4: u64 = parse_assign(st);
+        if st_get(st, 34) != 0 { return 0; };
+        return ast_new(st, 94, left, rhs4, 0);
+    };
+    return left;
+}
+
+fn parse_comma(st: ptr) -> u64 {
+    let left: u64 = parse_assign(st);
     if st_get(st, 34) != 0 { return 0; };
     let done: i32 = 0;
     while done == 0 {
@@ -1294,7 +1344,7 @@ fn parse_comma(st: ptr) -> u64 {
             if st_get(st, 34) != 0 { return 0; };
             return ast_new(st, 6, left, drest, 0);
         };
-        let right: u64 = parse_alt(st);
+        let right: u64 = parse_assign(st);
         if st_get(st, 34) != 0 { return 0; };
         left = ast_new(st, 6, left, right, 0);
     }
@@ -1325,6 +1375,7 @@ fn parse_alt(st: ptr) -> u64 {
         let pos: u64 = st_get(st, 23);
         let len: u64 = st_get(st, 22);
         if pos + 1 >= len || f_byte(st, pos) != 47 || f_byte(st, pos + 1) != 47 { done = 1; continue; };
+        if pos + 2 < len && f_byte(st, pos + 2) == 61 { done = 1; continue; };
         st_set(st, 23, pos + 2);
         let right: u64 = parse_or(st);
         if st_get(st, 34) != 0 { return 0; };
@@ -1393,6 +1444,8 @@ fn parse_add(st: ptr) -> u64 {
         f_skip_ws(st);
         let b: u64 = f_peek(st);
         if b != 43 && b != 45 { done = 1; continue; };
+        let apos: u64 = st_get(st, 23);
+        if apos + 1 < st_get(st, 22) && f_byte(st, apos + 1) == 61 { done = 1; continue; };
         st_set(st, 23, st_get(st, 23) + 1);
         let right: u64 = parse_mul(st);
         if st_get(st, 34) != 0 { return 0; };
@@ -1414,6 +1467,7 @@ fn parse_mul(st: ptr) -> u64 {
         if pos >= len { done = 1; continue; };
         let b: u64 = f_byte(st, pos);
         let op: u64 = 99;
+        if pos + 1 < len && f_byte(st, pos + 1) == 61 { done = 1; continue; };
         if b == 42 { op = 2; };
         if b == 37 { op = 4; };
         if b == 47 {
@@ -2028,6 +2082,11 @@ fn builtin_call(st: ptr, off: u64, n: u64, astart: u64, argc: u64) -> u64 {
         st_set(st, 45, 1);
         return ast_new(st, 92, call_arg(st, astart, 0), 0, 0);
     };
+    if span_eq_word(st, off, n, 7103844, 3) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 97, call_arg(st, astart, 0), 0, 0);
+    };
     if span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 {
         if argc != 1 { return 0; };
         st_set(st, 45, 1);
@@ -2203,7 +2262,7 @@ fn parse_term_atom(st: ptr) -> u64 {
         if span_eq_word2(st, off, n, 8389754616370131558, 1936025970, 12) != 0 { return ast_new(st, 91, 0, 0, 0); };
         if span_eq_word(st, off, n, 126879598928246, 6) != 0 { return ast_new(st, 93, 0, 0, 0); };
         // Core builtins with arguments; combinations also has a bare form.
-        if span_eq_word(st, off, n, 7561576, 3) != 0 || span_eq_word(st, off, n, 8317701429086023523, 8) != 0 || span_eq_word(st, off, n, 111481940307561, 6) != 0 || span_eq_word(st, off, n, 7364973, 3) != 0 || span_eq_word2(st, off, n, 8461244960957555053, 29541, 10) != 0 || span_eq_word(st, off, n, 34166634297061235, 7) != 0 || span_eq_word(st, off, n, 8746658362918138471, 8) != 0 || span_eq_word2(st, off, n, 7088495893592764021, 121, 9) != 0 || span_eq_word(st, off, n, 133463414827373, 6) != 0 || span_eq_word(st, off, n, 133463415480685, 6) != 0 || span_eq_word(st, off, n, 1802264951, 4) != 0 || span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 {
+        if span_eq_word(st, off, n, 7103844, 3) != 0 || span_eq_word(st, off, n, 7561576, 3) != 0 || span_eq_word(st, off, n, 8317701429086023523, 8) != 0 || span_eq_word(st, off, n, 111481940307561, 6) != 0 || span_eq_word(st, off, n, 7364973, 3) != 0 || span_eq_word2(st, off, n, 8461244960957555053, 29541, 10) != 0 || span_eq_word(st, off, n, 34166634297061235, 7) != 0 || span_eq_word(st, off, n, 8746658362918138471, 8) != 0 || span_eq_word2(st, off, n, 7088495893592764021, 121, 9) != 0 || span_eq_word(st, off, n, 133463414827373, 6) != 0 || span_eq_word(st, off, n, 133463415480685, 6) != 0 || span_eq_word(st, off, n, 1802264951, 4) != 0 || span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 {
             f_skip_ws(st);
             if f_peek(st) == 40 {
                 let astart3: u64 = parse_call_args(st);
@@ -5977,6 +6036,1005 @@ fn eval_walk_inner(st: ptr, f: u64, val: u64, outsel: u64) -> i32 {
     return eval(st, f, val, outsel);
 }
 
+
+// ---- Segment-two step4: assign/update/del (muse 53354) ----
+// Path components live in a list2 segment as triples [ckind, a, b]:
+// ckind 0 string key (a = key node), 1 index (a = i64 bits), 2 slice
+// (a = lo, b = hi, resolved). Path records live in a list1 segment as
+// triples [comp_start, comp_len, value]. The current path is a stack of
+// triples in scratch at smark (reserved region, depth <= 100000).
+
+fn path_emit(st: ptr, smark: u64, sdepth: u64, val: u64) -> i32 {
+    let cstart: u64 = list_len(st, 2);
+    let i: u64 = 0;
+    while i < sdepth * 3 {
+        if list_push(st, 2, scratch_get(st, smark + i)) == 0 { return 0; };
+        i = i + 1;
+    }
+    if list_push(st, 1, cstart) == 0 { return 0; };
+    if list_push(st, 1, sdepth) == 0 { return 0; };
+    if list_push(st, 1, val) == 0 { return 0; };
+    return 1;
+}
+
+fn stack_comp(st: ptr, smark: u64, sdepth: u64, ck: u64, a: u64, b: u64) -> i32 {
+    sd64(scratch_buf(st), smark + sdepth * 3, ck);
+    sd64(scratch_buf(st), smark + sdepth * 3 + 1, a);
+    sd64(scratch_buf(st), smark + sdepth * 3 + 2, b);
+    return 1;
+}
+
+fn path_child_key(st: ptr, val: u64, keynode: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t == 6 {
+        let f: u64 = obj_field_found(st, val, OFFSET_PTR(strs_buf(st), node_get(st, keynode, 1)), node_get(st, keynode, 2));
+        if f != 0 { return f - 1; };
+        return st_get(st, 35);
+    };
+    if t == 0 { return st_get(st, 35); };
+    runtime_err_msg(st, 0, t, 4);
+    return 4294967297;
+}
+
+fn path_child_idx(st: ptr, val: u64, idxbits: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t == 5 {
+        let count: u64 = node_get(st, val, 2);
+        let start: u64 = node_get(st, val, 1);
+        if idxbits <= 9223372036854775807 {
+            if idxbits < count { return ld64(childs_buf(st), start + idxbits); };
+            return st_get(st, 35);
+        };
+        let mag: u64 = 0 - idxbits;
+        if mag <= count && count > 0 { return ld64(childs_buf(st), start + (count - mag)); };
+        return st_get(st, 35);
+    };
+    if t == 0 { return st_get(st, 35); };
+    runtime_err_msg(st, 0, t, 3);
+    return 4294967297;
+}
+
+fn paths_seg(st: ptr, seg: u64, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64, first: u64) -> i32 {
+    if sdepth >= 100000 { return runtime_err(st); };
+    let kind: u64 = ast_get(st, seg, 0);
+    let opt: i32 = 0;
+    if kind >= 32 {
+        opt = 1;
+        kind = kind - 32;
+    };
+    if first != 0 && (kind == 3 || kind == 4 || kind == 27) {
+        let bi: u64 = 0;
+        while bi < bclen * 3 {
+            sd64(scratch_buf(st), smark + sdepth * 3 + bi, list_get(st, 2, bcstart + bi));
+            bi = bi + 1;
+        }
+        sdepth = sdepth + bclen;
+    };
+    let next1: u64 = ast_get(st, seg, 3);
+    let t: u64 = node_get(st, val, 0);
+    if kind == 2 || kind == 18 {
+        let noff: u64 = ast_get(st, seg, 1);
+        let nlen: u64 = ast_get(st, seg, 2);
+        let keynode: u64 = st_get(st, 35);
+        if kind == 2 {
+            let kstart: u64 = st_get(st, 14);
+            let ki: u64 = 0;
+            while ki < nlen {
+                strs_byte(st, f_byte(st, noff + ki));
+                ki = ki + 1;
+            }
+            if st_get(st, 34) != 0 { return 0; };
+            keynode = node_new(st, 4, kstart, nlen, 0);
+        };
+        if kind == 18 {
+            keynode = text_part_node(st, noff, nlen);
+            if st_get(st, 34) != 0 { return 0; };
+        };
+        let child: u64 = path_child_key(st, val, keynode);
+        if child == 4294967297 {
+            if opt != 0 {
+                st_set(st, 34, 0);
+                st_set(st, 53, 0);
+                st_set(st, 56, 0);
+                return 1;
+            };
+            return 0;
+        };
+        stack_comp(st, smark, sdepth, 0, keynode, 0);
+        if next1 == 0 { return path_emit(st, smark, sdepth + 1, child); };
+        return paths_seg(st, next1 - 1, child, outsel, smark, rmark, sdepth + 1, orig, bcstart, bclen, 0);
+    };
+    if kind == 3 {
+        let idxbits: u64 = ast_get(st, seg, 1);
+        let child: u64 = path_child_idx(st, val, idxbits);
+        if child == 4294967297 {
+            if opt != 0 {
+                st_set(st, 34, 0);
+                st_set(st, 53, 0);
+                st_set(st, 56, 0);
+                return 1;
+            };
+            return 0;
+        };
+        stack_comp(st, smark, sdepth, 1, idxbits, 0);
+        if next1 == 0 { return path_emit(st, smark, sdepth + 1, child); };
+        return paths_seg(st, next1 - 1, child, outsel, smark, rmark, sdepth + 1, orig, bcstart, bclen, 0);
+    };
+    if kind == 4 {
+        if t == 5 {
+            let start: u64 = node_get(st, val, 1);
+            let count: u64 = node_get(st, val, 2);
+            let i: u64 = 0;
+            while i < count {
+                stack_comp(st, smark, sdepth, 1, i, 0);
+                let child: u64 = ld64(childs_buf(st), start + i);
+                if next1 == 0 {
+                    if path_emit(st, smark, sdepth + 1, child) == 0 { return 0; };
+                };
+                if next1 != 0 {
+                    if paths_seg(st, next1 - 1, child, outsel, smark, rmark, sdepth + 1, orig, bcstart, bclen, 0) == 0 { return 0; };
+                };
+                i = i + 1;
+            }
+            return 1;
+        };
+        if t == 6 {
+            let start: u64 = node_get(st, val, 1);
+            let count: u64 = node_get(st, val, 2);
+            let i: u64 = 0;
+            while i < count {
+                let keynode: u64 = node_new(st, 4, ld64(pairs_buf(st), (start + i) * 3), ld64(pairs_buf(st), (start + i) * 3 + 1), 0);
+                if st_get(st, 34) != 0 { return 0; };
+                stack_comp(st, smark, sdepth, 0, keynode, 0);
+                let child: u64 = ld64(pairs_buf(st), (start + i) * 3 + 2);
+                if next1 == 0 {
+                    if path_emit(st, smark, sdepth + 1, child) == 0 { return 0; };
+                };
+                if next1 != 0 {
+                    if paths_seg(st, next1 - 1, child, outsel, smark, rmark, sdepth + 1, orig, bcstart, bclen, 0) == 0 { return 0; };
+                };
+                i = i + 1;
+            }
+            return 1;
+        };
+        if opt != 0 { return 1; };
+        return runtime_err_msg(st, 1, t, 0);
+    };
+    if kind == 28 {
+        let mark: u64 = list_len(st, 2);
+        eval(st, ast_get(st, seg, 1), orig, 2);
+        let end: u64 = list_len(st, 2);
+        if st_get(st, 34) != 0 { return collect_fail(st, outsel, mark); };
+        let tmark: u64 = st_get(st, 17);
+        let i: u64 = mark;
+        let failed: i32 = 0;
+        while i < end && failed == 0 {
+            let r: u64 = list_get(st, 2, i);
+            let rt: u64 = node_get(st, r, 0);
+            let ck: u64 = 9;
+            let ca: u64 = 0;
+            let child: u64 = st_get(st, 35);
+            if rt == 4 {
+                ck = 0;
+                ca = r;
+                child = path_child_key(st, val, r);
+            };
+            if rt == 3 {
+                ck = 1;
+                ca = num_to_i64(num_bits_of(st, r)) as u64;
+                child = path_child_idx(st, val, ca);
+            };
+            if rt != 4 && rt != 3 {
+                runtime_err_msg(st, 34, 0, 0);
+                child = 4294967297;
+            };
+            if child == 4294967297 {
+                if opt != 0 {
+                    st_set(st, 34, 0);
+                    st_set(st, 53, 0);
+                    st_set(st, 56, 0);
+                };
+                if opt == 0 { failed = 1; };
+            };
+            if child != 4294967297 {
+                scratch_push(st, ck);
+                scratch_push(st, ca);
+                scratch_push(st, child);
+                if st_get(st, 34) != 0 { failed = 1; };
+            };
+            i = i + 1;
+        }
+        let tend: u64 = st_get(st, 17);
+        list_set_len(st, 2, mark);
+        if failed != 0 {
+            st_set(st, 17, tmark);
+            return 0;
+        };
+        let j: u64 = tmark;
+        while j < tend {
+            let sd2: u64 = sdepth;
+            if first != 0 && scratch_get(st, j) == 1 {
+                let bi: u64 = 0;
+                while bi < bclen * 3 {
+                    sd64(scratch_buf(st), smark + sdepth * 3 + bi, list_get(st, 2, bcstart + bi));
+                    bi = bi + 1;
+                }
+                sd2 = sdepth + bclen;
+            };
+            stack_comp(st, smark, sd2, scratch_get(st, j), scratch_get(st, j + 1), 0);
+            let child2: u64 = scratch_get(st, j + 2);
+            if next1 == 0 {
+                if path_emit(st, smark, sd2 + 1, child2) == 0 {
+                    st_set(st, 17, tmark);
+                    return 0;
+                };
+            };
+            if next1 != 0 {
+                if paths_seg(st, next1 - 1, child2, outsel, smark, rmark, sd2 + 1, orig, bcstart, bclen, 0) == 0 {
+                    st_set(st, 17, tmark);
+                    return 0;
+                };
+            };
+            j = j + 3;
+        }
+        st_set(st, 17, tmark);
+        return 1;
+    };
+    if kind == 27 {
+        let lo1: u64 = ast_get(st, seg, 1);
+        let hi1: u64 = ast_get(st, seg, 2);
+        let tmark: u64 = st_get(st, 17);
+        let lmark: u64 = list_len(st, 2);
+        if lo1 != 0 { eval(st, lo1 - 1, orig, 2); };
+        let lend: u64 = list_len(st, 2);
+        if st_get(st, 34) != 0 {
+            st_set(st, 17, tmark);
+            return collect_fail(st, outsel, lmark);
+        };
+        let li: u64 = lmark;
+        while li < lend {
+            scratch_push(st, list_get(st, 2, li));
+            li = li + 1;
+        }
+        let lcount: u64 = lend - lmark;
+        list_set_len(st, 2, lmark);
+        if lo1 != 0 && lcount == 0 {
+            st_set(st, 17, tmark);
+            return 1;
+        };
+        let hmark: u64 = list_len(st, 2);
+        if hi1 != 0 { eval(st, hi1 - 1, orig, 2); };
+        let hend: u64 = list_len(st, 2);
+        if st_get(st, 34) != 0 {
+            st_set(st, 17, tmark);
+            return collect_fail(st, outsel, hmark);
+        };
+        let hbase: u64 = st_get(st, 17);
+        let hj: u64 = hmark;
+        while hj < hend {
+            scratch_push(st, list_get(st, 2, hj));
+            hj = hj + 1;
+        }
+        let hcount: u64 = hend - hmark;
+        list_set_len(st, 2, hmark);
+        let len: u64 = 0;
+        if t == 5 { len = node_get(st, val, 2); };
+        let nlo: u64 = 1;
+        if lo1 != 0 { nlo = lcount; };
+        let nhi: u64 = 1;
+        if hi1 != 0 { nhi = hcount; };
+        let pmark: u64 = st_get(st, 17);
+        let a: u64 = 0;
+        let failed: i32 = 0;
+        while a < nlo && failed == 0 {
+            let b: u64 = 0;
+            while b < nhi && failed == 0 {
+                let loi: u64 = 0;
+                if lo1 != 0 { loi = slice_bound(st, scratch_get(st, tmark + a), len, 0, 0); };
+                let hii: u64 = len;
+                if st_get(st, 34) == 0 && hi1 != 0 { hii = slice_bound(st, scratch_get(st, hbase + b), len, len, 1); };
+                if st_get(st, 34) == 0 && t != 5 && t != 0 { runtime_err_msg(st, 32, 0, 0); };
+                if st_get(st, 34) != 0 {
+                    st_set(st, 34, 0);
+                    if opt != 0 {
+                        st_set(st, 56, 0);
+                        st_set(st, 53, 0);
+                    };
+                    if opt == 0 { failed = 1; };
+                };
+                if st_get(st, 34) == 0 && failed == 0 {
+                    let child: u64 = st_get(st, 35);
+                    if t == 5 { child = slice_apply(st, val, loi, hii); };
+                    if st_get(st, 34) != 0 { failed = 1; };
+                    if failed == 0 {
+                        scratch_push(st, loi);
+                        scratch_push(st, hii);
+                        scratch_push(st, child);
+                        if st_get(st, 34) != 0 { failed = 1; };
+                    };
+                };
+                b = b + 1;
+            }
+            a = a + 1;
+        }
+        let pend: u64 = st_get(st, 17);
+        if failed != 0 {
+            st_set(st, 17, tmark);
+            return runtime_err(st);
+        };
+        let j: u64 = pmark;
+        while j < pend {
+            stack_comp(st, smark, sdepth, 2, scratch_get(st, j), scratch_get(st, j + 1));
+            let child2: u64 = scratch_get(st, j + 2);
+            if next1 == 0 {
+                if path_emit(st, smark, sdepth + 1, child2) == 0 {
+                    st_set(st, 17, tmark);
+                    return 0;
+                };
+            };
+            if next1 != 0 {
+                if paths_seg(st, next1 - 1, child2, outsel, smark, rmark, sdepth + 1, orig, bcstart, bclen, 0) == 0 {
+                    st_set(st, 17, tmark);
+                    return 0;
+                };
+            };
+            j = j + 3;
+        }
+        st_set(st, 17, tmark);
+        return 1;
+    };
+    return runtime_err_msg(st, 30, 0, 0);
+}
+
+fn paths_recurse(st: ptr, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64) -> i32 {
+    if sdepth >= 100000 { return runtime_err(st); };
+    if bclen != 0 {
+        let bi: u64 = 0;
+        while bi < bclen * 3 {
+            sd64(scratch_buf(st), smark + sdepth * 3 + bi, list_get(st, 2, bcstart + bi));
+            bi = bi + 1;
+        }
+        sdepth = sdepth + bclen;
+    };
+    if path_emit(st, smark, sdepth, val) == 0 { return 0; };
+    let t: u64 = node_get(st, val, 0);
+    if t == 5 {
+        let start: u64 = node_get(st, val, 1);
+        let count: u64 = node_get(st, val, 2);
+        let i: u64 = 0;
+        while i < count {
+            stack_comp(st, smark, sdepth, 1, i, 0);
+            if paths_recurse(st, ld64(childs_buf(st), start + i), outsel, smark, rmark, sdepth + 1, orig, 0, 0) == 0 { return 0; };
+            i = i + 1;
+        }
+        return 1;
+    };
+    if t == 6 {
+        let start: u64 = node_get(st, val, 1);
+        let count: u64 = node_get(st, val, 2);
+        let i: u64 = 0;
+        while i < count {
+            let keynode: u64 = node_new(st, 4, ld64(pairs_buf(st), (start + i) * 3), ld64(pairs_buf(st), (start + i) * 3 + 1), 0);
+            if st_get(st, 34) != 0 { return 0; };
+            stack_comp(st, smark, sdepth, 0, keynode, 0);
+            if paths_recurse(st, ld64(pairs_buf(st), (start + i) * 3 + 2), outsel, smark, rmark, sdepth + 1, orig, 0, 0) == 0 { return 0; };
+            i = i + 1;
+        }
+        return 1;
+    };
+    return 1;
+}
+
+fn paths_of(st: ptr, ast: u64, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    if kind == 0 { return path_emit(st, smark, sdepth, val); };
+    if kind == 37 { return 1; };
+    if kind == 1 { return paths_seg(st, ast_get(st, ast, 1), val, outsel, smark, rmark, sdepth, orig, bcstart, bclen, 1); };
+    if kind == 30 { return paths_recurse(st, val, outsel, smark, rmark, sdepth, orig, bcstart, bclen); };
+    if kind == 6 {
+        if paths_of(st, ast_get(st, ast, 1), val, outsel, smark, rmark, sdepth, orig, bcstart, bclen) == 0 { return 0; };
+        return paths_of(st, ast_get(st, ast, 2), val, outsel, smark, rmark, sdepth, orig, bcstart, bclen);
+    };
+    if kind == 7 {
+        let mark: u64 = list_len(st, 2);
+        eval(st, ast_get(st, ast, 1), val, 2);
+        let end: u64 = list_len(st, 2);
+        if st_get(st, 34) != 0 { return collect_fail(st, outsel, mark); };
+        let tcount: u64 = 0;
+        let i: u64 = mark;
+        while i < end {
+            if truthy(st, list_get(st, 2, i)) != 0 { tcount = tcount + 1; };
+            i = i + 1;
+        }
+        list_set_len(st, 2, mark);
+        let j: u64 = 0;
+        while j < tcount {
+            if path_emit(st, smark, sdepth, val) == 0 { return 0; };
+            j = j + 1;
+        }
+        return 1;
+    };
+    if kind == 5 {
+        let r0: u64 = (list_len(st, 1) - rmark) / 3;
+        if paths_of(st, ast_get(st, ast, 1), val, outsel, smark, rmark, sdepth, orig, bcstart, bclen) == 0 { return 0; };
+        let rmid: u64 = (list_len(st, 1) - rmark) / 3;
+        let i: u64 = r0;
+        while i < rmid {
+            let cstart: u64 = list_get(st, 1, rmark + i * 3);
+            let clen: u64 = list_get(st, 1, rmark + i * 3 + 1);
+            let rval: u64 = list_get(st, 1, rmark + i * 3 + 2);
+            let j: u64 = 0;
+            while j < clen * 3 {
+                sd64(scratch_buf(st), smark + j, list_get(st, 2, cstart + j));
+                j = j + 1;
+            }
+            if paths_of(st, ast_get(st, ast, 2), rval, outsel, smark, rmark, clen, orig, cstart, clen) == 0 { return 0; };
+            i = i + 1;
+        }
+        let total: u64 = list_len(st, 1);
+        let src: u64 = rmark + rmid * 3;
+        let dst: u64 = rmark + r0 * 3;
+        let n: u64 = total - src;
+        let k: u64 = 0;
+        while k < n {
+            sd64(list_buf(st, 1), dst + k, list_get(st, 1, src + k));
+            k = k + 1;
+        }
+        list_set_len(st, 1, dst + n);
+        return 1;
+    };
+    return runtime_err_msg(st, 30, 0, 0);
+}
+
+fn comp_eq(st: ptr, val: u64, ck1: u64, ca1: u64, cb1: u64, ck2: u64, ca2: u64, cb2: u64) -> i32 {
+    if ck1 != ck2 { return 0; };
+    if ck1 == 0 {
+        if str_cmp_span(st, node_get(st, ca1, 1), node_get(st, ca1, 2), node_get(st, ca2, 1), node_get(st, ca2, 2)) == 0 { return 1; };
+        return 0;
+    };
+    if ck1 == 2 {
+        if ca1 == ca2 && cb1 == cb2 { return 1; };
+        return 0;
+    };
+    let i1: i64 = ca1 as i64;
+    let i2: i64 = ca2 as i64;
+    if node_get(st, val, 0) == 5 {
+        let len: i64 = node_get(st, val, 2) as i64;
+        if i1 < 0 { i1 = len + i1; };
+        if i2 < 0 { i2 = len + i2; };
+    };
+    if i1 == i2 { return 1; };
+    return 0;
+}
+
+fn comp_resolved_idx(st: ptr, val: u64, ca: u64) -> i64 {
+    let idx: i64 = ca as i64;
+    if node_get(st, val, 0) == 5 && idx < 0 { return (node_get(st, val, 2) as i64) + idx; };
+    return idx;
+}
+
+fn mod_child(st: ptr, val: u64, ck: u64, ca: u64, cb: u64, mode: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if ck == 0 {
+        if t == 6 {
+            let f: u64 = obj_field_found(st, val, OFFSET_PTR(strs_buf(st), node_get(st, ca, 1)), node_get(st, ca, 2));
+            if f != 0 { return f - 1; };
+            return st_get(st, 35);
+        };
+        if t == 0 { return st_get(st, 35); };
+        runtime_err_msg(st, 0, t, 4);
+        return 4294967297;
+    };
+    if ck == 1 {
+        let idx: i64 = ca as i64;
+        if t == 5 {
+            let ridx: i64 = idx;
+            if ridx < 0 { ridx = (node_get(st, val, 2) as i64) + ridx; };
+            if ridx < 0 {
+                if mode == 2 { return 4294967297; };
+                runtime_err_msg(st, 31, 0, 0);
+                return 4294967297;
+            };
+            if ridx < (node_get(st, val, 2) as i64) { return ld64(childs_buf(st), node_get(st, val, 1) + (ridx as u64)); };
+            return st_get(st, 35);
+        };
+        if t == 0 {
+            if idx < 0 {
+                if mode == 2 { return 4294967297; };
+                runtime_err_msg(st, 31, 0, 0);
+                return 4294967297;
+            };
+            return st_get(st, 35);
+        };
+        runtime_err_msg(st, 0, t, 3);
+        return 4294967297;
+    };
+    if t == 5 { return slice_apply(st, val, ca, cb); };
+    if t == 0 {
+        let earr: u64 = node_new(st, 5, st_get(st, 8), 0, 0);
+        if st_get(st, 34) != 0 { return 4294967297; };
+        return earr;
+    };
+    runtime_err_msg(st, 32, 0, 0);
+    return 4294967297;
+}
+
+fn mod_child_orig(st: ptr, orig: u64, ck: u64, ca: u64, cb: u64) -> u64 {
+    let t: u64 = node_get(st, orig, 0);
+    if ck == 0 {
+        if t == 6 {
+            let f: u64 = obj_field_found(st, orig, OFFSET_PTR(strs_buf(st), node_get(st, ca, 1)), node_get(st, ca, 2));
+            if f != 0 { return f - 1; };
+        };
+        return st_get(st, 35);
+    };
+    if ck == 1 {
+        if t == 5 {
+            let ridx: i64 = comp_resolved_idx(st, orig, ca);
+            if ridx >= 0 && ridx < (node_get(st, orig, 2) as i64) { return ld64(childs_buf(st), node_get(st, orig, 1) + (ridx as u64)); };
+        };
+        return st_get(st, 35);
+    };
+    if t == 5 { return slice_apply(st, orig, ca, cb); };
+    return st_get(st, 35);
+}
+
+fn mod_rebuild(st: ptr, val: u64, ck: u64, ca: u64, cb: u64, sub: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if ck == 0 {
+        if t == 0 {
+            if sub == 4294967296 { return st_get(st, 35); };
+            let pstart: u64 = st_get(st, 11);
+            if pair_push2(st, node_get(st, ca, 1), node_get(st, ca, 2), sub) == 0 { return 4294967297; };
+            let obj: u64 = node_new(st, 6, pstart, 1, 0);
+            if st_get(st, 34) != 0 { return 4294967297; };
+            return obj;
+        };
+        let ps: u64 = node_get(st, val, 1);
+        let pc: u64 = node_get(st, val, 2);
+        let pstart: u64 = st_get(st, 11);
+        let w: u64 = 0;
+        let matched: i32 = 0;
+        let i: u64 = 0;
+        while i < pc {
+            let koff: u64 = ld64(pairs_buf(st), (ps + i) * 3);
+            let klen: u64 = ld64(pairs_buf(st), (ps + i) * 3 + 1);
+            let iskey: i32 = 0;
+            if str_cmp_span(st, koff, klen, node_get(st, ca, 1), node_get(st, ca, 2)) == 0 { iskey = 1; };
+            if iskey != 0 {
+                matched = 1;
+                if sub != 4294967296 {
+                    if pair_push2(st, koff, klen, sub) == 0 { return 4294967297; };
+                    w = w + 1;
+                };
+            };
+            if iskey == 0 {
+                if pair_push2(st, koff, klen, ld64(pairs_buf(st), (ps + i) * 3 + 2)) == 0 { return 4294967297; };
+                w = w + 1;
+            };
+            i = i + 1;
+        }
+        if matched == 0 && sub != 4294967296 {
+            if pair_push2(st, node_get(st, ca, 1), node_get(st, ca, 2), sub) == 0 { return 4294967297; };
+            w = w + 1;
+        };
+        let obj: u64 = node_new(st, 6, pstart, w, 0);
+        if st_get(st, 34) != 0 { return 4294967297; };
+        return obj;
+    };
+    if ck == 1 {
+        let idx: i64 = ca as i64;
+        if t == 0 {
+            if sub == 4294967296 { return st_get(st, 35); };
+            let start: u64 = st_get(st, 8);
+            let n: u64 = (idx as u64) + 1;
+            if start + n > 4000000 {
+                runtime_err(st);
+                return 4294967297;
+            };
+            let i: u64 = 0;
+            while i < n {
+                let v: u64 = st_get(st, 35);
+                if i == (idx as u64) { v = sub; };
+                sd64(childs_buf(st), start + i, v);
+                i = i + 1;
+            }
+            st_set(st, 8, start + n);
+            let arr: u64 = node_new(st, 5, start, n, 0);
+            if st_get(st, 34) != 0 { return 4294967297; };
+            return arr;
+        };
+        let len: u64 = node_get(st, val, 2);
+        let ridx: i64 = idx;
+        if ridx < 0 { ridx = (len as i64) + ridx; };
+        let start: u64 = node_get(st, val, 1);
+        let nstart: u64 = st_get(st, 8);
+        let w: u64 = 0;
+        if sub == 4294967296 {
+            if nstart + len > 4000000 {
+                runtime_err(st);
+                return 4294967297;
+            };
+            let i: u64 = 0;
+            while i < len {
+                if (i as i64) != ridx {
+                    sd64(childs_buf(st), nstart + w, ld64(childs_buf(st), start + i));
+                    w = w + 1;
+                };
+                i = i + 1;
+            }
+        };
+        if sub != 4294967296 {
+            let n: u64 = len;
+            if (ridx as u64) >= n { n = (ridx as u64) + 1; };
+            if nstart + n > 4000000 {
+                runtime_err(st);
+                return 4294967297;
+            };
+            let i: u64 = 0;
+            while i < n {
+                let v: u64 = st_get(st, 35);
+                if i < len { v = ld64(childs_buf(st), start + i); };
+                if (i as i64) == ridx { v = sub; };
+                sd64(childs_buf(st), nstart + i, v);
+                i = i + 1;
+            }
+            w = n;
+        };
+        st_set(st, 8, nstart + w);
+        let arr: u64 = node_new(st, 5, nstart, w, 0);
+        if st_get(st, 34) != 0 { return 4294967297; };
+        return arr;
+    };
+    if sub != 4294967296 && node_get(st, sub, 0) != 5 {
+        runtime_err_msg(st, 33, 0, 0);
+        return 4294967297;
+    };
+    if t == 0 {
+        if sub == 4294967296 { return st_get(st, 35); };
+        return sub;
+    };
+    let len: u64 = node_get(st, val, 2);
+    let start: u64 = node_get(st, val, 1);
+    let subn: u64 = 0;
+    if sub != 4294967296 { subn = node_get(st, sub, 2); };
+    let n: u64 = ca + subn + (len - cb);
+    let nstart: u64 = st_get(st, 8);
+    if nstart + n > 4000000 {
+        runtime_err(st);
+        return 4294967297;
+    };
+    let w: u64 = 0;
+    let i: u64 = 0;
+    while i < ca {
+        sd64(childs_buf(st), nstart + w, ld64(childs_buf(st), start + i));
+        w = w + 1;
+        i = i + 1;
+    }
+    if sub != 4294967296 {
+        let ss: u64 = node_get(st, sub, 1);
+        let j: u64 = 0;
+        while j < subn {
+            sd64(childs_buf(st), nstart + w, ld64(childs_buf(st), ss + j));
+            w = w + 1;
+            j = j + 1;
+        }
+    };
+    let k: u64 = cb;
+    while k < len {
+        sd64(childs_buf(st), nstart + w, ld64(childs_buf(st), start + k));
+        w = w + 1;
+        k = k + 1;
+    }
+    st_set(st, 8, nstart + w);
+    let arr: u64 = node_new(st, 5, nstart, w, 0);
+    if st_get(st, 34) != 0 { return 4294967297; };
+    return arr;
+}
+
+fn mod_leaf(st: ptr, cur: u64, orig: u64, mode: u64, arg: u64, op: u64) -> u64 {
+    if mode == 0 { return arg; };
+    if mode == 2 { return 4294967296; };
+    if mode == 1 {
+        let mark: u64 = list_len(st, 2);
+        eval(st, arg, cur, 2);
+        let end: u64 = list_len(st, 2);
+        if st_get(st, 34) != 0 {
+            list_set_len(st, 2, mark);
+            return 4294967297;
+        };
+        if end == mark { return 4294967296; };
+        let first: u64 = list_get(st, 2, mark);
+        list_set_len(st, 2, mark);
+        return first;
+    };
+    if op == 5 {
+        if truthy(st, cur) != 0 { return cur; };
+        return arg;
+    };
+    let pmark: u64 = list_len(st, 1);
+    combine_binop(st, op, cur, arg, 1);
+    if st_get(st, 34) != 0 {
+        partials_set(st, pmark);
+        return 4294967297;
+    };
+    let res: u64 = list_get(st, 1, pmark);
+    list_set_len(st, 1, pmark);
+    return res;
+}
+
+fn mod_rec(st: ptr, val: u64, orig: u64, rmark: u64, head: u64, depth: u64, mode: u64, arg: u64, op: u64) -> u64 {
+    let imark: u64 = st_get(st, 17);
+    let icount: u64 = 0;
+    let m: u64 = head;
+    while m != 0 {
+        let rec: u64 = list_get(st, 1, m - 1);
+        let nextm: u64 = list_get(st, 1, m);
+        let cstart: u64 = list_get(st, 1, rmark + rec * 3);
+        let clen: u64 = list_get(st, 1, rmark + rec * 3 + 1);
+        if clen == depth {
+            scratch_push(st, 0);
+            scratch_push(st, 0);
+            scratch_push(st, 0);
+            scratch_push(st, 0);
+            scratch_push(st, 0);
+            scratch_push(st, 0);
+            icount = icount + 1;
+        };
+        if clen > depth {
+            let ck: u64 = list_get(st, 2, cstart + depth * 3);
+            let ca: u64 = list_get(st, 2, cstart + depth * 3 + 1);
+            let cb: u64 = list_get(st, 2, cstart + depth * 3 + 2);
+            let found: u64 = 0;
+            let j: u64 = 0;
+            while j < icount {
+                if scratch_get(st, imark + j * 6) == 1 && comp_eq(st, val, scratch_get(st, imark + j * 6 + 1), scratch_get(st, imark + j * 6 + 2), scratch_get(st, imark + j * 6 + 3), ck, ca, cb) != 0 { found = j + 1; };
+                j = j + 1;
+            }
+            let entry: u64 = list_len(st, 1);
+            if list_push(st, 1, rec) == 0 || list_push(st, 1, 0) == 0 {
+                st_set(st, 17, imark);
+                return 4294967297;
+            };
+            if found == 0 {
+                scratch_push(st, 1);
+                scratch_push(st, ck);
+                scratch_push(st, ca);
+                scratch_push(st, cb);
+                scratch_push(st, entry + 1);
+                scratch_push(st, entry + 1);
+                icount = icount + 1;
+            };
+            if found != 0 {
+                let tail: u64 = scratch_get(st, imark + (found - 1) * 6 + 5);
+                sd64(list_buf(st, 1), tail, entry + 1);
+                sd64(scratch_buf(st), imark + (found - 1) * 6 + 5, entry + 1);
+            };
+        };
+        m = nextm;
+    }
+    if st_get(st, 34) != 0 {
+        st_set(st, 17, imark);
+        return 4294967297;
+    };
+    if node_get(st, val, 0) == 5 {
+        let a: u64 = 0;
+        while a < icount {
+            if scratch_get(st, imark + a * 6) == 1 && scratch_get(st, imark + a * 6 + 1) == 1 {
+                let b: u64 = a + 1;
+                while b < icount && scratch_get(st, imark + b * 6) == 1 && scratch_get(st, imark + b * 6 + 1) == 1 {
+                    let cur6: u64 = b;
+                    let moving: i32 = 1;
+                    while cur6 > a && moving != 0 {
+                        let previdx: i64 = comp_resolved_idx(st, val, scratch_get(st, imark + (cur6 - 1) * 6 + 2));
+                        let curidx: i64 = comp_resolved_idx(st, val, scratch_get(st, imark + cur6 * 6 + 2));
+                        if previdx >= curidx { moving = 0; };
+                        if previdx < curidx {
+                            let s: u64 = 0;
+                            while s < 6 {
+                                let tmp: u64 = scratch_get(st, imark + (cur6 - 1) * 6 + s);
+                                sd64(scratch_buf(st), imark + (cur6 - 1) * 6 + s, scratch_get(st, imark + cur6 * 6 + s));
+                                sd64(scratch_buf(st), imark + cur6 * 6 + s, tmp);
+                                s = s + 1;
+                            }
+                            cur6 = cur6 - 1;
+                        };
+                    }
+                    b = b + 1;
+                }
+                a = b;
+            };
+            if scratch_get(st, imark + a * 6) != 1 || scratch_get(st, imark + a * 6 + 1) != 1 { a = a + 1; };
+        }
+    };
+    let cur: u64 = val;
+    let i: u64 = 0;
+    while i < icount {
+        let ikind: u64 = scratch_get(st, imark + i * 6);
+        if ikind == 0 {
+            let nv: u64 = mod_leaf(st, cur, orig, mode, arg, op);
+            if nv == 4294967297 {
+                st_set(st, 17, imark);
+                return 4294967297;
+            };
+            if nv == 4294967296 {
+                st_set(st, 17, imark);
+                return 4294967296;
+            };
+            cur = nv;
+        };
+        if ikind == 1 {
+            let ck: u64 = scratch_get(st, imark + i * 6 + 1);
+            let ca: u64 = scratch_get(st, imark + i * 6 + 2);
+            let cb: u64 = scratch_get(st, imark + i * 6 + 3);
+            let ghead: u64 = scratch_get(st, imark + i * 6 + 4);
+            let child: u64 = mod_child(st, cur, ck, ca, cb, mode);
+            if child == 4294967297 {
+                if mode == 2 && st_get(st, 34) == 0 {
+                    st_set(st, 74, 1);
+                    i = i + 1;
+                    continue;
+                };
+                st_set(st, 17, imark);
+                return 4294967297;
+            };
+            let corig: u64 = mod_child_orig(st, orig, ck, ca, cb);
+            if st_get(st, 34) != 0 {
+                st_set(st, 17, imark);
+                return 4294967297;
+            };
+            let sw0: u64 = st_get(st, 74);
+            st_set(st, 74, 0);
+            let sub: u64 = mod_rec(st, child, corig, rmark, ghead, depth + 1, mode, arg, op);
+            let sw: u64 = st_get(st, 74);
+            st_set(st, 74, sw0);
+            if sub == 4294967297 {
+                st_set(st, 17, imark);
+                return 4294967297;
+            };
+            let present: u64 = 0;
+            let ct: u64 = node_get(st, cur, 0);
+            if ck == 0 && ct == 6 {
+                if obj_field_found(st, cur, OFFSET_PTR(strs_buf(st), node_get(st, ca, 1)), node_get(st, ca, 2)) != 0 { present = 1; };
+            };
+            if ck == 1 && ct == 5 {
+                let ridx2: i64 = comp_resolved_idx(st, cur, ca);
+                if ridx2 >= 0 && ridx2 < (node_get(st, cur, 2) as i64) { present = 1; };
+            };
+            if ck == 2 && ct == 5 { present = 1; };
+            if present == 0 && (sub == 4294967296 || (sw != 0 && sub == st_get(st, 35))) {
+                st_set(st, 74, 1);
+                i = i + 1;
+                continue;
+            };
+            let nv: u64 = mod_rebuild(st, cur, ck, ca, cb, sub);
+            if nv == 4294967297 {
+                st_set(st, 17, imark);
+                return 4294967297;
+            };
+            cur = nv;
+        };
+        i = i + 1;
+    }
+    st_set(st, 17, imark);
+    return cur;
+}
+
+fn assign_fail(st: ptr, outsel: u64, lp0: u64, cmark: u64, smark: u64) -> i32 {
+    discard_set(st, outsel, list_len(st, outsel));
+    err_collect(st);
+    list_set_len(st, 1, lp0);
+    st_set(st, 54, lp0);
+    st_set(st, 55, lp0);
+    st_set(st, 53, 2);
+    list_set_len(st, 2, cmark);
+    st_set(st, 17, smark);
+    return 0;
+}
+
+// Move assign results buffered in list2[resstart..] to outsel, restoring
+// list1 to rmark and list2 to cmark (results stay in place for outsel 2).
+fn assign_finish(st: ptr, outsel: u64, rmark: u64, cmark: u64, smark: u64, resstart: u64) -> i32 {
+    let resend: u64 = list_len(st, 2);
+    list_set_len(st, 1, rmark);
+    st_set(st, 17, smark);
+    if outsel == 2 {
+        list2_compact(st, cmark, resstart);
+        st_set(st, 54, rmark);
+        st_set(st, 55, rmark);
+        return 1;
+    };
+    let i: u64 = resstart;
+    while i < resend {
+        if list_push(st, outsel, list_get(st, 2, i)) == 0 {
+            list_set_len(st, 2, cmark);
+            return 0;
+        };
+        i = i + 1;
+    }
+    list_set_len(st, 2, cmark);
+    if outsel == 1 {
+        st_set(st, 54, list_len(st, 1));
+        st_set(st, 55, list_len(st, 1));
+    };
+    if outsel != 1 {
+        st_set(st, 54, rmark);
+        st_set(st, 55, rmark);
+    };
+    return 1;
+}
+
+fn eval_assignlike(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    let lp0: u64 = st_get(st, 54);
+    let cmark: u64 = list_len(st, 2);
+    let rmark: u64 = list_len(st, 1);
+    let smark: u64 = st_get(st, 17);
+    st_set(st, 17, smark + 300000);
+    if paths_of(st, ast_get(st, ast, 1), val, outsel, smark, rmark, 0, val, 0, 0) == 0 {
+        return assign_fail(st, outsel, lp0, cmark, smark);
+    };
+    st_set(st, 74, 0);
+    let rcount: u64 = (list_len(st, 1) - rmark) / 3;
+    let head: u64 = 0;
+    let tail: u64 = 0;
+    let ri: u64 = 0;
+    while ri < rcount {
+        let entry: u64 = list_len(st, 1);
+        if list_push(st, 1, ri) == 0 || list_push(st, 1, 0) == 0 {
+            return assign_fail(st, outsel, lp0, cmark, smark);
+        };
+        if head == 0 { head = entry + 1; };
+        if tail != 0 { sd64(list_buf(st, 1), tail, entry + 1); };
+        tail = entry + 1;
+        ri = ri + 1;
+    }
+    if kind == 97 || kind == 95 {
+        let mode: u64 = 2;
+        let arg: u64 = 0;
+        if kind == 95 {
+            mode = 1;
+            arg = ast_get(st, ast, 2);
+        };
+        let res: u64 = mod_rec(st, val, val, rmark, head, 0, mode, arg, 0);
+        if res == 4294967297 { return assign_fail(st, outsel, lp0, cmark, smark); };
+        let resstart: u64 = list_len(st, 2);
+        let resv: u64 = res;
+        if res == 4294967296 { resv = st_get(st, 35); };
+        if list_push(st, 2, resv) == 0 { return assign_fail(st, outsel, lp0, cmark, smark); };
+        return assign_finish(st, outsel, rmark, cmark, smark, resstart);
+    };
+    let mark2: u64 = list_len(st, 2);
+    eval(st, ast_get(st, ast, 2), val, 2);
+    let end2: u64 = list_len(st, 2);
+    if st_get(st, 34) != 0 {
+        collect_fail(st, outsel, mark2);
+        list_set_len(st, 1, lp0);
+        st_set(st, 54, lp0);
+        st_set(st, 55, lp0);
+        st_set(st, 53, 2);
+        list_set_len(st, 2, cmark);
+        st_set(st, 17, smark);
+        return 0;
+    };
+    let mode: u64 = 0;
+    let op: u64 = 0;
+    if kind == 96 {
+        mode = 3;
+        op = ast_get(st, ast, 3);
+    };
+    let resstart: u64 = end2;
+    let i: u64 = mark2;
+    while i < end2 {
+        let res: u64 = mod_rec(st, val, val, rmark, head, 0, mode, list_get(st, 2, i), op);
+        if res == 4294967297 { return assign_fail(st, outsel, lp0, cmark, smark); };
+        if list_push(st, 2, res) == 0 { return assign_fail(st, outsel, lp0, cmark, smark); };
+        if st_get(st, 70) != 0 { return assign_finish(st, outsel, rmark, cmark, smark, resstart); };
+        i = i + 1;
+    }
+    return assign_finish(st, outsel, rmark, cmark, smark, resstart);
+}
+
 fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     if st_get(st, 34) != 0 { return 0; };
     if st_get(st, 70) != 0 { return 1; };
@@ -6463,6 +7521,7 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         if node_get(st, val, 0) != 0 { return list_push(st, outsel, val); };
         return 1;
     };
+    if kind >= 94 && kind <= 97 { return eval_assignlike(st, ast, val, outsel); };
     if kind >= 13 && kind <= 17 { return eval_literal(st, ast, outsel); };
     return runtime_err(st);
 }
