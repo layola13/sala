@@ -203,7 +203,7 @@ fn resstrs_push(st: ptr, src: ptr, n: u64) -> u64 {
 
 fn execstrs_push(st: ptr, src: ptr, n: u64) -> u64 {
     let off: u64 = st_get(st, 84);
-    if off + n + 1 > 16777216 { st_set(st, 0, 1); return off; };
+    if off + n + 1 > 260000000 { st_set(st, 0, 1); return off; };
     memcpy(OFFSET_PTR(execstrs_buf(st), off), src, n);
     SET_BYTE(execstrs_buf(st), off + n, 0);
     st_set(st, 84, off + n + 1);
@@ -212,7 +212,7 @@ fn execstrs_push(st: ptr, src: ptr, n: u64) -> u64 {
 
 fn execstrs_push_raw(st: ptr, src: ptr, n: u64) -> u64 {
     let off: u64 = st_get(st, 84);
-    if off + n + 1 > 16777216 { st_set(st, 0, 1); return off; };
+    if off + n + 1 > 260000000 { st_set(st, 0, 1); return off; };
     memcpy(OFFSET_PTR(execstrs_buf(st), off), src, n);
     st_set(st, 84, off + n);
     return off;
@@ -3576,12 +3576,14 @@ fn err_u64(st: ptr, v: u64) -> i32 {
 // (muse 53180 F batch, pinned 2026-12-14). Slots 164/165/166: batch
 // size, results in current batch, batch aborted flag.
 fn run_argv(st: ptr, argc: u64) -> i32 {
+    st_set(st, 169, 0);
     if argc == 0 { return 0; };
     sd64(argvbuild_buf(st), argc, 0);
     let rc: i32 = run_cmd(argvbuild_buf(st), argc, stat2_buf(st));
     if rc == -1 {
         st_set(st, 15, 1);
         let en: u64 = ld64(stat2_buf(st), 0);
+        st_set(st, 169, en);
         let a0: ptr = ld64(argvbuild_buf(st), 0) as ptr;
         let a0n: u64 = strlen(a0);
         err_lit(2);
@@ -3662,20 +3664,154 @@ fn exec_handle_result(st: ptr, is_dir: i32) -> i32 {
     let rrc: i32 = run_argv(st, argc);
     if rrc == 2 { st_set(st, 166, 1); };
     // reset execstrs per result to bound growth
-    st_set(st, 84, 4194304);
+    st_set(st, 84, 67108864);
     return 0;
 }
 
-fn exec_batch_add(st: ptr) -> i32 {
+// -X/-l chunking (pinned vs bfd 2026-12-14, xchunk probes): a chunk
+// accepts results while its argv byte cost sum(len(arg)+1) over argv0,
+// fixed args and per-result expanded args stays < 128000 and the chunk
+// holds < 4096 results; the next result that would reach either limit
+// starts a new chunk (a chunk always holds at least one result).
+// Any spawn failure is reported once and aborts the remaining
+// chunks (bfd prints a second identical E2BIG line in some
+// many-oversized -j1 runs but one at default threads, so the exact
+// E2BIG line count is thread-dependent in the ground truth; the
+// set of chunks that execute matches abort-at-first-failure).
+// Nonzero exit never aborts. Slots:
+// 167 current chunk byte cost (fixed included), 168 batch abort flag,
+// 169 last spawn errno from run_argv.
+fn placeholder_value_len(st: ptr, kind: u64, plen: u64) -> u64 {
+    if kind == 1 { return plen; };
+    if kind == 2 {
+        let blen: u64 = basename_span(st, tmp2_buf(st), plen);
+        st_set(st, 93, plen);
+        return blen;
+    };
+    if kind == 3 {
+        let blen: u64 = basename_span(st, tmp2_buf(st), plen);
+        let boff: u64 = st_get(st, 93);
+        st_set(st, 93, plen);
+        if boff == 0 { return 1; };
+        let parent_len: u64 = boff - 1;
+        if parent_len == 0 { return 1; };
+        return parent_len;
+    };
+    if kind == 4 {
+        let off: u64 = 0;
+        if plen >= 2 && AT_BYTE(tmp2_buf(st), 0) == 46 && AT_BYTE(tmp2_buf(st), 1) == 47 { off = 2; };
+        let elen: u64 = extension_span(st, OFFSET_PTR(tmp2_buf(st), off), plen - off);
+        let has: u64 = st_get(st, 94);
+        let eoff: u64 = st_get(st, 93);
+        st_set(st, 93, plen);
+        if has == 0 { return plen - off; };
+        return eoff - 1;
+    };
+    let blen: u64 = basename_span(st, tmp2_buf(st), plen);
+    let boff: u64 = st_get(st, 93);
+    let elen: u64 = extension_span(st, OFFSET_PTR(tmp2_buf(st), boff), blen);
+    let has: u64 = st_get(st, 94);
+    let eoff: u64 = st_get(st, 93);
+    st_set(st, 93, plen);
+    if has == 0 { return blen; };
+    return eoff - 1;
+}
+
+fn expanded_len(st: ptr, arg: ptr, n: u64) -> u64 {
     let plen: u64 = st_get(st, 93);
-    let off: u64 = st_get(st, 85);
-    if off + plen + 1 > 4000000 {
+    let total: u64 = 0;
+    let i: u64 = 0;
+    while i < n {
+        if AT_BYTE(arg, i) == 123 {
+            let kind: u64 = placeholder_kind(st, arg, n, i);
+            if kind != 0 {
+                let adv: u64 = st_get(st, 93);
+                st_set(st, 93, plen);
+                total = total + placeholder_value_len(st, kind, plen);
+                st_set(st, 93, plen);
+                i = i + adv;
+                continue;
+            };
+        };
+        total = total + 1;
+        i = i + 1;
+    }
+    st_set(st, 93, plen);
+    return total;
+}
+
+fn exec_chunk_fixed(st: ptr) -> u64 {
+    if st_get(st, 39) == 3 {
+        return strlen(lit(15)) + 1 + strlen(lit(16)) + 1 + strlen(lit(17)) + 1;
+    };
+    let save93: u64 = st_get(st, 93);
+    let total: u64 = 0;
+    let i: u64 = 0;
+    while i < st_get(st, 37) {
+        let aoff: u64 = ld64(execarg_buf(st), i * 2);
+        let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+        if arg_has_placeholder(st, OFFSET_PTR(strs_buf(st), aoff), alen) == 0 {
+            total = total + alen + 1;
+        };
+        i = i + 1;
+    }
+    st_set(st, 93, save93);
+    return total;
+}
+
+fn exec_result_cost(st: ptr) -> u64 {
+    let plen: u64 = st_get(st, 93);
+    if st_get(st, 39) == 3 { return plen + 1; };
+    let total: u64 = 0;
+    let any_ph: i32 = 0;
+    let i: u64 = 0;
+    while i < st_get(st, 37) {
+        let aoff: u64 = ld64(execarg_buf(st), i * 2);
+        let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
+        let arg: ptr = OFFSET_PTR(strs_buf(st), aoff);
+        if arg_has_placeholder(st, arg, alen) != 0 {
+            any_ph = 1;
+            st_set(st, 93, plen);
+            total = total + expanded_len(st, arg, alen) + 1;
+            st_set(st, 93, plen);
+        };
+        i = i + 1;
+    }
+    st_set(st, 93, plen);
+    if any_ph == 0 { return plen + 1; };
+    return total;
+}
+
+fn exec_batch_add(st: ptr) -> i32 {
+    if st_get(st, 168) != 0 { return 0; };
+    let plen: u64 = st_get(st, 93);
+    // Save the path first: flushing the previous chunk rewrites
+    // tmp2_buf while expanding it, so the current result must be
+    // stored from the saved copy, not from tmp2_buf.
+    let save: ptr = OFFSET_PTR(results_buf(st), 1048576);
+    memcpy(save, tmp2_buf(st), plen);
+    SET_BYTE(save, plen, 0);
+    let rcost: u64 = exec_result_cost(st);
+    let fixed: u64 = exec_chunk_fixed(st);
+    st_set(st, 93, plen);
+    let nres: u64 = st_get(st, 110);
+    if nres > 0 && (nres >= 4096 || st_get(st, 167) + rcost >= 128000) {
         exec_batch_flush(st);
+        if st_get(st, 168) != 0 { return 0; };
+        nres = 0;
+    };
+    let off: u64 = st_get(st, 85);
+    if off + plen + 1 > 67108864 {
+        exec_batch_flush(st);
+        if st_get(st, 168) != 0 { return 0; };
+        nres = 0;
         off = 0;
     };
+    if nres == 0 { st_set(st, 167, fixed); };
+    st_set(st, 167, st_get(st, 167) + rcost);
     let i: u64 = 0;
     while i < plen {
-        let bv: u64 = AT_BYTE(tmp2_buf(st), i);
+        let bv: u64 = AT_BYTE(save, i);
         SET_BYTE(execstrs_buf(st), off + i, bv);
         i = i + 1;
     }
@@ -3684,12 +3820,21 @@ fn exec_batch_add(st: ptr) -> i32 {
     sd64(results_buf(st), ridx, off);
     st_set(st, 110, ridx + 1);
     st_set(st, 85, off + plen + 1);
+    memcpy(tmp2_buf(st), save, plen);
+    SET_BYTE(tmp2_buf(st), plen, 0);
+    st_set(st, 93, plen);
     return 0;
 }
 
 fn exec_batch_flush(st: ptr) -> i32 {
     let nres: u64 = st_get(st, 110);
+    st_set(st, 167, 0);
     if nres == 0 { return 0; };
+    if st_get(st, 168) != 0 {
+        st_set(st, 110, 0);
+        st_set(st, 85, 0);
+        return 0;
+    };
     let mode: u64 = st_get(st, 39);
     let argc: u64 = 0;
     if mode == 3 {
@@ -3703,7 +3848,8 @@ fn exec_batch_flush(st: ptr) -> i32 {
             argc = argc + 1;
             i = i + 1;
         }
-        run_argv(st, argc);
+        let rrc: i32 = run_argv(st, argc);
+        if rrc == 2 { st_set(st, 168, 1); };
         st_set(st, 110, 0);
         st_set(st, 85, 0);
         return 0;
@@ -3722,31 +3868,8 @@ fn exec_batch_flush(st: ptr) -> i32 {
         let aoff: u64 = ld64(execarg_buf(st), i * 2);
         let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
         let arg: ptr = OFFSET_PTR(strs_buf(st), aoff);
-        // count {} occurrences in this arg
-        let braces: u64 = 0;
-        let k: u64 = 0;
-        while k < alen {
-            if AT_BYTE(arg, k) == 123 && placeholder_kind(st, arg, alen, k) == 1 { braces = braces + 1; };
-            k = k + 1;
-        }
-        if braces > 0 {
-            // expand per result (other placeholders per result too)
-            let r: u64 = 0;
-            while r < nres {
-                let poff: u64 = ld64(results_buf(st), r);
-                let plen2: u64 = strlen(OFFSET_PTR(execstrs_buf(st), poff));
-                memcpy(tmp2_buf(st), OFFSET_PTR(execstrs_buf(st), poff), plen2);
-                SET_BYTE(tmp2_buf(st), plen2, 0);
-                st_set(st, 93, plen2);
-                let eoff: u64 = expand_exec_arg(st, arg, alen);
-                sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
-                argc = argc + 1;
-                r = r + 1;
-            }
-            i = i + 1;
-            continue;
-        };
         if arg_has_placeholder(st, arg, alen) != 0 {
+            // expand per result
             let r: u64 = 0;
             while r < nres {
                 let poff: u64 = ld64(results_buf(st), r);
@@ -3776,10 +3899,11 @@ fn exec_batch_flush(st: ptr) -> i32 {
             r = r + 1;
         }
     };
-    run_argv(st, argc);
+    let rrc: i32 = run_argv(st, argc);
+    if rrc == 2 { st_set(st, 168, 1); };
     st_set(st, 110, 0);
     st_set(st, 85, 0);
-    st_set(st, 84, 4194304);
+    st_set(st, 84, 67108864);
     return 0;
 }
 
@@ -4070,7 +4194,7 @@ fn worker_setup(st: ptr, ctx: ptr) -> i32 {
     st_set(st, 76, standard_output() as u64);
     st_set(st, 8, 1);
     st_set(st, 6, 0);
-    st_set(st, 84, 4194304);
+    st_set(st, 84, 67108864);
     st_set(st, 25, cx_get(ctx, 15));
     st_set(st, 26, cx_get(ctx, 16));
     let prc: i32 = parse_args(st, cx_get(ctx, 13), cx_get(ctx, 14) as ptr);
@@ -6155,24 +6279,24 @@ fn check_conflicts(st: ptr) -> i32 {
         err_lit(43);
         return 2;
     };
-    // -X single {} rule
+    // -X placeholder rule (pinned vs bfd 2026-12-14): argv0 must not
+    // contain a placeholder, and at most one later arg may contain
+    // placeholders (any number of them within that arg).
     if st_get(st, 39) == 2 {
-        let total: u64 = 0;
+        let ph_args: u64 = 0;
+        let bad: i32 = 0;
         let i: u64 = 0;
         while i < st_get(st, 37) {
             let aoff: u64 = ld64(execarg_buf(st), i * 2);
             let alen: u64 = ld64(execarg_buf(st), i * 2 + 1);
             let arg: ptr = OFFSET_PTR(strs_buf(st), aoff);
-            let k: u64 = 0;
-            while k < alen {
-                if AT_BYTE(arg, k) == 123 && placeholder_kind(st, arg, alen, k) == 1 {
-                    total = total + 1;
-                };
-                k = k + 1;
-            }
+            if arg_has_placeholder(st, arg, alen) != 0 {
+                if i == 0 { bad = 1; };
+                if i > 0 { ph_args = ph_args + 1; };
+            };
             i = i + 1;
         }
-        if total > 1 {
+        if bad != 0 || ph_args > 1 {
             err_lit(2);
             err_lit(106);
             return 2;
@@ -6361,7 +6485,7 @@ fn safd_run(argc: i64, argv: ptr) -> i32 {
     st_set(st, 76, standard_output() as u64);
     st_set(st, 8, 1);
     st_set(st, 6, 0);
-    st_set(st, 84, 4194304);
+    st_set(st, 84, 67108864);
     now_parts(stat_buf(st));
     st_set(st, 25, ld64(stat_buf(st), 0));
     st_set(st, 26, ld64(stat_buf(st), 1));
