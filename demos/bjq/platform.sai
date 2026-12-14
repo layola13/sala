@@ -1,10 +1,17 @@
 @extern arg_at(args: ptr, index: u64) -> ptr
+@extern arg_set(args: ptr, index: u64, value: ptr) -> void
+@extern lossy_cstr(s: ptr) -> ptr
 @extern standard_input() -> ptr
 @extern standard_output() -> ptr
+@extern standard_error() -> ptr
 @extern open_input(path: ptr) -> ptr
 @extern read_all(file: ptr, &size: ptr) -> ptr
 @extern err_write(buf: ptr, len: u64) -> void
 @extern err_msg(kind: i32) -> void
+@extern err_compile(code: i32) -> void
+@extern err_file_kind(path: ptr, kind: i32) -> void
+@extern err_error_prefix() -> void
+@extern err_write_nl() -> void
 @extern cmp_number(a: ptr, alen: u64, b: ptr, blen: u64) -> i32
 @extern fmt_abs_number(src: ptr, len: u64, dst: ptr) -> i32
 @extern fmt_err_msg(dst: ptr, code: i32, t1: i32, t2: i32) -> i32
@@ -63,3 +70,11 @@
 @extern num_to_i64(bits: u64) -> i64
 @extern num_from_i64(v: i64) -> u64
 @extern num_unop(op: i32, bits: u64) -> u64
+@extern help_text_ptr() -> ptr
+@extern version_text_ptr() -> ptr
+@extern args_key_ptr() -> ptr
+@extern positional_key_ptr() -> ptr
+@extern named_key_ptr() -> ptr
+@extern from_file_prefix_ptr() -> ptr
+@extern dot_text_ptr() -> ptr
+@extern dash_text_ptr() -> ptr

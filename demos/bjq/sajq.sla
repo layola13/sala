@@ -434,24 +434,86 @@ fn skip_ws(st: ptr) -> i32 {
 // closing quote. Returns 1 on a closed string, 0 on error. With
 // stop_interp set (filter strings), an interpolation opener ends the
 // run instead: returns 2 with slot 45 just past the opener.
+// Lead-byte sequence length for strict UTF-8 (0 = invalid lead).
+fn utf8_lead_need(b: u64) -> u64 {
+    if b >= 194 && b <= 223 { return 2; };
+    if b >= 224 && b <= 239 { return 3; };
+    if b >= 240 && b <= 244 { return 4; };
+    return 0;
+}
+
+// Maximal-subpart consumed length for lossy decode at p (lead >= 128):
+// how many bytes form the longest valid prefix of a sequence.
+fn utf8_seq_consumed(base: ptr, len: u64, p: u64, need: u64) -> u64 {
+    let b: u64 = AT_BYTE(base, p);
+    let lo: u64 = 128;
+    let hi: u64 = 191;
+    if b == 224 { lo = 160; };
+    if b == 237 { hi = 159; };
+    if b == 240 { lo = 144; };
+    if b == 244 { hi = 143; };
+    let consumed: u64 = 1;
+    if need >= 2 && p + 1 < len {
+        let b2: u64 = AT_BYTE(base, p + 1);
+        if b2 >= lo && b2 <= hi {
+            consumed = 2;
+            if need >= 3 && p + 2 < len {
+                let b3: u64 = AT_BYTE(base, p + 2);
+                if b3 >= 128 && b3 <= 191 {
+                    consumed = 3;
+                    if need == 4 && p + 3 < len {
+                        let b4: u64 = AT_BYTE(base, p + 3);
+                        if b4 >= 128 && b4 <= 191 { consumed = 4; };
+                    };
+                };
+            };
+        };
+    };
+    return consumed;
+}
+
 fn decode_run(st: ptr, base: ptr, len: u64, p0: u64, to_fstrs: u64, stop_interp: u64) -> i32 {
     let start_len: u64 = st_get(st, 14);
     if to_fstrs != 0 { start_len = st_get(st, 47); };
     let p: u64 = p0;
     let ok: i32 = 1;
+    let ecode: u64 = 0;
     while ok != 0 {
-        if p >= len { ok = 0; break; };
+        if p >= len { ok = 0; ecode = 8; break; };
         let byte: u64 = AT_BYTE(base, p);
         if byte == 34 { p = p + 1; break; };
-        if byte < 32 { ok = 0; break; };
+        if byte < 32 && to_fstrs == 0 { ok = 0; break; };
         if byte != 92 {
-            if to_fstrs != 0 { fstrs_byte(st, byte); };
-            if to_fstrs == 0 { strs_byte(st, byte); };
-            p = p + 1;
+            if byte < 128 {
+                if to_fstrs != 0 { fstrs_byte(st, byte); };
+                if to_fstrs == 0 { strs_byte(st, byte); };
+                p = p + 1;
+                continue;
+            };
+            // JSON strings are strict UTF-8; filter strings decode lossily.
+            let need: u64 = utf8_lead_need(byte);
+            if to_fstrs == 0 {
+                if need == 0 || p + need > len || utf8_valid(OFFSET_PTR(base, p), need) == 0 { ok = 0; break; };
+                let k: u64 = 0;
+                while k < need { strs_byte(st, AT_BYTE(base, p + k)); k = k + 1; }
+                p = p + need;
+                continue;
+            };
+            let consumed: u64 = utf8_seq_consumed(base, len, p, need);
+            if need != 0 && consumed == need {
+                let k2: u64 = 0;
+                while k2 < need { fstrs_byte(st, AT_BYTE(base, p + k2)); k2 = k2 + 1; }
+            };
+            if need == 0 || consumed != need {
+                fstrs_byte(st, 239);
+                fstrs_byte(st, 191);
+                fstrs_byte(st, 189);
+            };
+            p = p + consumed;
             continue;
         };
         p = p + 1;
-        if p >= len { ok = 0; break; };
+        if p >= len { ok = 0; ecode = 8; break; };
         let esc: u64 = AT_BYTE(base, p);
         p = p + 1;
         if esc == 40 && stop_interp != 0 {
@@ -492,40 +554,52 @@ fn decode_run(st: ptr, base: ptr, len: u64, p0: u64, to_fstrs: u64, stop_interp:
             if to_fstrs == 0 { strs_byte(st, 9); };
             continue;
         };
-        if esc != 117 { ok = 0; break; };
-        if p + 4 > len { ok = 0; break; };
+        if esc != 117 { ok = 0; ecode = 9; break; };
+        if p + 4 > len { ok = 0; ecode = 10; break; };
         let cp: u64 = 0;
         let i: u64 = 0;
         while i < 4 {
             let hv: i64 = hex_val(AT_BYTE(base, p + i));
-            if hv < 0 { ok = 0; break; };
+            if hv < 0 { ok = 0; ecode = 10; break; };
             cp = cp * 16 + (hv as u64);
             i = i + 1;
         }
         if ok == 0 { break; };
         p = p + 4;
         if cp >= 55296 && cp <= 56319 {
-            // High surrogate: require a following low surrogate escape.
-            if p + 6 > len { ok = 0; break; };
-            if AT_BYTE(base, p) != 92 || AT_BYTE(base, p + 1) != 117 { ok = 0; break; };
-            let lo: u64 = 0;
-            i = 0;
-            while i < 4 {
-                let hv2: i64 = hex_val(AT_BYTE(base, p + 2 + i));
-                if hv2 < 0 { ok = 0; break; };
-                lo = lo * 16 + (hv2 as u64);
-                i = i + 1;
-            }
+            // High surrogate: JSON requires a low pair; filters replace
+            // a lone surrogate with U+FFFD without consuming the next escape.
+            let paired: u64 = 0;
+            if p + 6 <= len && AT_BYTE(base, p) == 92 && AT_BYTE(base, p + 1) == 117 {
+                let lo: u64 = 0;
+                i = 0;
+                while i < 4 {
+                    let hv2: i64 = hex_val(AT_BYTE(base, p + 2 + i));
+                    if hv2 < 0 { ok = 0; ecode = 10; break; };
+                    lo = lo * 16 + (hv2 as u64);
+                    i = i + 1;
+                }
+                if ok != 0 && lo >= 56320 && lo <= 57343 {
+                    cp = 65536 + (cp - 55296) * 1024 + (lo - 56320);
+                    p = p + 6;
+                    paired = 1;
+                };
+            };
             if ok == 0 { break; };
-            if lo < 56320 || lo > 57343 { ok = 0; break; };
-            cp = 65536 + (cp - 55296) * 1024 + (lo - 56320);
-            p = p + 6;
+            if paired == 0 && to_fstrs == 0 { ok = 0; break; };
+            if paired == 0 { cp = 65533; };
         };
-        if cp >= 56320 && cp <= 57343 { ok = 0; break; };
+        if cp >= 56320 && cp <= 57343 {
+            if to_fstrs == 0 { ok = 0; break; };
+            cp = 65533;
+        };
         if to_fstrs != 0 { utf8_encode_fstrs(st, cp); };
         if to_fstrs == 0 { utf8_encode_strs(st, cp); };
     }
-    if ok == 0 { return 0; };
+    if ok == 0 {
+        if ecode != 0 && st_get(st, 92) == 0 { st_set(st, 92, ecode); };
+        return 0;
+    };
     let end_len: u64 = st_get(st, 14);
     if to_fstrs != 0 { end_len = st_get(st, 47); };
     st_set(st, 43, start_len);
@@ -536,6 +610,18 @@ fn decode_run(st: ptr, base: ptr, len: u64, p0: u64, to_fstrs: u64, stop_interp:
 
 fn decode_string(st: ptr, base: ptr, len: u64, pos: u64, to_fstrs: u64) -> i32 {
     if decode_run(st, base, len, pos + 1, to_fstrs, 0) == 1 { return 1; };
+    return 0;
+}
+
+// After a JSON scalar token (number/true/false/null) the next byte must
+// be EOF, JSON whitespace, or a structural byte; anything else makes
+// the token invalid (bjq: 1x and true1 are parse errors, 1"a" is two
+// values). Strings and containers are self-delimiting.
+fn scalar_delim_ok(st: ptr, pos: u64) -> i32 {
+    let len: u64 = st_get(st, 1);
+    if pos >= len { return 1; };
+    let b: u64 = in_byte(st, pos);
+    if b == 9 || b == 10 || b == 13 || b == 32 || b == 34 || b == 44 || b == 91 || b == 93 || b == 123 || b == 125 { return 1; };
     return 0;
 }
 
@@ -576,6 +662,7 @@ fn parse_number(st: ptr) -> u64 {
         };
         while p < len && is_digit(in_byte(st, p)) != 0 { p = p + 1; }
     };
+    if scalar_delim_ok(st, p) == 0 { st_set(st, 34, 5); };
     st_set(st, 2, p);
     return node_new(st, 3, start, p, 0);
 }
@@ -643,14 +730,17 @@ fn parse_value(st: ptr) -> u64 {
     let byte: u64 = in_byte(st, pos);
     if byte == 110 {
         if match_word(st, 1819047278, 4) == 0 { st_set(st, 34, 5); };
+        if st_get(st, 34) == 0 && scalar_delim_ok(st, st_get(st, 2)) == 0 { st_set(st, 34, 5); };
         return st_get(st, 35);
     };
     if byte == 116 {
         if match_word(st, 1702195828, 4) == 0 { st_set(st, 34, 5); };
+        if st_get(st, 34) == 0 && scalar_delim_ok(st, st_get(st, 2)) == 0 { st_set(st, 34, 5); };
         return st_get(st, 41);
     };
     if byte == 102 {
         if match_word(st, 435728179558, 5) == 0 { st_set(st, 34, 5); };
+        if st_get(st, 34) == 0 && scalar_delim_ok(st, st_get(st, 2)) == 0 { st_set(st, 34, 5); };
         return st_get(st, 42);
     };
     if byte == 34 {
@@ -797,9 +887,30 @@ fn f_byte(st: ptr, pos: u64) -> u64 {
 fn f_skip_ws(st: ptr) -> i32 {
     let len: u64 = st_get(st, 22);
     let pos: u64 = st_get(st, 23);
-    while pos < len && is_ws(f_byte(st, pos)) != 0 { pos = pos + 1; }
+    let again: i32 = 1;
+    while again != 0 {
+        while pos < len && is_ws(f_byte(st, pos)) != 0 { pos = pos + 1; }
+        if pos < len && f_byte(st, pos) == 35 {
+            while pos < len && f_byte(st, pos) != 10 { pos = pos + 1; }
+        };
+        if pos >= len || f_byte(st, pos) != 35 { again = 0; };
+    }
     st_set(st, 23, pos);
     return 0;
+}
+
+// Variable name after a dollar sign: ident chars, digit start allowed
+// (bjq binds $1x and friends). Sets slots 43/44 like f_ident.
+fn f_varname(st: ptr) -> i32 {
+    let len: u64 = st_get(st, 22);
+    let pos: u64 = st_get(st, 23);
+    if pos >= len || is_ident_char(f_byte(st, pos)) == 0 { return 0; };
+    let start: u64 = pos;
+    while pos < len && is_ident_char(f_byte(st, pos)) != 0 { pos = pos + 1; }
+    st_set(st, 43, start);
+    st_set(st, 44, pos - start);
+    st_set(st, 23, pos);
+    return 1;
 }
 
 fn f_peek(st: ptr) -> u64 {
@@ -813,6 +924,13 @@ fn f_err(st: ptr) -> u64 {
     return 0;
 }
 
+// Compile error with a bjq message code in slot 92 (first code wins;
+// err_compile in platform.c maps codes to wording).
+fn f_errc(st: ptr, code: u64) -> u64 {
+    if st_get(st, 92) == 0 { st_set(st, 92, code); };
+    return f_err(st);
+}
+
 // Query nesting depth (slot 56), bjq cap 64 (muse 53464): entering a
 // nested filter context (parens, array/object construction, select,
 // bracket segment, unary minus) increments, leaving decrements;
@@ -821,7 +939,7 @@ fn f_err(st: ptr) -> u64 {
 fn qdepth_enter(st: ptr) -> i32 {
     let d: u64 = st_get(st, 56) + 1;
     if d > 64 {
-        f_err(st);
+        f_errc(st, 28);
         return 0;
     };
     st_set(st, 56, d);
@@ -986,7 +1104,7 @@ fn parse_pattern(st: ptr) -> u64 {
     let b: u64 = f_peek(st);
     if b == 36 {
         st_set(st, 23, st_get(st, 23) + 1);
-        if f_ident(st) == 0 { return f_err(st); };
+        if f_varname(st) == 0 { return f_errc(st, 30); };
         return ast_new(st, 42, st_get(st, 43), st_get(st, 44), next_slot_id(st));
     };
     if b == 91 {
@@ -996,11 +1114,7 @@ fn parse_pattern(st: ptr) -> u64 {
         let done: i32 = 0;
         while done == 0 {
             f_skip_ws(st);
-            if f_peek(st) == 93 {
-                st_set(st, 23, st_get(st, 23) + 1);
-                done = 1;
-                continue;
-            };
+            if f_peek(st) == 93 { return f_errc(st, 11); };
             let sub: u64 = parse_pattern(st);
             if st_get(st, 34) != 0 { return 0; };
             scratch_push(st, sub);
@@ -1014,7 +1128,7 @@ fn parse_pattern(st: ptr) -> u64 {
                 done = 1;
                 continue;
             };
-            return f_err(st);
+            return f_errc(st, 13);
         }
         let count: u64 = st_get(st, 17) - mark;
         let start: u64 = st_get(st, 40);
@@ -1035,18 +1149,14 @@ fn parse_pattern(st: ptr) -> u64 {
         let done2: i32 = 0;
         while done2 == 0 {
             f_skip_ws(st);
-            if f_peek(st) == 125 {
-                st_set(st, 23, st_get(st, 23) + 1);
-                done2 = 1;
-                continue;
-            };
+            if f_peek(st) == 125 { return f_errc(st, 29); };
             let koff: u64 = 0;
             let klen: u64 = 0;
             let ksrc: u64 = 0;
             let sub2: u64 = 0;
             if f_peek(st) == 36 {
                 st_set(st, 23, st_get(st, 23) + 1);
-                if f_ident(st) == 0 { return f_err(st); };
+                if f_varname(st) == 0 { return f_errc(st, 30); };
                 koff = st_get(st, 43);
                 klen = st_get(st, 44);
                 sub2 = ast_new(st, 42, koff, klen, next_slot_id(st));
@@ -1059,17 +1169,17 @@ fn parse_pattern(st: ptr) -> u64 {
                 klen = st_get(st, 44);
                 ksrc = 1;
                 f_skip_ws(st);
-                if f_peek(st) != 58 { return f_err(st); };
+                if f_peek(st) != 58 { return f_errc(st, 13); };
                 st_set(st, 23, st_get(st, 23) + 1);
                 sub2 = parse_pattern(st);
                 if st_get(st, 34) != 0 { return 0; };
             };
             if sub2 == 0 {
-                if f_ident(st) == 0 { return f_err(st); };
+                if f_ident(st) == 0 { return f_errc(st, 29); };
                 koff = st_get(st, 43);
                 klen = st_get(st, 44);
                 f_skip_ws(st);
-                if f_peek(st) != 58 { return f_err(st); };
+                if f_peek(st) != 58 { return f_errc(st, 13); };
                 st_set(st, 23, st_get(st, 23) + 1);
                 sub2 = parse_pattern(st);
                 if st_get(st, 34) != 0 { return 0; };
@@ -1088,7 +1198,7 @@ fn parse_pattern(st: ptr) -> u64 {
                 done2 = 1;
                 continue;
             };
-            return f_err(st);
+            return f_errc(st, 13);
         }
         let count2: u64 = (st_get(st, 17) - mark2) / 4;
         let start2: u64 = st_get(st, 40);
@@ -1102,7 +1212,7 @@ fn parse_pattern(st: ptr) -> u64 {
         qdepth_exit(st);
         return ast_new(st, 44, start2, count2, 0);
     };
-    return f_err(st);
+    return f_errc(st, 11);
 }
 
 fn pat_scope_push(st: ptr, pat: u64) -> i32 {
@@ -1134,6 +1244,11 @@ fn parse_def_params(st: ptr) -> i32 {
     f_skip_ws(st);
     if f_peek(st) != 40 { return 1; };
     st_set(st, 23, st_get(st, 23) + 1);
+    f_skip_ws(st);
+    if f_peek(st) == 41 {
+        st_set(st, 23, st_get(st, 23) + 1);
+        return 1;
+    };
     let pdone: i32 = 0;
     while pdone == 0 {
         f_skip_ws(st);
@@ -1142,8 +1257,8 @@ fn parse_def_params(st: ptr) -> i32 {
             dollar = 1;
             st_set(st, 23, st_get(st, 23) + 1);
         };
-        if f_ident(st) == 0 {
-            f_err(st);
+        if f_varname(st) == 0 {
+            f_errc(st, 23);
             return 0;
         };
         scratch_push(st, st_get(st, 43));
@@ -1160,7 +1275,7 @@ fn parse_def_params(st: ptr) -> i32 {
             pdone = 1;
             continue;
         };
-        f_err(st);
+        f_errc(st, 13);
         return 0;
     }
     return 1;
@@ -1168,7 +1283,7 @@ fn parse_def_params(st: ptr) -> i32 {
 
 fn parse_def_rest(st: ptr) -> u64 {
     f_skip_ws(st);
-    if f_ident(st) == 0 { return f_err(st); };
+    if f_varname(st) == 0 { return f_errc(st, 22); };
     let name_off: u64 = st_get(st, 43);
     let name_len: u64 = st_get(st, 44);
     let mark: u64 = st_get(st, 17);
@@ -1213,7 +1328,7 @@ fn parse_def_rest(st: ptr) -> u64 {
         qi = qi + 1;
     }
     f_skip_ws(st);
-    if f_peek(st) != 58 { return f_err(st); };
+    if f_peek(st) != 58 { return f_errc(st, 13); };
     st_set(st, 23, st_get(st, 23) + 1);
     if qdepth_enter(st) == 0 { return 0; };
     let body: u64 = parse_pipe(st);
@@ -1223,7 +1338,7 @@ fn parse_def_rest(st: ptr) -> u64 {
     st_set(st, 63, vsave);
     st_set(st, 64, dsave);
     f_skip_ws(st);
-    if f_peek(st) != 59 { return f_err(st); };
+    if f_peek(st) != 59 { return f_errc(st, 13); };
     st_set(st, 23, st_get(st, 23) + 1);
     let rest: u64 = parse_pipe(st);
     if st_get(st, 34) != 0 { return 0; };
@@ -1243,7 +1358,7 @@ fn parse_as_tail(st: ptr, left: u64) -> u64 {
     let pat: u64 = parse_pattern(st);
     if st_get(st, 34) != 0 { return 0; };
     f_skip_ws(st);
-    if f_peek(st) != 124 { return f_err(st); };
+    if f_peek(st) != 124 { return f_errc(st, 13); };
     st_set(st, 23, st_get(st, 23) + 1);
     let vsave: u64 = st_get(st, 63);
     if pat_scope_push(st, pat) == 0 { return 0; };
@@ -1525,11 +1640,11 @@ fn parse_bracket_seg_inner(st: ptr) -> u64 {
     if f_peek(st) == 58 {
         st_set(st, 23, st_get(st, 23) + 1);
         f_skip_ws(st);
-        if f_peek(st) == 93 { return f_err(st); };
+        if f_peek(st) == 93 { return f_errc(st, 32); };
         let hi: u64 = parse_pipe(st);
         if st_get(st, 34) != 0 { return 0; };
         f_skip_ws(st);
-        if f_peek(st) != 93 { return f_err(st); };
+        if f_peek(st) != 93 { return f_errc(st, 13); };
         st_set(st, 23, st_get(st, 23) + 1);
         return ast_new(st, 27, 0, hi + 1, 0);
     };
@@ -1546,11 +1661,11 @@ fn parse_bracket_seg_inner(st: ptr) -> u64 {
         let hi2: u64 = parse_pipe(st);
         if st_get(st, 34) != 0 { return 0; };
         f_skip_ws(st);
-        if f_peek(st) != 93 { return f_err(st); };
+        if f_peek(st) != 93 { return f_errc(st, 13); };
         st_set(st, 23, st_get(st, 23) + 1);
         return ast_new(st, 27, lo + 1, hi2 + 1, 0);
     };
-    if f_peek(st) != 93 { return f_err(st); };
+    if f_peek(st) != 93 { return f_errc(st, 13); };
     st_set(st, 23, st_get(st, 23) + 1);
     return ast_new(st, 28, lo, 0, 0);
 }
@@ -1575,6 +1690,13 @@ fn parse_path(st: ptr) -> u64 {
         if got == 0 && pos < len && f_byte(st, pos) == 91 {
             seg = parse_bracket_seg(st);
             if st_get(st, 34) != 0 { return 0; };
+            got = 1;
+        };
+        if got == 0 && pos < len && f_byte(st, pos) == 34 {
+            let sl: u64 = parse_string_literal(st);
+            if st_get(st, 34) != 0 { return 0; };
+            if ast_get(st, sl, 0) == 14 { seg = ast_new(st, 18, ast_get(st, sl, 1), ast_get(st, sl, 2), 0); };
+            if ast_get(st, sl, 0) != 14 { seg = ast_new(st, 28, sl, 0, 0); };
             got = 1;
         };
         if got == 0 { done = 1; continue; };
@@ -1602,12 +1724,15 @@ fn parse_path(st: ptr) -> u64 {
                 st_set(st, 23, pos + 1);
                 continue;
             };
-            if pos + 1 < len && f_byte(st, pos + 1) == 91 {
+            if pos + 1 < len && (f_byte(st, pos + 1) == 91 || f_byte(st, pos + 1) == 34) {
                 st_set(st, 23, pos + 1);
                 continue;
             };
-            done = 1;
-            continue;
+            if pos + 1 < len && is_digit(f_byte(st, pos + 1)) != 0 {
+                done = 1;
+                continue;
+            };
+            return f_errc(st, 7);
         };
         if pos < len && f_byte(st, pos) == 91 { continue; };
         done = 1;
@@ -1624,28 +1749,27 @@ fn parse_number_literal(st: ptr) -> u64 {
     let len: u64 = st_get(st, 22);
     let start: u64 = st_get(st, 23);
     let p: u64 = start;
-    if p < len && f_byte(st, p) == 45 { p = p + 1; };
     if p < len && f_byte(st, p) == 46 {
         // Dot-led fraction (.5, -.5): digits required after the dot.
         p = p + 1;
         if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
         while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
     };
-    if p == start || (p == start + 1 && f_byte(st, start) == 45) {
+    if p == start {
         if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
         while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
         if p < len && f_byte(st, p) == 46 {
             p = p + 1;
-            if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
             while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
         };
     };
     if p < len && (f_byte(st, p) == 101 || f_byte(st, p) == 69) {
         p = p + 1;
         if p < len && (f_byte(st, p) == 43 || f_byte(st, p) == 45) { p = p + 1; };
-        if p >= len || is_digit(f_byte(st, p)) == 0 { return f_err(st); };
+        if p >= len || is_digit(f_byte(st, p)) == 0 { return f_errc(st, 14); };
         while p < len && is_digit(f_byte(st, p)) != 0 { p = p + 1; }
     };
+    if p < len && is_ident_start(f_byte(st, p)) != 0 { return f_errc(st, 27); };
     st_set(st, 23, p);
     return ast_new(st, 13, start, p, 0);
 }
@@ -1681,7 +1805,7 @@ fn parse_string_literal(st: ptr) -> u64 {
         let expr: u64 = parse_filter(st);
         if st_get(st, 34) != 0 { return 0; };
         f_skip_ws(st);
-        if f_peek(st) != 41 { return f_err(st); };
+        if f_peek(st) != 41 { return f_errc(st, 13); };
         st_set(st, 23, st_get(st, 23) + 1);
         qdepth_exit(st);
         scratch_push(st, 0);
@@ -1715,7 +1839,13 @@ fn parse_literal(st: ptr) -> u64 {
     if pos >= len { return f_err(st); };
     let byte: u64 = f_byte(st, pos);
     if byte == 34 { return parse_string_literal(st); };
-    if byte == 45 || is_digit(byte) != 0 { return parse_number_literal(st); };
+    if byte == 45 {
+        st_set(st, 23, pos + 1);
+        let lit: u64 = parse_number_literal(st);
+        if st_get(st, 34) != 0 { return 0; };
+        return ast_new(st, 21, lit, 0, 0);
+    };
+    if is_digit(byte) != 0 { return parse_number_literal(st); };
     if f_ident(st) != 0 {
         let off: u64 = st_get(st, 43);
         let n: u64 = st_get(st, 44);
@@ -1803,9 +1933,12 @@ fn parse_objcons_inner(st: ptr) -> u64 {
             let kf: u64 = parse_filter(st);
             if st_get(st, 34) != 0 { return 0; };
             f_skip_ws(st);
-            if f_peek(st) != 41 { return f_err(st); };
+            if f_peek(st) != 41 { return f_errc(st, 13); };
             st_set(st, 23, st_get(st, 23) + 1);
             qdepth_exit(st);
+            let kk: u64 = ast_get(st, kf, 0);
+            if kk == 15 || kk == 16 || kk == 17 { return f_errc(st, 25); };
+            if kk == 13 && f_byte(st, ast_get(st, kf, 1)) != 45 { return f_errc(st, 25); };
             key_off = kf;
             key_len = 0;
             key_src = 2;
@@ -1813,7 +1946,7 @@ fn parse_objcons_inner(st: ptr) -> u64 {
         };
         if have_key == 0 && f_peek(st) == 36 {
             st_set(st, 23, st_get(st, 23) + 1);
-            if f_ident(st) == 0 { return f_err(st); };
+            if f_varname(st) == 0 { return f_errc(st, 33); };
             key_off = st_get(st, 43);
             key_len = st_get(st, 44);
             key_src = 0;
@@ -1821,7 +1954,7 @@ fn parse_objcons_inner(st: ptr) -> u64 {
             have_key = 1;
         };
         if have_key == 0 {
-            if f_ident(st) == 0 { return f_err(st); };
+            if f_ident(st) == 0 { return f_errc(st, 6); };
             key_off = st_get(st, 43);
             key_len = st_get(st, 44);
             key_src = 0;
@@ -1837,10 +1970,10 @@ fn parse_objcons_inner(st: ptr) -> u64 {
             had_colon = 1;
         };
         if had_colon == 0 {
-            if shorthand == 0 { return f_err(st); };
+            if shorthand == 0 { return f_errc(st, 31); };
             if shorthand == 2 {
                 let vslot1: u64 = varscope_lookup(st, key_off, key_len);
-                if vslot1 == 0 { return f_err(st); };
+                if vslot1 == 0 { return f_errc(st, 5); };
                 filt = ast_new(st, 38, vslot1 - 1, 0, 0);
             };
             if shorthand == 1 {
@@ -1850,7 +1983,14 @@ fn parse_objcons_inner(st: ptr) -> u64 {
                 filt = ast_new(st, 1, seg, 0, 0);
             };
         };
-        if had_colon != 0 && shorthand == 2 { return f_err(st); };
+        if had_colon != 0 && shorthand == 2 {
+            // {$x: v} uses the value of $x as a computed key.
+            let vslot2: u64 = varscope_lookup(st, key_off, key_len);
+            if vslot2 == 0 { return f_errc(st, 5); };
+            key_off = ast_new(st, 38, vslot2 - 1, 0, 0);
+            key_len = 0;
+            key_src = 2;
+        };
         scratch_push(st, key_off);
         scratch_push(st, key_len);
         scratch_push(st, key_src);
@@ -1858,6 +1998,11 @@ fn parse_objcons_inner(st: ptr) -> u64 {
         f_skip_ws(st);
         if f_peek(st) == 44 {
             st_set(st, 23, st_get(st, 23) + 1);
+            f_skip_ws(st);
+            if f_peek(st) == 125 {
+                st_set(st, 23, st_get(st, 23) + 1);
+                done = 1;
+            };
             continue;
         };
         if f_peek(st) == 125 {
@@ -1865,7 +2010,7 @@ fn parse_objcons_inner(st: ptr) -> u64 {
             done = 1;
             continue;
         };
-        return f_err(st);
+        return f_errc(st, 20);
     }
     let count: u64 = (st_get(st, 17) - mark) / 4;
     let start: u64 = st_get(st, 40);
@@ -1887,7 +2032,7 @@ fn parse_if_tail(st: ptr) -> u64 {
     if try_word(st, 1718185061, 4) != 0 {
         let cond: u64 = parse_filter(st);
         if st_get(st, 34) != 0 { return 0; };
-        if try_word(st, 1852139636, 4) == 0 { return f_err(st); };
+        if try_word(st, 1852139636, 4) == 0 { return f_errc(st, 21); };
         let thenb: u64 = parse_filter(st);
         if st_get(st, 34) != 0 { return 0; };
         let elseb: u64 = parse_if_tail(st);
@@ -1897,19 +2042,28 @@ fn parse_if_tail(st: ptr) -> u64 {
     if try_word(st, 1702063205, 4) != 0 {
         let elseb: u64 = parse_filter(st);
         if st_get(st, 34) != 0 { return 0; };
-        if try_word(st, 6581861, 3) == 0 { return f_err(st); };
+        if try_word(st, 6581861, 3) == 0 { return f_errc(st, 21); };
         return elseb;
     };
     if try_word(st, 6581861, 3) != 0 { return ast_new(st, 0, 0, 0, 0); };
-    return f_err(st);
+    return f_errc(st, 21);
 }
 
 
 // Parse a parenthesized call argument list (current char is the open
 // paren) into astpairs; returns the astpair start, argc in slot 45.
-fn parse_call_args(st: ptr) -> u64 {
+fn parse_call_args(st: ptr, allow_empty: u64) -> u64 {
     st_set(st, 23, st_get(st, 23) + 1);
     if qdepth_enter(st) == 0 { return 0; };
+    if allow_empty != 0 {
+        f_skip_ws(st);
+        if f_peek(st) == 41 {
+            st_set(st, 23, st_get(st, 23) + 1);
+            qdepth_exit(st);
+            st_set(st, 45, 0);
+            return st_get(st, 40);
+        };
+    };
     let amark: u64 = st_get(st, 17);
     let adone: i32 = 0;
     while adone == 0 {
@@ -1926,7 +2080,7 @@ fn parse_call_args(st: ptr) -> u64 {
             adone = 1;
             continue;
         };
-        return f_err(st);
+        return f_errc(st, 13);
     }
     qdepth_exit(st);
     let argc: u64 = st_get(st, 17) - amark;
@@ -1948,20 +2102,27 @@ fn call_arg(st: ptr, astart: u64, i: u64) -> u64 {
 
 // Builtin call by name and arity; slot 45 = 1 when matched. User defs
 // resolve first, so a same-named def of another arity falls back here.
+// Arity mismatch inside builtin_call: record the bjq message code
+// (first code wins) and report no match via slot 45.
+fn bc_arity(st: ptr, code: u64) -> u64 {
+    if st_get(st, 92) == 0 { st_set(st, 92, code); };
+    return 0;
+}
+
 fn builtin_call(st: ptr, off: u64, n: u64, astart: u64, argc: u64) -> u64 {
     st_set(st, 45, 0);
     if span_eq_word(st, off, n, 499984984428, 5) != 0 {
-        if argc != 2 { return 0; };
+        if argc != 2 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 61, call_arg(st, astart, 0), call_arg(st, astart, 1), 0);
     };
     if span_eq_word(st, off, n, 500153084262, 5) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 62, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 1953718636, 4) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 63, call_arg(st, astart, 0), 0, 0);
     };
@@ -1974,10 +2135,10 @@ fn builtin_call(st: ptr, off: u64, n: u64, astart: u64, argc: u64) -> u64 {
             st_set(st, 45, 1);
             return ast_new(st, 72, call_arg(st, astart, 0), 0, 0);
         };
-        return 0;
+        return bc_arity(st, 13);
     };
     if span_eq_word(st, off, n, 34186498402513769, 7) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 65, call_arg(st, astart, 0), 0, 0);
     };
@@ -2000,163 +2161,186 @@ fn builtin_call(st: ptr, off: u64, n: u64, astart: u64, argc: u64) -> u64 {
             st_set(st, 45, 1);
             return ast_new(st, 66, pair3, 0, 0);
         };
-        return 0;
+        return bc_arity(st, 17);
     };
     if span_eq_word(st, off, n, 435610544247, 5) != 0 {
-        if argc != 2 { return 0; };
+        if argc != 2 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 67, call_arg(st, astart, 0), call_arg(st, astart, 1), 0);
     };
     if span_eq_word(st, off, n, 465625706101, 5) != 0 {
-        if argc != 2 { return 0; };
+        if argc != 2 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 68, call_arg(st, astart, 0), call_arg(st, astart, 1), 0);
     };
     if span_eq_word(st, off, n, 127961662514546, 6) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 69, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 127970252186995, 6) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 7, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 491496043109, 5) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 19, call_arg(st, astart, 0) + 1, 0, 0);
     };
     if span_eq_word(st, off, n, 7561576, 3) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 76, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 8317701429086023523, 8) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 77, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 111481940307561, 6) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 77, call_arg(st, astart, 0), 1, 0);
     };
     if span_eq_word(st, off, n, 7364973, 3) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 79, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word2(st, off, n, 8461244960957555053, 29541, 10) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 80, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 34166634297061235, 7) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 82, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 8746658362918138471, 8) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 83, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word2(st, off, n, 7088495893592764021, 121, 9) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 85, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 133463414827373, 6) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 86, call_arg(st, astart, 0) + 1, 0, 0);
     };
     if span_eq_word(st, off, n, 133463415480685, 6) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 86, call_arg(st, astart, 0) + 1, 1, 0);
     };
     if span_eq_word(st, off, n, 1802264951, 4) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 92, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 7103844, 3) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 97, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 89, call_arg(st, astart, 0) + 1, 0, 0);
     };
     // Step5 string builtins with one argument (muse 53701).
     if span_eq_word(st, off, n, 499984920691, 5) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 107, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 1852403562, 4) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 108, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word2(st, off, n, 7599669840183391347, 26740, 10) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 109, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 7526756839000927845, 8) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 109, call_arg(st, astart, 0), 1, 0);
     };
     if span_eq_word(st, off, n, 8247343731379958892, 8) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 110, call_arg(st, astart, 0), 0, 0);
     };
     if span_eq_word(st, off, n, 8247343731379958898, 8) != 0 {
-        if argc != 1 { return 0; };
+        if argc != 1 { return bc_arity(st, 13); };
         st_set(st, 45, 1);
         return ast_new(st, 110, call_arg(st, astart, 0), 1, 0);
     };
     if span_eq_word(st, off, n, 1953719668, 4) != 0 {
         if argc == 1 { st_set(st, 45, 1); return ast_new(st, 111, call_arg(st, astart, 0), 0, 0); };
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 111, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
-        return 0;
+        return bc_arity(st, 13);
     };
     if span_eq_word(st, off, n, 448345170285, 5) != 0 {
         if argc == 1 { st_set(st, 45, 1); return ast_new(st, 112, call_arg(st, astart, 0), 0, 0); };
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 112, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
-        return 0;
+        return bc_arity(st, 13);
     };
     if span_eq_word(st, off, n, 28554821438038371, 7) != 0 {
         if argc == 1 { st_set(st, 45, 1); return ast_new(st, 113, call_arg(st, astart, 0), 0, 0); };
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 113, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
-        return 0;
+        return bc_arity(st, 13);
     };
     if span_eq_word(st, off, n, 6452595, 3) != 0 {
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 114, call_arg(st, astart, 0), 0, call_arg(st, astart, 1)); };
         if argc == 3 { st_set(st, 45, 1); return ast_new(st, 114, call_arg(st, astart, 0), call_arg(st, astart, 2) + 1, call_arg(st, astart, 1)); };
-        return 0;
+        if argc < 2 { return bc_arity(st, 18); };
+        return bc_arity(st, 17);
     };
     if span_eq_word(st, off, n, 1851876211, 4) != 0 {
         if argc == 1 { st_set(st, 45, 1); return ast_new(st, 115, call_arg(st, astart, 0), 0, 0); };
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 115, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
-        return 0;
+        return bc_arity(st, 13);
     };
     if span_eq_word(st, off, n, 126943822114931, 6) != 0 {
         if argc == 1 { st_set(st, 45, 1); return ast_new(st, 116, call_arg(st, astart, 0), 0, 0); };
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 116, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
-        return 0;
+        return bc_arity(st, 13);
     };
     if span_eq_word(st, off, n, 1651864423, 4) != 0 {
         if argc == 2 { st_set(st, 45, 1); return ast_new(st, 117, call_arg(st, astart, 0), 0, call_arg(st, astart, 1)); };
         if argc == 3 { st_set(st, 45, 1); return ast_new(st, 117, call_arg(st, astart, 0), call_arg(st, astart, 2) + 1, call_arg(st, astart, 1)); };
-        return 0;
+        if argc < 2 { return bc_arity(st, 18); };
+        return bc_arity(st, 17);
+    };
+    // indices / index / rindex / bsearch (step7 counterexample sweep).
+    if span_eq_word(st, off, n, 32481099966082665, 7) != 0 {
+        if argc != 1 { return bc_arity(st, 13); };
+        st_set(st, 45, 1);
+        return ast_new(st, 119, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word(st, off, n, 517097156201, 5) != 0 {
+        if argc != 1 { return bc_arity(st, 13); };
+        st_set(st, 45, 1);
+        return ast_new(st, 120, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word(st, off, n, 132376871987570, 6) != 0 {
+        if argc != 1 { return bc_arity(st, 13); };
+        st_set(st, 45, 1);
+        return ast_new(st, 121, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word(st, off, n, 29382740489368418, 7) != 0 {
+        if argc != 1 { return bc_arity(st, 13); };
+        st_set(st, 45, 1);
+        return ast_new(st, 122, call_arg(st, astart, 0), 0, 0);
     };
     return 0;
 }
@@ -2184,7 +2368,7 @@ fn parse_term_atom(st: ptr) -> u64 {
         let inner: u64 = parse_filter(st);
         if st_get(st, 34) != 0 { return 0; };
         f_skip_ws(st);
-        if f_peek(st) != 41 { return f_err(st); };
+        if f_peek(st) != 41 { return f_errc(st, 13); };
         st_set(st, 23, st_get(st, 23) + 1);
         qdepth_exit(st);
         return inner;
@@ -2202,7 +2386,7 @@ fn parse_term_atom(st: ptr) -> u64 {
         let inner: u64 = parse_filter(st);
         if st_get(st, 34) != 0 { return 0; };
         f_skip_ws(st);
-        if f_peek(st) != 93 { return f_err(st); };
+        if f_peek(st) != 93 { return f_errc(st, 13); };
         st_set(st, 23, st_get(st, 23) + 1);
         qdepth_exit(st);
         return ast_new(st, 11, inner + 1, 0, 0);
@@ -2210,14 +2394,14 @@ fn parse_term_atom(st: ptr) -> u64 {
     if byte == 34 || byte == 45 || is_digit(byte) != 0 { return parse_literal(st); };
     if byte == 36 {
         st_set(st, 23, pos + 1);
-        if f_ident(st) == 0 { return f_err(st); };
+        if f_varname(st) == 0 { return f_errc(st, 33); };
         let slot1: u64 = varscope_lookup(st, st_get(st, 43), st_get(st, 44));
-        if slot1 == 0 { return f_err(st); };
+        if slot1 == 0 { return f_errc(st, 5); };
         return ast_new(st, 38, slot1 - 1, 0, 0);
     };
     if byte == 64 {
         st_set(st, 23, pos + 1);
-        if f_ident(st) == 0 { return f_err(st); };
+        if f_ident(st) == 0 { return f_errc(st, 12); };
         let foff: u64 = st_get(st, 43);
         let fnn: u64 = st_get(st, 44);
         if span_eq_word(st, foff, fnn, 1954047348, 4) != 0 { return ast_new(st, 106, 0, 0, 0); };
@@ -2229,7 +2413,7 @@ fn parse_term_atom(st: ptr) -> u64 {
         if span_eq_word(st, foff, fnn, 6910581, 3) != 0 { return ast_new(st, 106, 0, 6, 0); };
         if span_eq_word(st, foff, fnn, 1819112552, 4) != 0 { return ast_new(st, 106, 0, 7, 0); };
         if span_eq_word(st, foff, fnn, 26739, 2) != 0 { return ast_new(st, 106, 0, 8, 0); };
-        return f_err(st);
+        return f_errc(st, 12);
     };
     if is_ident_start(byte) != 0 {
         if f_ident(st) == 0 { return f_err(st); };
@@ -2239,21 +2423,26 @@ fn parse_term_atom(st: ptr) -> u64 {
         // builtins, so def not shadows the builtin; a missing arity-0
         // def falls through to a same-named builtin (def add(f) leaves
         // bare add on the builtin).
+        let defexists: u64 = 0;
         if defscope_name_exists(st, off, n) != 0 {
+            defexists = 1;
             f_skip_ws(st);
             if f_peek(st) == 40 {
-                let astart: u64 = parse_call_args(st);
+                let astart: u64 = parse_call_args(st, 1);
                 if st_get(st, 34) != 0 { return 0; };
                 let argc: u64 = st_get(st, 45);
                 let entry1: u64 = defscope_lookup(st, off, n, argc);
                 if entry1 != 0 {
-                    if defscope_field(st, entry1, 3) != 0 { return f_err(st); };
+                    if defscope_field(st, entry1, 3) != 0 {
+                        if argc == 0 { return ast_new(st, 48, defscope_field(st, entry1, 4), 0, 0); };
+                        return f_errc(st, 19);
+                    };
                     return ast_new(st, 40, defscope_field(st, entry1, 4), astart, argc);
                 };
                 let bast: u64 = builtin_call(st, off, n, astart, argc);
                 if st_get(st, 34) != 0 { return 0; };
                 if st_get(st, 45) != 0 { return bast; };
-                return f_err(st);
+                return f_errc(st, 19);
             };
             let entry0: u64 = defscope_lookup(st, off, n, 0);
             if entry0 != 0 {
@@ -2271,7 +2460,7 @@ fn parse_term_atom(st: ptr) -> u64 {
             if qdepth_enter(st) == 0 { return 0; };
             let cond: u64 = parse_filter(st);
             if st_get(st, 34) != 0 { return 0; };
-            if try_word(st, 1852139636, 4) == 0 { return f_err(st); };
+            if try_word(st, 1852139636, 4) == 0 { return f_errc(st, 21); };
             let thenb: u64 = parse_filter(st);
             if st_get(st, 34) != 0 { return 0; };
             let elseb: u64 = parse_if_tail(st);
@@ -2304,7 +2493,7 @@ fn parse_term_atom(st: ptr) -> u64 {
             let arg: u64 = parse_filter(st);
             if st_get(st, 34) != 0 { return 0; };
             f_skip_ws(st);
-            if f_peek(st) != 41 { return f_err(st); };
+            if f_peek(st) != 41 { return f_errc(st, 13); };
             st_set(st, 23, st_get(st, 23) + 1);
             qdepth_exit(st);
             return ast_new(st, 19, arg + 1, 0, 0);
@@ -2312,13 +2501,13 @@ fn parse_term_atom(st: ptr) -> u64 {
         // select: s e l e c t
         if span_eq_word(st, off, n, 127970252186995, 6) != 0 {
             f_skip_ws(st);
-            if f_peek(st) != 40 { return f_err(st); };
+            if f_peek(st) != 40 { return f_errc(st, 15); };
             st_set(st, 23, st_get(st, 23) + 1);
             if qdepth_enter(st) == 0 { return 0; };
             let cond: u64 = parse_filter(st);
             if st_get(st, 34) != 0 { return 0; };
             f_skip_ws(st);
-            if f_peek(st) != 41 { return f_err(st); };
+            if f_peek(st) != 41 { return f_errc(st, 13); };
             st_set(st, 23, st_get(st, 23) + 1);
             qdepth_exit(st);
             return ast_new(st, 7, cond, 0, 0);
@@ -2355,11 +2544,13 @@ fn parse_term_atom(st: ptr) -> u64 {
         if span_eq_word(st, off, n, 28539402371231081, 7) != 0 { return ast_new(st, 103, 0, 0, 0); };
         if span_eq_word(st, off, n, 121424956780404, 6) != 0 { return ast_new(st, 104, 0, 0, 0); };
         if span_eq_word(st, off, n, 7957705967526703718, 8) != 0 { return ast_new(st, 105, 0, 0, 0); };
+        // abs (step7 counterexample sweep).
+        if span_eq_word(st, off, n, 7561825, 3) != 0 { return ast_new(st, 118, 0, 0, 0); };
         // Core builtins with arguments; combinations also has a bare form.
-        if span_eq_word(st, off, n, 7103844, 3) != 0 || span_eq_word(st, off, n, 7561576, 3) != 0 || span_eq_word(st, off, n, 8317701429086023523, 8) != 0 || span_eq_word(st, off, n, 111481940307561, 6) != 0 || span_eq_word(st, off, n, 7364973, 3) != 0 || span_eq_word2(st, off, n, 8461244960957555053, 29541, 10) != 0 || span_eq_word(st, off, n, 34166634297061235, 7) != 0 || span_eq_word(st, off, n, 8746658362918138471, 8) != 0 || span_eq_word2(st, off, n, 7088495893592764021, 121, 9) != 0 || span_eq_word(st, off, n, 133463414827373, 6) != 0 || span_eq_word(st, off, n, 133463415480685, 6) != 0 || span_eq_word(st, off, n, 1802264951, 4) != 0 || span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 {
+        if span_eq_word(st, off, n, 7103844, 3) != 0 || span_eq_word(st, off, n, 7561576, 3) != 0 || span_eq_word(st, off, n, 8317701429086023523, 8) != 0 || span_eq_word(st, off, n, 111481940307561, 6) != 0 || span_eq_word(st, off, n, 7364973, 3) != 0 || span_eq_word2(st, off, n, 8461244960957555053, 29541, 10) != 0 || span_eq_word(st, off, n, 34166634297061235, 7) != 0 || span_eq_word(st, off, n, 8746658362918138471, 8) != 0 || span_eq_word2(st, off, n, 7088495893592764021, 121, 9) != 0 || span_eq_word(st, off, n, 133463414827373, 6) != 0 || span_eq_word(st, off, n, 133463415480685, 6) != 0 || span_eq_word(st, off, n, 1802264951, 4) != 0 || span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 || span_eq_word(st, off, n, 32481099966082665, 7) != 0 || span_eq_word(st, off, n, 517097156201, 5) != 0 || span_eq_word(st, off, n, 132376871987570, 6) != 0 || span_eq_word(st, off, n, 29382740489368418, 7) != 0 {
             f_skip_ws(st);
             if f_peek(st) == 40 {
-                let astart3: u64 = parse_call_args(st);
+                let astart3: u64 = parse_call_args(st, 0);
                 if st_get(st, 34) != 0 { return 0; };
                 let bast3: u64 = builtin_call(st, off, n, astart3, st_get(st, 45));
                 if st_get(st, 34) != 0 { return 0; };
@@ -2367,39 +2558,40 @@ fn parse_term_atom(st: ptr) -> u64 {
                 return f_err(st);
             };
             if span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 { return ast_new(st, 89, 0, 0, 0); };
-            return f_err(st);
+            if span_eq_word(st, off, n, 7103844, 3) != 0 { return f_errc(st, 26); };
+            return f_errc(st, 15);
         };
         // Step5 string builtins with arguments (muse 53701).
         if span_eq_word(st, off, n, 499984920691, 5) != 0 || span_eq_word(st, off, n, 1852403562, 4) != 0 || span_eq_word2(st, off, n, 7599669840183391347, 26740, 10) != 0 || span_eq_word(st, off, n, 7526756839000927845, 8) != 0 || span_eq_word(st, off, n, 8247343731379958892, 8) != 0 || span_eq_word(st, off, n, 8247343731379958898, 8) != 0 {
             f_skip_ws(st);
             if f_peek(st) == 40 {
-                let astart4: u64 = parse_call_args(st);
+                let astart4: u64 = parse_call_args(st, 0);
                 if st_get(st, 34) != 0 { return 0; };
                 let bast4: u64 = builtin_call(st, off, n, astart4, st_get(st, 45));
                 if st_get(st, 34) != 0 { return 0; };
                 if st_get(st, 45) != 0 { return bast4; };
                 return f_err(st);
             };
-            return f_err(st);
+            return f_errc(st, 15);
         };
         // Step6 regex builtins with arguments (muse 53701).
         if span_eq_word(st, off, n, 1953719668, 4) != 0 || span_eq_word(st, off, n, 448345170285, 5) != 0 || span_eq_word(st, off, n, 28554821438038371, 7) != 0 || span_eq_word(st, off, n, 6452595, 3) != 0 || span_eq_word(st, off, n, 1851876211, 4) != 0 || span_eq_word(st, off, n, 126943822114931, 6) != 0 || span_eq_word(st, off, n, 1651864423, 4) != 0 {
             f_skip_ws(st);
             if f_peek(st) == 40 {
-                let astart5: u64 = parse_call_args(st);
+                let astart5: u64 = parse_call_args(st, 0);
                 if st_get(st, 34) != 0 { return 0; };
                 let bast5: u64 = builtin_call(st, off, n, astart5, st_get(st, 45));
                 if st_get(st, 34) != 0 { return 0; };
                 if st_get(st, 45) != 0 { return bast5; };
                 return f_err(st);
             };
-            return f_err(st);
+            return f_errc(st, 15);
         };
         // Generator-control builtins (segment-two step2).
         if span_eq_word(st, off, n, 500153084262, 5) != 0 || span_eq_word(st, off, n, 1953718636, 4) != 0 || span_eq_word(st, off, n, 6845550, 3) != 0 || span_eq_word(st, off, n, 499984984428, 5) != 0 || span_eq_word(st, off, n, 34186498402513769, 7) != 0 || span_eq_word(st, off, n, 435526984050, 5) != 0 || span_eq_word(st, off, n, 435610544247, 5) != 0 || span_eq_word(st, off, n, 465625706101, 5) != 0 || span_eq_word(st, off, n, 127961662514546, 6) != 0 {
             f_skip_ws(st);
             if f_peek(st) == 40 {
-                let astart2: u64 = parse_call_args(st);
+                let astart2: u64 = parse_call_args(st, 0);
                 if st_get(st, 34) != 0 { return 0; };
                 let bast2: u64 = builtin_call(st, off, n, astart2, st_get(st, 45));
                 if st_get(st, 34) != 0 { return 0; };
@@ -2408,7 +2600,8 @@ fn parse_term_atom(st: ptr) -> u64 {
             };
             if span_eq_word(st, off, n, 500153084262, 5) != 0 { return ast_new(st, 70, 0, 0, 0); };
             if span_eq_word(st, off, n, 1953718636, 4) != 0 { return ast_new(st, 71, 0, 0, 0); };
-            return f_err(st);
+            if span_eq_word(st, off, n, 499984984428, 5) != 0 || span_eq_word(st, off, n, 435610544247, 5) != 0 || span_eq_word(st, off, n, 465625706101, 5) != 0 { return f_errc(st, 16); };
+            return f_errc(st, 15);
         };
         // reduce: r e d u c e; foreach: f o r e a c h
         let is_reduce: i32 = span_eq_word(st, off, n, 111477845681522, 6);
@@ -2417,17 +2610,17 @@ fn parse_term_atom(st: ptr) -> u64 {
             let gen: u64 = parse_term(st);
             if st_get(st, 34) != 0 { return 0; };
             // as: a s
-            if try_word(st, 29537, 2) == 0 { return f_err(st); };
+            if try_word(st, 29537, 2) == 0 { return f_errc(st, 21); };
             let pat: u64 = parse_pattern(st);
             if st_get(st, 34) != 0 { return 0; };
             f_skip_ws(st);
-            if f_peek(st) != 40 { return f_err(st); };
+            if f_peek(st) != 40 { return f_errc(st, 13); };
             st_set(st, 23, st_get(st, 23) + 1);
             if qdepth_enter(st) == 0 { return 0; };
             let init: u64 = parse_filter(st);
             if st_get(st, 34) != 0 { return 0; };
             f_skip_ws(st);
-            if f_peek(st) != 59 { return f_err(st); };
+            if f_peek(st) != 59 { return f_errc(st, 13); };
             st_set(st, 23, st_get(st, 23) + 1);
             let rvsave: u64 = st_get(st, 63);
             if pat_scope_push(st, pat) == 0 { return 0; };
@@ -2436,6 +2629,7 @@ fn parse_term_atom(st: ptr) -> u64 {
             let extract1: u64 = 0;
             f_skip_ws(st);
             if f_peek(st) == 59 {
+                if is_reduce != 0 { return f_errc(st, 13); };
                 st_set(st, 23, st_get(st, 23) + 1);
                 let extract: u64 = parse_filter(st);
                 if st_get(st, 34) != 0 { return 0; };
@@ -2443,7 +2637,7 @@ fn parse_term_atom(st: ptr) -> u64 {
                 f_skip_ws(st);
             };
             st_set(st, 63, rvsave);
-            if f_peek(st) != 41 { return f_err(st); };
+            if f_peek(st) != 41 { return f_errc(st, 13); };
             st_set(st, 23, st_get(st, 23) + 1);
             qdepth_exit(st);
             let pair: u64 = astpair_push(st, init, update, extract1, 0);
@@ -2451,7 +2645,8 @@ fn parse_term_atom(st: ptr) -> u64 {
             if is_foreach != 0 { return ast_new(st, 47, gen, pat, pair); };
             return ast_new(st, 46, gen, pat, pair);
         };
-        return f_err(st);
+        if defexists != 0 { return f_errc(st, 19); };
+        return f_errc(st, 4);
     };
     return f_err(st);
 }
@@ -2512,6 +2707,15 @@ fn parse_term(st: ptr) -> u64 {
                 if st_get(st, 34) != 0 { return 0; };
                 got = 1;
             };
+            if got == 0 && pos + 1 < len && f_byte(st, pos + 1) == 34 {
+                st_set(st, 23, pos + 1);
+                let sl: u64 = parse_string_literal(st);
+                if st_get(st, 34) != 0 { return 0; };
+                if ast_get(st, sl, 0) == 14 { seg = ast_new(st, 18, ast_get(st, sl, 1), ast_get(st, sl, 2), 0); };
+                if ast_get(st, sl, 0) != 14 { seg = ast_new(st, 28, sl, 0, 0); };
+                got = 1;
+            };
+            if got == 0 && (pos + 1 >= len || is_digit(f_byte(st, pos + 1)) == 0) { return f_errc(st, 7); };
         };
         if got == 0 {
             st_set(st, 23, save);
@@ -4419,7 +4623,7 @@ fn eval_call_params(st: ptr, ast: u64, idx: u64, caller_head: u64, body_head: u6
 }
 
 fn eval_defcall(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
-    if st_get(st, 65) >= 5000 { return runtime_err(st); };
+    if st_get(st, 65) >= 5000 { return runtime_err_msg(st, 64, 0, 0); };
     st_set(st, 65, st_get(st, 65) + 1);
     let caller_head: u64 = st_get(st, 59);
     let body_head: u64 = ld64(defs_buf(st), ast_get(st, ast, 1) * 8 + 6);
@@ -6008,6 +6212,156 @@ fn s5_format_node(st: ptr, mode: u64, val: u64) -> u64 {
     return s5_sh_node(st, val);
 }
 
+// abs: a truly negative number is recomputed with the sign cleared;
+// anything else (including -0) keeps the input node, preserving its
+// token exactly as bjq does.
+fn s5_abs_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 3 {
+        runtime_err_msg(st, 65, t, 0);
+        return st_get(st, 35);
+    };
+    let bits: u64 = num_bits_of(st, val);
+    let sign: u64 = 9223372036854775807 + 1;
+    if bits > sign { return make_computed(st, bits - sign); };
+    return val;
+}
+
+// indices (119) / index (120) / rindex (121) / bsearch (122).
+fn search_apply(st: ptr, kind: u64, val: u64, arg: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    let at: u64 = node_get(st, arg, 0);
+    if kind == 122 {
+        if t != 5 {
+            runtime_err_msg(st, 1, t, 0);
+            return st_get(st, 35);
+        };
+        let cstart: u64 = node_get(st, val, 1);
+        let ccount: u64 = node_get(st, val, 2);
+        let lo: u64 = 0;
+        let hi: u64 = ccount;
+        while lo < hi {
+            let mid: u64 = (lo + hi) / 2;
+            let c: i64 = cmp_values(st, ld64(childs_buf(st), cstart + mid), arg);
+            if st_get(st, 34) != 0 { return st_get(st, 35); };
+            if c == 0 { return make_count(st, mid); };
+            if c < 0 { lo = mid + 1; };
+            if c > 0 { hi = mid; };
+        }
+        return make_computed(st, num_from_i64(0 - (lo as i64) - 1));
+    };
+    let mark: u64 = st_get(st, 17);
+    let found: u64 = 0;
+    if t == 5 {
+        let cstart: u64 = node_get(st, val, 1);
+        let ccount: u64 = node_get(st, val, 2);
+        if at == 5 {
+            let astart: u64 = node_get(st, arg, 1);
+            let acount: u64 = node_get(st, arg, 2);
+            if acount != 0 && acount <= ccount {
+                let i: u64 = 0;
+                while i + acount <= ccount {
+                    let eq: i32 = 1;
+                    let j: u64 = 0;
+                    while j < acount {
+                        if values_equal(st, ld64(childs_buf(st), cstart + i + j), ld64(childs_buf(st), astart + j)) == 0 { eq = 0; j = acount; };
+                        if eq != 0 { j = j + 1; };
+                    }
+                    if eq != 0 { scratch_push(st, i); found = found + 1; };
+                    i = i + 1;
+                }
+            };
+        };
+        if at != 5 {
+            let i: u64 = 0;
+            while i < ccount {
+                if values_equal(st, ld64(childs_buf(st), cstart + i), arg) != 0 { scratch_push(st, i); found = found + 1; };
+                i = i + 1;
+            }
+        };
+    };
+    if t == 4 {
+        if at != 4 {
+            runtime_err_msg(st, 63, at, 0);
+            return st_get(st, 35);
+        };
+        let voff: u64 = node_get(st, val, 1);
+        let vn: u64 = node_get(st, val, 2);
+        let aoff: u64 = node_get(st, arg, 1);
+        let an: u64 = node_get(st, arg, 2);
+        if an != 0 && an <= vn {
+            let sp: ptr = strs_buf(st);
+            let i: u64 = 0;
+            while i + an <= vn {
+                if bytes_eq(OFFSET_PTR(sp, voff + i), OFFSET_PTR(sp, aoff), an) != 0 {
+                    scratch_push(st, cp_count(st, voff, i));
+                    found = found + 1;
+                };
+                i = i + 1;
+            }
+        };
+    };
+    if t != 5 && t != 4 {
+        runtime_err_msg(st, 62, t, 0);
+        return st_get(st, 35);
+    };
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    if kind == 120 {
+        if found == 0 { st_set(st, 17, mark); return st_get(st, 35); };
+        let first: u64 = scratch_get(st, mark);
+        st_set(st, 17, mark);
+        return make_count(st, first);
+    };
+    if kind == 121 {
+        if found == 0 { st_set(st, 17, mark); return st_get(st, 35); };
+        let last: u64 = scratch_get(st, mark + found - 1);
+        st_set(st, 17, mark);
+        return make_count(st, last);
+    };
+    let cstart2: u64 = st_get(st, 8);
+    let k: u64 = 0;
+    while k < found {
+        if cstart2 + k >= 4000000 { runtime_err(st); return st_get(st, 35); };
+        sd64(childs_buf(st), cstart2 + k, make_count(st, scratch_get(st, mark + k)));
+        k = k + 1;
+    }
+    st_set(st, 8, cstart2 + found);
+    st_set(st, 17, mark);
+    return node_new(st, 5, cstart2, found, 0);
+}
+
+fn eval_search(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    let lp0: u64 = st_get(st, 54);
+    let mark: u64 = list_len(st, 2);
+    eval(st, ast_get(st, ast, 1), val, 2);
+    let end: u64 = list_len(st, 2);
+    if st_get(st, 34) != 0 { return collect_fail(st, outsel, mark); };
+    let rmark: u64 = list_len(st, 1);
+    let i: u64 = mark;
+    while i < end {
+        let arg: u64 = list_get(st, 2, i);
+        let nd: u64 = search_apply(st, kind, val, arg);
+        if st_get(st, 34) != 0 {
+            collect_fail(st, outsel, mark);
+            list_set_len(st, 1, lp0);
+            st_set(st, 54, lp0);
+            st_set(st, 55, lp0);
+            st_set(st, 53, 2);
+            return 0;
+        };
+        if list_push(st, 1, nd) == 0 {
+            list2_compact(st, mark, end);
+            list_set_len(st, 1, rmark);
+            return 0;
+        };
+        i = i + 1;
+    }
+    let r: i32 = transfer1(st, rmark, outsel);
+    list2_compact(st, mark, end);
+    return r;
+}
+
 fn eval_step5_zero(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     let kind: u64 = ast_get(st, ast, 0);
     let mode: u64 = ast_get(st, ast, 2);
@@ -6021,6 +6375,7 @@ fn eval_step5_zero(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     if kind == 104 { nd = s5_tojson_node(st, val); };
     if kind == 105 { nd = s5_fromjson_node(st, val); };
     if kind == 106 { nd = s5_format_node(st, mode, val); };
+    if kind == 118 { nd = s5_abs_node(st, val); };
     if st_get(st, 34) != 0 { return 0; };
     return list_push(st, outsel, nd);
 }
@@ -8408,14 +8763,16 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     };
     if kind == 45 {
         let t45: u64 = node_get(st, val, 0);
-        if t45 != 5 { return runtime_err_msg(st, 1, t45, 0); };
+        if t45 != 5 && t45 != 6 { return runtime_err_msg(st, 1, t45, 0); };
         let acc: u64 = st_get(st, 35);
         let cstart45: u64 = node_get(st, val, 1);
         let ccount45: u64 = node_get(st, val, 2);
         let i45: u64 = 0;
         while i45 < ccount45 {
+            let elem45: u64 = ld64(childs_buf(st), cstart45 + i45);
+            if t45 == 6 { elem45 = ld64(pairs_buf(st), (cstart45 + i45) * 3 + 2); };
             let pmark45: u64 = list_len(st, 1);
-            combine_binop(st, 0, acc, ld64(childs_buf(st), cstart45 + i45), 1);
+            combine_binop(st, 0, acc, elem45, 1);
             if st_get(st, 34) != 0 {
                 partials_set(st, pmark45);
                 return 0;
@@ -8859,8 +9216,10 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     };
     if kind >= 94 && kind <= 97 { return eval_assignlike(st, ast, val, outsel); };
     if kind >= 98 && kind <= 106 { return eval_step5_zero(st, ast, val, outsel); };
+    if kind == 118 { return eval_step5_zero(st, ast, val, outsel); };
     if kind >= 107 && kind <= 110 { return eval_step5_arg(st, ast, val, outsel); };
     if kind >= 111 && kind <= 117 { return eval_regex(st, ast, val, outsel); };
+    if kind >= 119 && kind <= 122 { return eval_search(st, ast, val, outsel); };
     if kind >= 13 && kind <= 17 { return eval_literal(st, ast, outsel); };
     return runtime_err(st);
 }
@@ -9144,6 +9503,28 @@ fn print_i64_digits(st: ptr, v: i64) -> i32 {
     return 0;
 }
 
+// Compare two object pair keys by decoded key bytes (unsigned
+// lexicographic). Returns -1, 0, 1.
+fn key_cmp_pairs(st: ptr, pa: u64, pb: u64) -> i32 {
+    let ao: u64 = ld64(pairs_buf(st), pa * 3);
+    let an: u64 = ld64(pairs_buf(st), pa * 3 + 1);
+    let bo: u64 = ld64(pairs_buf(st), pb * 3);
+    let bn: u64 = ld64(pairs_buf(st), pb * 3 + 1);
+    let n: u64 = an;
+    if bn < n { n = bn; };
+    let i: u64 = 0;
+    while i < n {
+        let x: u64 = AT_BYTE(strs_buf(st), ao + i);
+        let y: u64 = AT_BYTE(strs_buf(st), bo + i);
+        if x < y { return -1; };
+        if x > y { return 1; };
+        i = i + 1;
+    }
+    if an < bn { return -1; };
+    if an > bn { return 1; };
+    return 0;
+}
+
 fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
     let t: u64 = node_get(st, v, 0);
     let compact: u64 = st_get(st, 33) & 1;
@@ -9239,6 +9620,34 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
             out_byte(st, 125);
             return 0;
         };
+        let smark: u64 = st_get(st, 17);
+        let sorted: u64 = 0;
+        if st_get(st, 74) % 32 >= 16 {
+            sorted = 1;
+            let si: u64 = 0;
+            while si < count {
+                scratch_push(st, si);
+                si = si + 1;
+            }
+            let sa: u64 = 1;
+            while sa < count {
+                let cur: u64 = scratch_get(st, smark + sa);
+                let sb: u64 = sa;
+                let moving: u64 = 1;
+                while sb > 0 && moving != 0 {
+                    let prev: u64 = scratch_get(st, smark + sb - 1);
+                    if key_cmp_pairs(st, start + prev, start + cur) <= 0 {
+                        moving = 0;
+                    };
+                    if moving != 0 {
+                        sd64(scratch_buf(st), smark + sb, prev);
+                        sb = sb - 1;
+                    };
+                }
+                sd64(scratch_buf(st), smark + sb, cur);
+                sa = sa + 1;
+            }
+        };
         let i: u64 = 0;
         while i < count {
             if i > 0 { out_byte(st, 44); };
@@ -9246,12 +9655,14 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
                 out_byte(st, 10);
                 out_indent(st, depth + 1);
             };
-            let koff: u64 = ld64(pairs_buf(st), (start + i) * 3);
-            let klen: u64 = ld64(pairs_buf(st), (start + i) * 3 + 1);
+            let pidx: u64 = i;
+            if sorted != 0 { pidx = scratch_get(st, smark + i); };
+            let koff: u64 = ld64(pairs_buf(st), (start + pidx) * 3);
+            let klen: u64 = ld64(pairs_buf(st), (start + pidx) * 3 + 1);
             print_escaped(st, koff, klen);
             out_byte(st, 58);
             if compact == 0 { out_byte(st, 32); };
-            print_value(st, ld64(pairs_buf(st), (start + i) * 3 + 2), depth + 1);
+            print_value(st, ld64(pairs_buf(st), (start + pidx) * 3 + 2), depth + 1);
             i = i + 1;
         }
         if compact == 0 {
@@ -9259,27 +9670,11 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
             out_indent(st, depth);
         };
         out_byte(st, 125);
+        st_set(st, 17, smark);
         return 0;
     };
     return 0;
 }
-
-fn print_result(st: ptr, v: u64) -> i32 {
-    let raw: u64 = st_get(st, 33) & 2;
-    if raw != 0 && node_get(st, v, 0) == 4 {
-        let off: u64 = node_get(st, v, 1);
-        let n: u64 = node_get(st, v, 2);
-        let p: ptr = OFFSET_PTR(strs_buf(st), off);
-        out_bytes(st, p, n);
-        out_byte(st, 10);
-        return 0;
-    };
-    print_value(st, v, 0);
-    out_byte(st, 10);
-    return 0;
-}
-
-// ---- Driver ----
 
 fn reset_value_arenas(st: ptr) -> i32 {
     st_set(st, 5, 0);
@@ -9314,156 +9709,1171 @@ fn reset_value_arenas(st: ptr) -> i32 {
     return 0;
 }
 
-// Process one input buffer as a stream of JSON values.
-// Returns 0 on success, 5 on parse/runtime error.
-fn process_stream(st: ptr) -> i32 {
-    let status: i32 = 0;
-    let done: i32 = 0;
-    while done == 0 {
-        skip_ws(st);
-        if st_get(st, 2) >= st_get(st, 1) { done = 1; continue; };
-        reset_value_arenas(st);
-        st_set(st, 34, 0);
-        st_set(st, 56, 0);
-        st_set(st, 57, 0);
-        st_set(st, 58, 0);
-        let root: u64 = parse_value(st);
-        if st_get(st, 34) != 0 {
-            err_msg(2);
-            return 5;
-        };
-        eval(st, st_get(st, 49), root, 0);
-        let eval_err: u64 = st_get(st, 34);
-        let n: u64 = list_len(st, 0);
-        let i: u64 = 0;
-        while i < n {
-            print_result(st, list_get(st, 0, i));
+// ---- Step7 CLI driver (muse 53701) ----
+// st fields: 74 flags (1 compact, 2 raw, 4 join, 8 raw0, 16 sort,
+// 32 slurp, 64 raw_input, 128 null_input, 256 exit_status,
+// 512 unbuffered), 75 help, 76 version, 77 posmode (0 files,
+// 1 args, 2 jsonargs), 78 named_count, 79 files_count,
+// 80 pos_count, 81 last_truthy, 82 out_count, 83 last_rt_err,
+// 84 file_err, 85 parse_err, 86 stdin_buf, 87 stdin_size,
+// 88 stdin_done, 89 args_slot, 90 ast_root.
+// cli_buf layout: named entries at +0 (64B each, max 1024),
+// candidate entries at +65536 (32B each, max 4096),
+// files entries at +196608 (32B each), positional at +327680
+// (16B each). Named entry: [name_ptr, name_len, kind, val_ptr,
+// val_len, slot, file_buf, file_len]; kind 0 arg, 1 argjson,
+// 2 slurpfile, 3 rawfile. Candidate/file entry: [ptr, len,
+// literal, 0]. Positional entry: [ptr, len].
+
+fn cli_buf(st: ptr) -> ptr { return region(st, 398000000); }
+
+fn named_entry(st: ptr, i: u64) -> ptr {
+    return OFFSET_PTR(cli_buf(st), i * 64);
+}
+
+fn cand_entry(st: ptr, i: u64) -> ptr {
+    return OFFSET_PTR(cli_buf(st), 65536 + i * 32);
+}
+
+fn file_entry(st: ptr, i: u64) -> ptr {
+    return OFFSET_PTR(cli_buf(st), 196608 + i * 32);
+}
+
+fn pos_entry(st: ptr, i: u64) -> ptr {
+    return OFFSET_PTR(cli_buf(st), 327680 + i * 16);
+}
+
+fn ent_get(e: ptr, f: u64) -> u64 {
+    return ld64(e, f);
+}
+
+fn ent_set(e: ptr, f: u64, v: u64) -> i32 {
+    sd64(e, f, v);
+    return 0;
+}
+
+// C string equals encoded word (little-endian bytes, two words).
+fn cstr_eq2(s: ptr, w1: u64, w2: u64, wlen: u64) -> i32 {
+    if strlen(s) != wlen { return 0; };
+    let i: u64 = 0;
+    while i < wlen {
+        let want: u64 = 0;
+        if i < 8 { want = (w1 / pow256(i)) % 256; };
+        if i >= 8 { want = (w2 / pow256(i - 8)) % 256; };
+        if AT_BYTE(s, i) != want { return 0; };
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn pow256(i: u64) -> u64 {
+    let r: u64 = 1;
+    let k: u64 = 0;
+    while k < i {
+        r = r * 256;
+        k = k + 1;
+    }
+    return r;
+}
+
+fn is_ident_name(s: ptr, n: u64) -> i32 {
+    if n == 0 { return 0; };
+    if is_ident_char(AT_BYTE(s, 0)) == 0 { return 0; };
+    let i: u64 = 1;
+    while i < n {
+        if is_ident_char(AT_BYTE(s, i)) == 0 { return 0; };
+        i = i + 1;
+    }
+    return 1;
+}
+
+// Strict UTF-8 validation (rejects overlong, surrogate, > U+10FFFF).
+fn utf8_valid(s: ptr, n: u64) -> i32 {
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(s, i);
+        if b < 128 {
             i = i + 1;
-        }
-        if eval_err != 0 {
-            err_msg(3);
-            status = 5;
-            st_set(st, 34, 0);
-            st_set(st, 56, 0);
-            st_set(st, 57, 0);
-            st_set(st, 58, 0);
+        };
+        if b >= 128 {
+            let need: u64 = 0;
+            let lo: u64 = 128;
+            let hi: u64 = 191;
+            if b >= 194 && b <= 223 { need = 2; };
+            if b == 224 { need = 3; lo = 160; };
+            if b >= 225 && b <= 236 { need = 3; };
+            if b == 237 { need = 3; hi = 159; };
+            if b >= 238 && b <= 239 { need = 3; };
+            if b == 240 { need = 4; lo = 144; };
+            if b >= 241 && b <= 243 { need = 4; };
+            if b == 244 { need = 4; hi = 143; };
+            if need == 0 { return 0; };
+            if i + 1 >= n { return 0; };
+            let b2: u64 = AT_BYTE(s, i + 1);
+            if b2 < lo || b2 > hi { return 0; };
+            if need >= 3 {
+                if i + 2 >= n { return 0; };
+                let b3: u64 = AT_BYTE(s, i + 2);
+                if b3 < 128 || b3 > 191 { return 0; };
+            };
+            if need == 4 {
+                if i + 3 >= n { return 0; };
+                let b4: u64 = AT_BYTE(s, i + 3);
+                if b4 < 128 || b4 > 191 { return 0; };
+            };
+            i = i + need;
         };
     }
-    return status;
+    return 1;
+}
+
+// Lossy UTF-8 decode (maximal subpart) into a string node.
+fn lossy_str_node(st: ptr, s: ptr, n: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    let k: u64 = 0;
+    while k < n {
+        let b: u64 = AT_BYTE(s, k);
+        if b < 128 {
+            strs_byte(st, b);
+            k = k + 1;
+        };
+        if b >= 128 {
+            let need: u64 = 0;
+            let lo: u64 = 128;
+            let hi: u64 = 191;
+            if b >= 194 && b <= 223 { need = 2; };
+            if b == 224 { need = 3; lo = 160; };
+            if b >= 225 && b <= 236 { need = 3; };
+            if b == 237 { need = 3; hi = 159; };
+            if b >= 238 && b <= 239 { need = 3; };
+            if b == 240 { need = 4; lo = 144; };
+            if b >= 241 && b <= 243 { need = 4; };
+            if b == 244 { need = 4; hi = 143; };
+            let consumed: u64 = 1;
+            if need >= 2 && k + 1 < n {
+                let b2: u64 = AT_BYTE(s, k + 1);
+                if b2 >= lo && b2 <= hi {
+                    consumed = 2;
+                    if need >= 3 && k + 2 < n {
+                        let b3: u64 = AT_BYTE(s, k + 2);
+                        if b3 >= 128 && b3 <= 191 {
+                            consumed = 3;
+                            if need == 4 && k + 3 < n {
+                                let b4: u64 = AT_BYTE(s, k + 3);
+                                if b4 >= 128 && b4 <= 191 { consumed = 4; };
+                            };
+                        };
+                    };
+                };
+            };
+            if need != 0 && consumed == need {
+                let m: u64 = 0;
+                while m < need {
+                    strs_byte(st, AT_BYTE(s, k + m));
+                    m = m + 1;
+                }
+                k = k + need;
+            };
+            if need == 0 || consumed != need {
+                strs_byte(st, 239);
+                strs_byte(st, 191);
+                strs_byte(st, 189);
+                k = k + consumed;
+            };
+        };
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+    }
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn str_node_bytes(st: ptr, s: ptr, n: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    strs_span(st, s, n);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, n, 0);
+}
+
+// Parse exactly one JSON value from raw bytes (copied into strs so
+// number nodes keep a stable base). Returns node id; st34 set on
+// error (caller checks).
+fn parse_json_bytes(st: ptr, s: ptr, n: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    strs_span(st, s, n);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let save52: u64 = st_get(st, 52);
+    let save1: u64 = st_get(st, 1);
+    let save2: u64 = st_get(st, 2);
+    let save36: u64 = st_get(st, 36);
+    let mark5: u64 = st_get(st, 5);
+    st_set(st, 52, strs_buf(st) as u64);
+    st_set(st, 1, start + n);
+    st_set(st, 2, start);
+    st_set(st, 36, 0);
+    if n >= 3 && AT_BYTE(s, 0) == 239 && AT_BYTE(s, 1) == 187 && AT_BYTE(s, 2) == 191 { st_set(st, 2, start + 3); };
+    let node: u64 = parse_value(st);
+    if st_get(st, 34) == 0 {
+        skip_ws(st);
+        if st_get(st, 2) != start + n { st_set(st, 34, 5); };
+    };
+    st_set(st, 52, save52);
+    st_set(st, 1, save1);
+    st_set(st, 2, save2);
+    st_set(st, 36, save36);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let i: u64 = mark5;
+    let nend: u64 = st_get(st, 5);
+    while i < nend {
+        if node_get(st, i, 0) == 3 && node_get(st, i, 3) == 0 {
+            sd64(nodes_buf(st), i * 4 + 3, 2);
+        };
+        i = i + 1;
+    }
+    return node;
+}
+
+// Parse all JSON values from raw bytes into one array node.
+fn parse_json_all(st: ptr, s: ptr, n: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    strs_span(st, s, n);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let save52: u64 = st_get(st, 52);
+    let save1: u64 = st_get(st, 1);
+    let save2: u64 = st_get(st, 2);
+    let save36: u64 = st_get(st, 36);
+    let mark5: u64 = st_get(st, 5);
+    st_set(st, 52, strs_buf(st) as u64);
+    st_set(st, 1, start + n);
+    st_set(st, 2, start);
+    st_set(st, 36, 0);
+    if n >= 3 && AT_BYTE(s, 0) == 239 && AT_BYTE(s, 1) == 187 && AT_BYTE(s, 2) == 191 { st_set(st, 2, start + 3); };
+    let smark: u64 = st_get(st, 17);
+    let count: u64 = 0;
+    let done: u64 = 0;
+    while done == 0 && st_get(st, 34) == 0 {
+        skip_ws(st);
+        if st_get(st, 2) >= start + n {
+            done = 1;
+        };
+        if done == 0 {
+            let v: u64 = parse_value(st);
+            if st_get(st, 34) == 0 {
+                scratch_push(st, v);
+                count = count + 1;
+            };
+        };
+    }
+    st_set(st, 52, save52);
+    st_set(st, 1, save1);
+    st_set(st, 2, save2);
+    st_set(st, 36, save36);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let i: u64 = mark5;
+    let nend: u64 = st_get(st, 5);
+    while i < nend {
+        if node_get(st, i, 0) == 3 && node_get(st, i, 3) == 0 {
+            sd64(nodes_buf(st), i * 4 + 3, 2);
+        };
+        i = i + 1;
+    }
+    let cstart: u64 = st_get(st, 8);
+    let ci: u64 = 0;
+    while ci < count {
+        if cstart + ci >= 4000000 {
+            st_set(st, 17, smark);
+            st_set(st, 34, 5);
+            return st_get(st, 35);
+        };
+        sd64(childs_buf(st), cstart + ci, scratch_get(st, smark + ci));
+        ci = ci + 1;
+    }
+    st_set(st, 17, smark);
+    st_set(st, 8, cstart + count);
+    return node_new(st, 5, cstart, count, 0);
+}
+
+fn binding_value(st: ptr, e: ptr) -> u64 {
+    let kind: u64 = ent_get(e, 2);
+    if kind == 0 {
+        return str_node_bytes(st, ent_get(e, 3) as ptr, ent_get(e, 4));
+    };
+    if kind == 1 {
+        return parse_json_bytes(st, ent_get(e, 3) as ptr, ent_get(e, 4));
+    };
+    if kind == 2 {
+        return parse_json_all(st, ent_get(e, 6) as ptr, ent_get(e, 7));
+    };
+    return str_node_bytes(st, ent_get(e, 6) as ptr, ent_get(e, 7));
+}
+
+// Build $ARGS and named bindings in the current value arenas and
+// push the initial environment. Returns 0 on internal error.
+fn build_env(st: ptr) -> i32 {
+    // Values are computed into scratch first: computing a value appends
+    // to the childs/pairs arenas, so writing positional childs or named
+    // pairs inline would interleave them with the values' own structure.
+    let mark: u64 = st_get(st, 17);
+    let pcount: u64 = st_get(st, 80);
+    let pi: u64 = 0;
+    while pi < pcount {
+        let pe: ptr = pos_entry(st, pi);
+        let pv: u64 = 0;
+        if st_get(st, 77) == 2 {
+            pv = parse_json_bytes(st, ent_get(pe, 0) as ptr, ent_get(pe, 1));
+        };
+        if st_get(st, 77) != 2 {
+            pv = str_node_bytes(st, ent_get(pe, 0) as ptr, ent_get(pe, 1));
+        };
+        if st_get(st, 34) != 0 { return 0; };
+        scratch_push(st, pv);
+        pi = pi + 1;
+    }
+    let pcstart: u64 = st_get(st, 8);
+    pi = 0;
+    while pi < pcount {
+        if pcstart + pi >= 4000000 { return 0; };
+        sd64(childs_buf(st), pcstart + pi, scratch_get(st, mark + pi));
+        pi = pi + 1;
+    }
+    st_set(st, 8, pcstart + pcount);
+    let parr: u64 = node_new(st, 5, pcstart, pcount, 0);
+    let ncount: u64 = st_get(st, 78);
+    let nmark: u64 = st_get(st, 17);
+    let ni: u64 = 0;
+    while ni < ncount {
+        let e: ptr = named_entry(st, ni);
+        let v: u64 = binding_value(st, e);
+        if st_get(st, 34) != 0 { return 0; };
+        scratch_push(st, v);
+        ni = ni + 1;
+    }
+    let nstart: u64 = st_get(st, 11);
+    let npairs: u64 = 0;
+    ni = 0;
+    while ni < ncount {
+        let e: ptr = named_entry(st, ni);
+        let dup: u64 = 0;
+        let dj: u64 = 0;
+        while dj < ni {
+            let de: ptr = named_entry(st, dj);
+            if ent_get(de, 1) == ent_get(e, 1) && bytes_eq(ent_get(de, 0) as ptr, ent_get(e, 0) as ptr, ent_get(e, 1)) != 0 {
+                dup = 1;
+            };
+            dj = dj + 1;
+        }
+        if dup == 0 {
+            let kstart: u64 = st_get(st, 14);
+            strs_span(st, ent_get(e, 0) as ptr, ent_get(e, 1));
+            if st_get(st, 34) != 0 { return 0; };
+            pair_push2(st, kstart, ent_get(e, 1), scratch_get(st, nmark + ni));
+            if st_get(st, 34) != 0 { return 0; };
+            npairs = npairs + 1;
+        };
+        ni = ni + 1;
+    }
+    let named_obj: u64 = node_new(st, 6, nstart, npairs, 0);
+    let astart: u64 = st_get(st, 11);
+    let pk: u64 = st_get(st, 14);
+    strs_span(st, positional_key_ptr(), 10);
+    pair_push2(st, pk, 10, parr);
+    let nk: u64 = st_get(st, 14);
+    strs_span(st, named_key_ptr(), 5);
+    pair_push2(st, nk, 5, named_obj);
+    let args_obj: u64 = node_new(st, 6, astart, 2, 0);
+    let head: u64 = 0;
+    let bi: u64 = 0;
+    while bi < ncount {
+        let e: ptr = named_entry(st, bi);
+        let slot: u64 = ent_get(e, 5);
+        if slot != 0 {
+            head = env_push(st, slot, scratch_get(st, nmark + bi), 0, head);
+            if st_get(st, 34) != 0 { return 0; };
+        };
+        bi = bi + 1;
+    }
+    head = env_push(st, st_get(st, 89), args_obj, 0, head);
+    if st_get(st, 34) != 0 { return 0; };
+    st_set(st, 59, head);
+    st_set(st, 17, mark);
+    return 1;
+}
+
+// Print one result under the output modes. Returns 1 when a
+// raw-output0 string contains NUL (a runtime error for the value).
+fn print_result2(st: ptr, v: u64) -> i32 {
+    let flags: u64 = st_get(st, 74);
+    let t: u64 = node_get(st, v, 0);
+    if flags % 16 >= 8 {
+        if t == 4 {
+            let off: u64 = node_get(st, v, 1);
+            let n: u64 = node_get(st, v, 2);
+            let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+            let i: u64 = 0;
+            let has_nul: u64 = 0;
+            while i < n {
+                if AT_BYTE(sp, i) == 0 { has_nul = 1; };
+                i = i + 1;
+            }
+            if has_nul != 0 { return 2; };
+            out_bytes(st, sp, n);
+            out_byte(st, 0);
+            return 0;
+        };
+        print_value(st, v, 0);
+        out_byte(st, 0);
+        return 0;
+    };
+    if flags % 8 >= 4 {
+        if t == 4 {
+            out_bytes(st, OFFSET_PTR(strs_buf(st), node_get(st, v, 1)), node_get(st, v, 2));
+            return 0;
+        };
+        print_value(st, v, 0);
+        return 0;
+    };
+    if t == 4 && flags % 4 >= 2 {
+        out_bytes(st, OFFSET_PTR(strs_buf(st), node_get(st, v, 1)), node_get(st, v, 2));
+        out_byte(st, 10);
+        return 0;
+    };
+    print_value(st, v, 0);
+    out_byte(st, 10);
+    return 0;
+}
+
+// Evaluate the filter on one root value, print its outputs, track
+// output count and last-output truthiness. Returns 1 on runtime
+// error for this value.
+fn eval_and_print(st: ptr, root: u64) -> i32 {
+    if build_env(st) == 0 {
+        err_msg(3);
+        return 1;
+    };
+    st_set(st, 34, 0);
+    st_set(st, 56, 0);
+    let mark: u64 = list_len(st, 0);
+    eval(st, st_get(st, 90), root, 0);
+    let err: u64 = 0;
+    if st_get(st, 34) != 0 { err = 1; };
+    let end: u64 = list_len(st, 0);
+    let i: u64 = mark;
+    let stop: u64 = 0;
+    let nulerr: u64 = 0;
+    while i < end && stop == 0 {
+        let v: u64 = list_get(st, 0, i);
+        let pr: i32 = print_result2(st, v);
+        if pr == 2 {
+            // A NUL string under --raw-output0 stops this input's
+            // remaining outputs (bjq streams and halts at the error).
+            err = 1;
+            nulerr = 1;
+            stop = 1;
+            fflush(out_file(st));
+            err_msg(5);
+        };
+        if pr != 0 && pr != 2 {
+            err = 1;
+            stop = 1;
+        };
+        if pr == 0 {
+            st_set(st, 82, st_get(st, 82) + 1);
+            let t: u64 = node_get(st, v, 0);
+            let truthy: u64 = 1;
+            if t == 0 || t == 1 { truthy = 0; };
+            st_set(st, 81, truthy);
+            if st_get(st, 74) % 1024 >= 512 { fflush(out_file(st)); };
+        };
+        i = i + 1;
+    }
+    list_set_len(st, 0, mark);
+    if err != 0 && nulerr == 0 && st_get(st, 56) != 0 {
+        // bjq prints the error value: strings raw, anything else as
+        // compact JSON (never sorted, even under -S).
+        let ev: u64 = st_get(st, 56) - 1;
+        fflush(out_file(st));
+        err_error_prefix();
+        if node_get(st, ev, 0) == 4 {
+            err_write(OFFSET_PTR(strs_buf(st), node_get(st, ev, 1)), node_get(st, ev, 2));
+        };
+        if node_get(st, ev, 0) != 4 {
+            let save37: u64 = st_get(st, 37);
+            let save33: u64 = st_get(st, 33);
+            let save74: u64 = st_get(st, 74);
+            st_set(st, 37, standard_error() as u64);
+            st_set(st, 33, save33 + 1 - save33 % 2);
+            if save74 % 32 >= 16 { st_set(st, 74, save74 - 16); };
+            print_value(st, ev, 0);
+            fflush(standard_error());
+            st_set(st, 37, save37);
+            st_set(st, 33, save33);
+            st_set(st, 74, save74);
+        };
+        err_write_nl();
+    };
+    if err != 0 && nulerr == 0 && st_get(st, 56) == 0 { err_msg(3); };
+    return err as i32;
+}
+
+// Read one input source. Returns buffer (null on file error, with
+// file_err set). size written through st fields 86/87 pattern via
+// scratch slots: returns buf; size in st_get(95).
+fn read_source(st: ptr, fe: ptr) -> ptr {
+    let path: ptr = ent_get(fe, 0) as ptr;
+    let plen: u64 = ent_get(fe, 1);
+    let literal: u64 = ent_get(fe, 2);
+    if literal == 0 && plen == 1 && AT_BYTE(path, 0) == 45 {
+        if st_get(st, 88) != 0 {
+            st_set(st, 95, 0);
+            return st_get(st, 86) as ptr;
+        };
+        let size: u64 = 0;
+        let buf: ptr = read_all(standard_input(), &size);
+        st_set(st, 88, 1);
+        if buf == null_pointer() {
+            st_set(st, 84, 1);
+            err_msg(4);
+            return buf;
+        };
+        st_set(st, 86, buf as u64);
+        st_set(st, 87, size);
+        st_set(st, 95, size);
+        return buf;
+    };
+    let f: ptr = open_input(path);
+    if f == null_pointer() {
+        st_set(st, 84, 1);
+        err_file_kind(path, 0);
+        return f;
+    };
+    let size: u64 = 0;
+    let buf: ptr = read_all(f, &size);
+    fclose(f);
+    if buf == null_pointer() {
+        st_set(st, 84, 1);
+        err_file_kind(path, 0);
+        return buf;
+    };
+    st_set(st, 95, size);
+    return buf;
+}
+
+// Fix number nodes created since mark5 whose source is the input
+// buffer: copy token bytes into strs, relabel src 2.
+fn fix_input_numbers(st: ptr, mark5: u64, buf: ptr) -> i32 {
+    let i: u64 = mark5;
+    let nend: u64 = st_get(st, 5);
+    while i < nend {
+        if node_get(st, i, 0) == 3 && node_get(st, i, 3) == 0 {
+            let aoff: u64 = node_get(st, i, 1);
+            let aend: u64 = node_get(st, i, 2);
+            let ns: u64 = st_get(st, 14);
+            strs_span(st, OFFSET_PTR(buf, aoff), aend - aoff);
+            sd64(nodes_buf(st), i * 4 + 1, ns);
+            sd64(nodes_buf(st), i * 4 + 2, ns + (aend - aoff));
+            sd64(nodes_buf(st), i * 4 + 3, 2);
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Normal mode: parse and evaluate values from one buffer.
+fn process_buffer(st: ptr, buf: ptr, size: u64) -> i32 {
+    st_set(st, 52, buf as u64);
+    st_set(st, 1, size);
+    st_set(st, 2, 0);
+    if size >= 3 && AT_BYTE(buf, 0) == 239 && AT_BYTE(buf, 1) == 187 && AT_BYTE(buf, 2) == 191 { st_set(st, 2, 3); };
+    let done: u64 = 0;
+    while done == 0 && st_get(st, 85) == 0 {
+        st_set(st, 34, 0);
+        skip_ws(st);
+        if st_get(st, 2) >= size {
+            done = 1;
+        };
+        if done == 0 {
+            reset_value_arenas(st);
+            st_set(st, 34, 0);
+            let root: u64 = parse_value(st);
+            if st_get(st, 34) != 0 {
+                err_msg(2);
+                st_set(st, 85, 1);
+            };
+            if st_get(st, 34) == 0 {
+                let e: i32 = eval_and_print(st, root);
+                st_set(st, 83, e as u64);
+            };
+        };
+    }
+    return 0;
+}
+
+// Slurp mode (JSON): collect values from all sources into one
+// array, evaluate once.
+fn process_slurp(st: ptr) -> i32 {
+    reset_value_arenas(st);
+    let mark: u64 = st_get(st, 17);
+    let fcount: u64 = st_get(st, 79);
+    let total: u64 = 0;
+    let fi: u64 = 0;
+    let stop: u64 = 0;
+    while fi < fcount && stop == 0 {
+        let buf: ptr = read_source(st, file_entry(st, fi));
+        if buf != null_pointer() {
+            let size: u64 = st_get(st, 95);
+            st_set(st, 52, buf as u64);
+            st_set(st, 1, size);
+            st_set(st, 2, 0);
+            if size >= 3 && AT_BYTE(buf, 0) == 239 && AT_BYTE(buf, 1) == 187 && AT_BYTE(buf, 2) == 191 { st_set(st, 2, 3); };
+            let done: u64 = 0;
+            while done == 0 && stop == 0 {
+                st_set(st, 34, 0);
+                skip_ws(st);
+                if st_get(st, 2) >= size {
+                    done = 1;
+                };
+                if done == 0 {
+                    let mark5: u64 = st_get(st, 5);
+                    let root: u64 = parse_value(st);
+                    if st_get(st, 34) != 0 {
+                        err_msg(2);
+                        st_set(st, 85, 1);
+                        stop = 1;
+                    };
+                    if st_get(st, 34) == 0 {
+                        fix_input_numbers(st, mark5, buf);
+                        scratch_push(st, root);
+                        total = total + 1;
+                    };
+                };
+            }
+            if buf as u64 != st_get(st, 86) { free(buf); };
+        };
+        fi = fi + 1;
+    }
+    if st_get(st, 85) != 0 {
+        st_set(st, 17, mark);
+        return 0;
+    };
+    let cstart: u64 = st_get(st, 8);
+    let i: u64 = 0;
+    while i < total {
+        if cstart + i >= 4000000 {
+            err_msg(3);
+            st_set(st, 83, 1);
+            st_set(st, 17, mark);
+            return 0;
+        };
+        sd64(childs_buf(st), cstart + i, scratch_get(st, mark + i));
+        i = i + 1;
+    }
+    st_set(st, 8, cstart + total);
+    let arr: u64 = node_new(st, 5, cstart, total, 0);
+    st_set(st, 17, mark);
+    let e: i32 = eval_and_print(st, arr);
+    st_set(st, 83, e as u64);
+    return 0;
+}
+
+// Raw modes: concatenate all sources, then lines or one string.
+fn process_raw(st: ptr) -> i32 {
+    let cap: u64 = 65536;
+    let buf: ptr = malloc(cap);
+    let size: u64 = 0;
+    let fcount: u64 = st_get(st, 79);
+    let fi: u64 = 0;
+    while fi < fcount {
+        let sb: ptr = read_source(st, file_entry(st, fi));
+        if sb != null_pointer() {
+            let ss: u64 = st_get(st, 95);
+            if size + ss > cap {
+                let ncap: u64 = (size + ss) * 2 + 65536;
+                buf = resize_buffer(buf, ncap);
+                cap = ncap;
+            };
+            memcpy(OFFSET_PTR(buf, size), sb, ss);
+            size = size + ss;
+            if sb as u64 != st_get(st, 86) { free(sb); };
+        };
+        fi = fi + 1;
+    }
+    if st_get(st, 74) % 64 >= 32 {
+        reset_value_arenas(st);
+        st_set(st, 34, 0);
+        let root: u64 = lossy_str_node(st, buf, size);
+        let e: i32 = eval_and_print(st, root);
+        st_set(st, 83, e as u64);
+        free(buf);
+        return 0;
+    };
+    let pos: u64 = 0;
+    while pos < size {
+        let lend: u64 = pos;
+        while lend < size && AT_BYTE(buf, lend) != 10 {
+            lend = lend + 1;
+        }
+        reset_value_arenas(st);
+        st_set(st, 34, 0);
+        let root: u64 = lossy_str_node(st, OFFSET_PTR(buf, pos), lend - pos);
+        let e: i32 = eval_and_print(st, root);
+        st_set(st, 83, e as u64);
+        pos = lend + 1;
+    }
+    free(buf);
+    return 0;
+}
+
+fn final_status(st: ptr) -> i32 {
+    if st_get(st, 85) != 0 { return 5; };
+    if st_get(st, 84) != 0 { return 2; };
+    if st_get(st, 83) != 0 { return 5; };
+    if st_get(st, 74) % 512 >= 256 {
+        if st_get(st, 82) == 0 { return 4; };
+        if st_get(st, 81) == 0 { return 1; };
+        return 0;
+    };
+    return 0;
+}
+
+// Validate one binding; returns 0 ok, 2 on error (message sent).
+fn validate_binding(st: ptr, e: ptr) -> i32 {
+    let kind: u64 = ent_get(e, 2);
+    if kind == 1 {
+        reset_value_arenas(st);
+        st_set(st, 34, 0);
+        parse_json_bytes(st, ent_get(e, 3) as ptr, ent_get(e, 4));
+        if st_get(st, 34) != 0 {
+            err_msg(0);
+            return 2;
+        };
+        return 0;
+    };
+    if kind == 2 || kind == 3 {
+        let f: ptr = open_input(ent_get(e, 3) as ptr);
+        if f == null_pointer() {
+            err_file_kind(ent_get(e, 3) as ptr, 0);
+            return 2;
+        };
+        let size: u64 = 0;
+        let buf: ptr = read_all(f, &size);
+        fclose(f);
+        if buf == null_pointer() {
+            err_file_kind(ent_get(e, 3) as ptr, 0);
+            return 2;
+        };
+        ent_set(e, 6, buf as u64);
+        ent_set(e, 7, size);
+        if kind == 3 {
+            if utf8_valid(buf, size) == 0 {
+                err_file_kind(ent_get(e, 3) as ptr, 2);
+                return 2;
+            };
+            return 0;
+        };
+        reset_value_arenas(st);
+        st_set(st, 34, 0);
+        parse_json_all(st, buf, size);
+        if st_get(st, 34) != 0 {
+            err_file_kind(ent_get(e, 3) as ptr, 1);
+            return 2;
+        };
+        return 0;
+    };
+    return 0;
+}
+
+fn push_candidate(st: ptr, arg: ptr, literal: u64) -> i32 {
+    let c: u64 = st_get(st, 91);
+    if c >= 4096 { return 0; };
+    let e: ptr = cand_entry(st, c);
+    ent_set(e, 0, arg as u64);
+    ent_set(e, 1, strlen(arg));
+    ent_set(e, 2, literal);
+    st_set(st, 91, c + 1);
+    return 1;
+}
+
+fn push_named(st: ptr, name: ptr, kind: u64, val: ptr) -> i32 {
+    let c: u64 = st_get(st, 78);
+    if c >= 1024 { return 0; };
+    let e: ptr = named_entry(st, c);
+    ent_set(e, 0, name as u64);
+    ent_set(e, 1, strlen(name));
+    ent_set(e, 2, kind);
+    ent_set(e, 3, val as u64);
+    ent_set(e, 4, strlen(val));
+    ent_set(e, 5, 0);
+    ent_set(e, 6, 0);
+    ent_set(e, 7, 0);
+    st_set(st, 78, c + 1);
+    return 1;
 }
 
 fn sajq_run(argc: i32, argv: ptr) -> i32 {
-    let nil: ptr = null_pointer();
+    let ai: u64 = 1;
+    while ai < (argc as u64) {
+        arg_set(argv, ai, lossy_cstr(arg_at(argv, ai)));
+        ai = ai + 1;
+    }
     let st: ptr = malloc(402653184);
-    if st == nil { return 5; };
     let i: u64 = 0;
     while i < 128 {
         st_set(st, i, 0);
         i = i + 1;
     }
+    st_set(st, 3, 1);
     st_set(st, 37, standard_output() as u64);
+    st_set(st, 4, 1);
+    st_set(st, 6, 1);
+    st_set(st, 7, 1);
+    st_set(st, 9, 1);
+    st_set(st, 10, 1);
+    st_set(st, 12, 1);
+    st_set(st, 13, 1);
+    st_set(st, 15, 1);
+    st_set(st, 16, 1);
+    st_set(st, 19, 1);
+    st_set(st, 20, 1);
+    st_set(st, 24, 1);
+    st_set(st, 27, 1);
+    st_set(st, 29, 1);
+    st_set(st, 30, 1);
+    st_set(st, 32, 1);
+    st_set(st, 40, 1);
+    st_set(st, 44, 1);
+    st_set(st, 45, 1);
+    st_set(st, 48, 1);
+    st_set(st, 53, 1);
+    st_set(st, 54, 1);
+    st_set(st, 57, 1);
+    st_set(st, 62, 1);
+    st_set(st, 65, 1);
+    st_set(st, 67, 1);
+    st_set(st, 68, 1);
+    st_set(st, 70, 1);
+    st_set(st, 72, 1);
     let total: u64 = argc as u64;
-    let index: u64 = 1;
     let flags: u64 = 0;
-    let parsing_flags: i32 = 1;
-    while index < total && parsing_flags != 0 {
+    let usage: u64 = 0;
+    let literal: u64 = 0;
+    let from_file: ptr = null_pointer();
+    let index: u64 = 1;
+    while index < total && usage == 0 {
         let arg: ptr = arg_at(argv, index);
-        if AT_BYTE(arg, 0) != 45 || AT_BYTE(arg, 1) == 0 { parsing_flags = 0; continue; };
-        if AT_BYTE(arg, 1) == 45 && AT_BYTE(arg, 2) == 0 {
-            index = index + 1;
-            parsing_flags = 0;
-            continue;
+        let alen: u64 = strlen(arg);
+        let handled: u64 = 0;
+        if literal == 0 {
+            if alen == 2 && AT_BYTE(arg, 0) == 45 && AT_BYTE(arg, 1) == 45 {
+                literal = 1;
+                handled = 1;
+            };
+            if handled == 0 && alen >= 3 && AT_BYTE(arg, 0) == 45 && AT_BYTE(arg, 1) == 45 {
+                let nm: ptr = OFFSET_PTR(arg, 2);
+                let kind: u64 = 99;
+                let done: u64 = 0;
+                if cstr_eq2(nm, 3275352099154390883, 128047746676079, 14) != 0 { flags = flags + 1 - (flags % 2); done = 1; };
+                if cstr_eq2(nm, 8103230749910983026, 29813, 10) != 0 { flags = flags + 2 - (flags % 4 / 2) * 2; done = 1; };
+                if cstr_eq2(nm, 8103230749910983026, 3175541, 11) != 0 { flags = flags + 8 - (flags % 16 / 8) * 8; done = 1; };
+                if cstr_eq2(nm, 8391735721591402346, 7632240, 11) != 0 { flags = flags + 4 - (flags % 8 / 4) * 4; done = 1; };
+                if cstr_eq2(nm, 8747515694208413555, 115, 9) != 0 { flags = flags + 16 - (flags % 32 / 16) * 16; done = 1; };
+                if cstr_eq2(nm, 482956635251, 0, 5) != 0 { flags = flags + 32 - (flags % 64 / 32) * 32; done = 1; };
+                if cstr_eq2(nm, 8462385097842581874, 116, 9) != 0 { flags = flags + 64 - (flags % 128 / 64) * 64; done = 1; };
+                if cstr_eq2(nm, 8101528423499593070, 29813, 10) != 0 { flags = flags + 128 - (flags % 256 / 128) * 128; done = 1; };
+                if cstr_eq2(nm, 7022364358041237605, 7566708, 11) != 0 { flags = flags + 256 - (flags % 512 / 256) * 256; done = 1; };
+                if strlen(nm) == 17 && AT_BYTE(nm, 16) == 116 { let mw: u64 = 1; let mi: u64 = 0; while mi < 16 { let want: u64 = 0; if mi < 8 { want = (8030595861835575149 / pow256(mi)) % 256; }; if mi >= 8 { want = (8462391747554403693 / pow256(mi - 8)) % 256; }; if AT_BYTE(nm, mi) != want { mw = 0; }; mi = mi + 1; } if mw != 0 { done = 1; }; };
+                if cstr_eq2(nm, 8243107283213643381, 25701, 10) != 0 { flags = flags + 512 - (flags % 1024 / 512) * 512; done = 1; };
+                if cstr_eq2(nm, 1936159329, 0, 4) != 0 { st_set(st, 77, 1); done = 1; };
+                if cstr_eq2(nm, 8315740999753102186, 0, 8) != 0 { st_set(st, 77, 2); done = 1; };
+                if cstr_eq2(nm, 1886152040, 0, 4) != 0 { st_set(st, 75, 1); done = 1; };
+                if cstr_eq2(nm, 31084746137298294, 0, 7) != 0 { st_set(st, 76, 1); done = 1; };
+                if cstr_eq2(nm, 7811887373946417766, 101, 9) != 0 {
+                    index = index + 1;
+                    if index >= total { usage = 1; };
+                    if usage == 0 { from_file = arg_at(argv, index); };
+                    done = 1;
+                };
+                if done == 0 && alen >= 12 {
+                    let pre: u64 = 1;
+                    let pretxt: ptr = from_file_prefix_ptr();
+                    let pi: u64 = 0;
+                    while pi < 12 {
+                        if AT_BYTE(arg, pi) != AT_BYTE(pretxt, pi) { pre = 0; };
+                        pi = pi + 1;
+                    }
+                    if pre != 0 {
+                        from_file = OFFSET_PTR(arg, 12);
+                        done = 1;
+                    };
+                };
+                if cstr_eq2(nm, 6779489, 0, 3) != 0 { kind = 0; };
+                if cstr_eq2(nm, 31084788935258721, 0, 7) != 0 { kind = 1; };
+                if cstr_eq2(nm, 7811887661793504371, 101, 9) != 0 { kind = 2; };
+                if cstr_eq2(nm, 28548172594241906, 0, 7) != 0 { kind = 3; };
+                if kind != 99 {
+                    if index + 2 >= total {
+                        usage = 1;
+                    };
+                    if usage == 0 {
+                        push_named(st, arg_at(argv, index + 1), kind, arg_at(argv, index + 2));
+                        index = index + 2;
+                    };
+                    done = 1;
+                };
+                if done == 0 { usage = 1; };
+                handled = 1;
+            };
+            if handled == 0 && alen >= 2 && AT_BYTE(arg, 0) == 45 {
+                let b1: u64 = AT_BYTE(arg, 1);
+                let alpha: u64 = 0;
+                if b1 >= 65 && b1 <= 90 { alpha = 1; };
+                if b1 >= 97 && b1 <= 122 { alpha = 1; };
+                if alpha != 0 {
+                    handled = 1;
+                    let off: u64 = 1;
+                    let cstop: u64 = 0;
+                    while off < alen && cstop == 0 && usage == 0 {
+                        let o: u64 = AT_BYTE(arg, off);
+                        let known: u64 = 1;
+                        if o == 99 { flags = flags + 1 - (flags % 2); };
+                        if o == 114 { flags = flags + 2 - (flags % 4 / 2) * 2; };
+                        if o == 106 { flags = flags + 4 - (flags % 8 / 4) * 4; };
+                        if o == 83 { flags = flags + 16 - (flags % 32 / 16) * 16; };
+                        if o == 115 { flags = flags + 32 - (flags % 64 / 32) * 32; };
+                        if o == 82 { flags = flags + 64 - (flags % 128 / 64) * 64; };
+                        if o == 110 { flags = flags + 128 - (flags % 256 / 128) * 128; };
+                        if o == 101 { flags = flags + 256 - (flags % 512 / 256) * 256; };
+                        if o == 77 { };
+                        if o == 104 { st_set(st, 75, 1); };
+                        if o == 86 { st_set(st, 76, 1); };
+                        if o == 102 {
+                            if off + 1 < alen {
+                                from_file = OFFSET_PTR(arg, off + 1);
+                            };
+                            if off + 1 >= alen {
+                                index = index + 1;
+                                if index >= total { usage = 1; };
+                                if usage == 0 { from_file = arg_at(argv, index); };
+                            };
+                            cstop = 1;
+                        };
+                        if o != 99 && o != 114 && o != 106 && o != 83 && o != 115 && o != 82 && o != 110 && o != 101 && o != 77 && o != 104 && o != 86 && o != 102 {
+                            known = 0;
+                        };
+                        if known == 0 { usage = 1; };
+                        off = off + 1;
+                    }
+                };
+            };
         };
-        // A dash arg whose second char can start a filter term (digit,
-        // dot, paren, bracket, brace, quote, space) is the filter, as
-        // in jq -5 or -.a. Letter-led dash args are option clusters:
-        // only c/r are supported, anything else is a usage error.
-        let second: u64 = AT_BYTE(arg, 1);
-        if is_digit(second) != 0 || second == 46 || second == 40 || second == 91 || second == 123 || second == 34 || second == 32 {
-            parsing_flags = 0;
-            continue;
+        if handled == 0 {
+            if push_candidate(st, arg, literal) == 0 { usage = 1; };
         };
-        let off: u64 = 1;
-        let bad: i32 = 0;
-        while AT_BYTE(arg, off) != 0 {
-            let o: u64 = AT_BYTE(arg, off);
-            if o != 99 && o != 114 { bad = 1; };
-            off = off + 1;
-        }
-        if bad != 0 {
-            err_msg(0);
-            return 2;
-        };
-        off = 1;
-        while AT_BYTE(arg, off) != 0 {
-            let o2: u64 = AT_BYTE(arg, off);
-            if o2 == 99 { flags = flags | 1; };
-            if o2 == 114 { flags = flags | 2; };
-            off = off + 1;
-        }
         index = index + 1;
     }
-    st_set(st, 33, flags);
-    if index >= total {
+    if usage != 0 {
         err_msg(0);
         return 2;
     };
-    let ftext: ptr = arg_at(argv, index);
-    index = index + 1;
-    st_set(st, 51, ftext as u64);
-    st_set(st, 22, strlen(ftext));
-    st_set(st, 23, 0);
-    st_set(st, 20, 0);
-    st_set(st, 40, 0);
-    st_set(st, 47, 0);
+    st_set(st, 74, flags);
+    st_set(st, 33, flags);
+    // Resolve candidates into filter / files / positional.
+    let filter_ptr: ptr = null_pointer();
+    let filter_len: u64 = 0;
+    let have_filter: u64 = 0;
+    let ci: u64 = 0;
+    while ci < st_get(st, 91) {
+        let ce: ptr = cand_entry(st, ci);
+        let to_pos: u64 = 0;
+        if have_filter == 0 && from_file == null_pointer() {
+            filter_ptr = ent_get(ce, 0) as ptr;
+            filter_len = ent_get(ce, 1);
+            have_filter = 1;
+            to_pos = 2;
+        };
+        if to_pos == 0 {
+            if st_get(st, 77) != 0 { to_pos = 1; };
+            if st_get(st, 77) == 0 {
+                let fc: u64 = st_get(st, 79);
+                let fe: ptr = file_entry(st, fc);
+                ent_set(fe, 0, ent_get(ce, 0));
+                ent_set(fe, 1, ent_get(ce, 1));
+                ent_set(fe, 2, ent_get(ce, 2));
+                st_set(st, 79, fc + 1);
+                to_pos = 2;
+            };
+        };
+        if to_pos == 1 {
+            let pc: u64 = st_get(st, 80);
+            let pe: ptr = pos_entry(st, pc);
+            ent_set(pe, 0, ent_get(ce, 0));
+            ent_set(pe, 1, ent_get(ce, 1));
+            st_set(st, 80, pc + 1);
+        };
+        ci = ci + 1;
+    }
+    // Binding validation (before help/version and compile).
+    let ni: u64 = 0;
+    while ni < st_get(st, 78) {
+        let vr: i32 = validate_binding(st, named_entry(st, ni));
+        if vr != 0 { return 2; };
+        ni = ni + 1;
+    }
+    if st_get(st, 77) == 2 {
+        let pi: u64 = 0;
+        while pi < st_get(st, 80) {
+            let pe: ptr = pos_entry(st, pi);
+            reset_value_arenas(st);
+            st_set(st, 34, 0);
+            parse_json_bytes(st, ent_get(pe, 0) as ptr, ent_get(pe, 1));
+            if st_get(st, 34) != 0 {
+                err_msg(0);
+                return 2;
+            };
+            pi = pi + 1;
+        }
+    };
+    if st_get(st, 75) != 0 {
+        out_bytes(st, help_text_ptr(), strlen(help_text_ptr()));
+        fflush(standard_output());
+        return 0;
+    };
+    if st_get(st, 76) != 0 {
+        out_bytes(st, version_text_ptr(), strlen(version_text_ptr()));
+        fflush(standard_output());
+        return 0;
+    };
+    // Filter text.
+    let fbuf: ptr = null_pointer();
+    if from_file != null_pointer() {
+        let f: ptr = open_input(from_file);
+        if f == null_pointer() {
+            err_file_kind(from_file, 0);
+            return 2;
+        };
+        let size: u64 = 0;
+        fbuf = read_all(f, &size);
+        fclose(f);
+        if fbuf == null_pointer() {
+            err_file_kind(from_file, 0);
+            return 2;
+        };
+        if utf8_valid(fbuf, size) == 0 {
+            err_compile(24);
+            return 3;
+        };
+        filter_ptr = fbuf;
+        filter_len = size;
+        have_filter = 1;
+    };
+    if have_filter == 0 {
+        filter_ptr = dot_text_ptr();
+        filter_len = 1;
+    };
+    // Build ftext: binding-name prefix + filter text.
+    let prefix_len: u64 = 4;
+    let bi: u64 = 0;
+    while bi < st_get(st, 78) {
+        let e: ptr = named_entry(st, bi);
+        if is_ident_name(ent_get(e, 0) as ptr, ent_get(e, 1)) != 0 {
+            prefix_len = prefix_len + ent_get(e, 1);
+        };
+        bi = bi + 1;
+    }
+    let ftbuf: ptr = malloc(prefix_len + filter_len + 1);
+    memcpy(ftbuf, args_key_ptr(), 4);
+    let poff: u64 = 4;
+    let bj: u64 = 0;
+    while bj < st_get(st, 78) {
+        let e: ptr = named_entry(st, bj);
+        if is_ident_name(ent_get(e, 0) as ptr, ent_get(e, 1)) != 0 {
+            memcpy(OFFSET_PTR(ftbuf, poff), ent_get(e, 0) as ptr, ent_get(e, 1));
+            poff = poff + ent_get(e, 1);
+        };
+        bj = bj + 1;
+    }
+    memcpy(OFFSET_PTR(ftbuf, prefix_len), filter_ptr, filter_len);
+    st_set(st, 51, ftbuf as u64);
+    st_set(st, 22, prefix_len + filter_len);
+    st_set(st, 23, prefix_len);
+    reset_value_arenas(st);
     st_set(st, 34, 0);
-    let root_ast: u64 = parse_filter(st);
+    let aslot: u64 = next_slot_id(st);
+    st_set(st, 89, aslot);
+    varscope_push(st, 0, 4, aslot);
+    let poff2: u64 = 4;
+    let bk: u64 = 0;
+    while bk < st_get(st, 78) {
+        let e: ptr = named_entry(st, bk);
+        if is_ident_name(ent_get(e, 0) as ptr, ent_get(e, 1)) != 0 {
+            if varscope_lookup(st, poff2, ent_get(e, 1)) == 0 {
+                let slot: u64 = next_slot_id(st);
+                varscope_push(st, poff2, ent_get(e, 1), slot);
+                ent_set(e, 5, slot);
+            };
+            poff2 = poff2 + ent_get(e, 1);
+        };
+        bk = bk + 1;
+    }
+    let epos: u64 = prefix_len;
+    let eempty: u64 = 1;
+    while epos < prefix_len + filter_len && eempty != 0 {
+        let eb: u64 = AT_BYTE(ftbuf, epos);
+        if eb == 35 {
+            while epos < prefix_len + filter_len && AT_BYTE(ftbuf, epos) != 10 { epos = epos + 1; }
+        };
+        if epos < prefix_len + filter_len {
+            let eb2: u64 = AT_BYTE(ftbuf, epos);
+            if eb2 == 9 || eb2 == 10 || eb2 == 13 || eb2 == 32 { epos = epos + 1; };
+            if eb2 != 9 && eb2 != 10 && eb2 != 13 && eb2 != 32 { eempty = 0; };
+        };
+    }
+    if eempty != 0 {
+        err_compile(2);
+        return 3;
+    };
+    let ast: u64 = parse_filter(st);
     if st_get(st, 34) != 0 {
-        err_msg(1);
+        err_compile(st_get(st, 92) as i32);
         return 3;
     };
     f_skip_ws(st);
     if st_get(st, 23) < st_get(st, 22) {
-        err_msg(1);
+        err_compile(3);
         return 3;
     };
-    st_set(st, 49, root_ast);
-    let status: i32 = 0;
-    if index >= total {
-        let size: u64 = 0;
-        let buf: ptr = read_all(standard_input(), &size);
-        if buf == nil { return 5; };
-        st_set(st, 52, buf as u64);
-        st_set(st, 1, size);
-        st_set(st, 2, 0);
-        status = process_stream(st);
+    st_set(st, 90, ast);
+    if st_get(st, 79) == 0 {
+        let fe: ptr = file_entry(st, 0);
+        ent_set(fe, 0, dash_text_ptr() as u64);
+        ent_set(fe, 1, 1);
+        ent_set(fe, 2, 0);
+        st_set(st, 79, 1);
     };
-    while index < total {
-        let path: ptr = arg_at(argv, index);
-        let file: ptr = open_input(path);
-        if file == nil {
-            err_msg(4);
-            status = 5;
-            index = index + 1;
-            continue;
+    if flags % 256 >= 128 {
+        reset_value_arenas(st);
+        st_set(st, 34, 0);
+        let e: i32 = eval_and_print(st, st_get(st, 35));
+        st_set(st, 83, e as u64);
+    };
+    if flags % 256 < 128 {
+        if flags % 128 >= 64 {
+            process_raw(st);
         };
-        let size: u64 = 0;
-        let buf: ptr = read_all(file, &size);
-        fclose(file);
-        if buf == nil {
-            err_msg(4);
-            status = 5;
-            index = index + 1;
-            continue;
+        if flags % 128 < 64 {
+            if flags % 64 >= 32 {
+                process_slurp(st);
+            };
+            if flags % 64 < 32 {
+                let fi: u64 = 0;
+                while fi < st_get(st, 79) && st_get(st, 85) == 0 {
+                    let buf: ptr = read_source(st, file_entry(st, fi));
+                    if buf != null_pointer() {
+                        process_buffer(st, buf, st_get(st, 95));
+                        if buf as u64 != st_get(st, 86) { free(buf); };
+                    };
+                    fi = fi + 1;
+                }
+            };
         };
-        st_set(st, 52, buf as u64);
-        st_set(st, 1, size);
-        st_set(st, 2, 0);
-        let r: i32 = process_stream(st);
-        if r != 0 { status = r; };
-        free(buf);
-        index = index + 1;
-    }
+    };
     fflush(standard_output());
-    return status;
+    return final_status(st);
 }

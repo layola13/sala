@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 
 extern int sla__sajq_run(int argc, char **argv);
 
@@ -12,9 +13,71 @@ int main(int argc, char **argv)
 }
 
 char *arg_at(char **argv, unsigned long index) { return argv[index]; }
+void arg_set(char **argv, unsigned long index, char *value) { argv[index] = value; }
+
+/* Lossy UTF-8 decode of one argv string into a fresh buffer, mirroring
+ * bjq's startup decode of every argument (maximal-subpart replacement
+ * with U+FFFD). */
+char *lossy_cstr(const char *s)
+{
+    size_t n = strlen(s);
+    char *buf = malloc(n * 3 + 1);
+    if (!buf) return (char *)s;
+    size_t i = 0, o = 0;
+    while (i < n) {
+        unsigned char b = (unsigned char)s[i];
+        if (b < 128) { buf[o++] = (char)b; i++; continue; }
+        int need = 0;
+        if (b >= 194 && b <= 223) need = 2;
+        if (b >= 224 && b <= 239) need = 3;
+        if (b >= 240 && b <= 244) need = 4;
+        int lo = 128, hi = 191;
+        if (b == 224) lo = 160;
+        if (b == 237) hi = 159;
+        if (b == 240) lo = 144;
+        if (b == 244) hi = 143;
+        int consumed = 1;
+        if (need >= 2 && i + 1 < n) {
+            unsigned char b2 = (unsigned char)s[i + 1];
+            if (b2 >= lo && b2 <= hi) {
+                consumed = 2;
+                if (need >= 3 && i + 2 < n) {
+                    unsigned char b3 = (unsigned char)s[i + 2];
+                    if (b3 >= 128 && b3 <= 191) {
+                        consumed = 3;
+                        if (need == 4 && i + 3 < n) {
+                            unsigned char b4 = (unsigned char)s[i + 3];
+                            if (b4 >= 128 && b4 <= 191) consumed = 4;
+                        }
+                    }
+                }
+            }
+        }
+        if (need != 0 && consumed == need) {
+            memcpy(buf + o, s + i, need);
+            o += need;
+        } else {
+            buf[o++] = (char)239;
+            buf[o++] = (char)191;
+            buf[o++] = (char)189;
+        }
+        i += consumed;
+    }
+    buf[o] = 0;
+    return buf;
+}
 FILE *standard_input(void) { return stdin; }
 FILE *standard_output(void) { return stdout; }
-FILE *open_input(const char *path) { return fopen(path, "rb"); }
+FILE *standard_error(void) { return stderr; }
+
+static int g_io_errno = 0;
+
+FILE *open_input(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) g_io_errno = errno;
+    return f;
+}
 void *null_pointer(void) { return NULL; }
 void *resize_buffer(void *buf, unsigned long size) { return realloc(buf, size); }
 
@@ -23,19 +86,19 @@ char *read_all(FILE *file, unsigned long *size_out)
     size_t cap = 65536;
     size_t len = 0;
     char *buf = malloc(cap);
-    if (!buf) return NULL;
+    if (!buf) { g_io_errno = ENOMEM; return NULL; }
     for (;;) {
         if (len == cap) {
             cap *= 2;
             char *bigger = realloc(buf, cap);
-            if (!bigger) { free(buf); return NULL; }
+            if (!bigger) { g_io_errno = ENOMEM; free(buf); return NULL; }
             buf = bigger;
         }
         size_t got = fread(buf + len, 1, cap - len, file);
         len += got;
         if (got == 0) break;
     }
-    if (ferror(file)) { free(buf); return NULL; }
+    if (ferror(file)) { g_io_errno = errno; free(buf); return NULL; }
     *size_out = len;
     return buf;
 }
@@ -46,16 +109,87 @@ void err_write(const char *buf, unsigned long len)
 }
 
 /* Fixed diagnostics: 0 usage, 1 filter compile error, 2 JSON parse error,
- * 3 runtime type error, 4 input file error. */
+ * 3 runtime error fallback, 4 input file error fallback, 5 raw-output0
+ * NUL string. Wording mirrors bjq modulo the program name. */
 void err_msg(int kind)
 {
     const char *msg = "sajq: error\n";
-    if (kind == 0) msg = "usage: sajq [-cr] FILTER [FILE...]\n";
-    if (kind == 1) msg = "sajq: filter compile error\n";
-    if (kind == 2) msg = "sajq: JSON parse error\n";
-    if (kind == 3) msg = "sajq: runtime type error\n";
+    if (kind == 0) msg = "sajq: usage error, try --help\n";
+    if (kind == 1) msg = "sajq: compile error: expected a value\n";
+    if (kind == 2) msg = "sajq: parse error: invalid JSON\n";
+    if (kind == 3) msg = "sajq: error: runtime error\n";
     if (kind == 4) msg = "sajq: cannot read input file\n";
+    if (kind == 5) msg = "sajq: error: Cannot dump a string containing NUL with --raw-output0 option\n";
     fwrite(msg, 1, strlen(msg), stderr);
+}
+
+/* File diagnostics: kind 0 reports the captured errno, 1 invalid JSON
+ * content, 2 content that is not UTF-8. */
+void err_file_kind(const char *path, int kind)
+{
+    const char *what = "invalid JSON";
+    if (kind == 0) what = strerror(g_io_errno);
+    if (kind == 2) what = "not UTF-8";
+    fwrite("sajq: ", 1, 6, stderr);
+    fwrite(path, 1, strlen(path), stderr);
+    fwrite(": ", 1, 2, stderr);
+    fwrite(what, 1, strlen(what), stderr);
+    fputc('\n', stderr);
+}
+
+void err_error_prefix(void)
+{
+    fwrite("sajq: error: ", 1, 13, stderr);
+}
+
+void err_write_nl(void)
+{
+    fputc('\n', stderr);
+}
+
+/* Filter compile diagnostics by code (sla slot 92); wording mirrors
+ * bjq's compile-error catalog. */
+void err_compile(int code)
+{
+    const char *msg = "expected a value";
+    switch (code) {
+    case 2: msg = "empty query"; break;
+    case 3: msg = "trailing text after the query"; break;
+    case 4: msg = "a name that is not a builtin"; break;
+    case 5: msg = "undefined variable"; break;
+    case 6: msg = "expected an object key"; break;
+    case 7: msg = "expected a field name after a dot"; break;
+    case 8: msg = "unterminated string"; break;
+    case 9: msg = "unknown string escape"; break;
+    case 10: msg = "bad unicode escape"; break;
+    case 11: msg = "expected a pattern"; break;
+    case 12: msg = "unknown format name"; break;
+    case 13: msg = "unexpected end of query"; break;
+    case 14: msg = "expected exponent digits"; break;
+    case 15: msg = "this builtin needs an argument"; break;
+    case 16: msg = "this builtin needs two arguments"; break;
+    case 17: msg = "too many arguments to a function"; break;
+    case 18: msg = "too few arguments to a function"; break;
+    case 19: msg = "wrong number of arguments to a function"; break;
+    case 20: msg = "expected a comma or a closing brace"; break;
+    case 21: msg = "expected a keyword"; break;
+    case 22: msg = "expected a function name after def"; break;
+    case 23: msg = "expected a parameter name"; break;
+    case 24: msg = "the filter file is not UTF-8"; break;
+    case 25: msg = "Cannot use a non-string literal as an object key"; break;
+    case 26: msg = "del needs a path argument"; break;
+    case 27: msg = "invalid numeric literal"; break;
+    case 28: msg = "query nests more than 64 levels deep"; break;
+    case 29: msg = "expected a pattern key"; break;
+    case 30: msg = "expected a variable name in a pattern"; break;
+    case 31: msg = "a computed key needs a colon after it"; break;
+    case 32: msg = "slice needs at least one bound"; break;
+    case 33: msg = "expected a variable name after a dollar sign"; break;
+    default: break;
+    }
+    fwrite("sajq: compile error: ", 1, 21, stderr);
+    fwrite(msg, 1, strlen(msg), stderr);
+    fputc('\n', stderr);
 }
 
 /* Format a bjq-style runtime error message into dst (>= 128 bytes).
@@ -201,6 +335,16 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
         break;
     case 61:
         PUTS("a string and "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be added");
+        break;
+    case 62:
+        PUTS("Cannot search "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1));
+        break;
+    case 63:
+        PUTS("Cannot search a string for "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1));
+        break;
+    case 64: PUTS("recursion limit exceeded"); break;
+    case 65:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no absolute value");
         break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
@@ -553,3 +697,42 @@ unsigned long num_mod(unsigned long abits, unsigned long bbits)
 }
 
 #include "rx_engine.c"
+
+static const char sajq_help_text[] =
+    "bjq - a streaming JSON query tool\n"
+    "\n"
+    "Usage: bjq [options] [--] FILTER [FILE...]\n"
+    "\n"
+    "Options:\n"
+    "  -c, --compact-output  one line per value\n"
+    "  -r, --raw-output      write strings without their quotes\n"
+    "      --raw-output0     write strings without quotes, NUL after each value\n"
+    "  -j, --join-output     raw strings, no newline after each value\n"
+    "  -S, --sort-keys       write objects' keys in sorted order\n"
+    "  -s, --slurp           read the whole input as one array\n"
+    "  -R, --raw-input       read each line of input as a string\n"
+    "  -n, --null-input      run the filter once with null as its input\n"
+    "  -e, --exit-status     the exit code says whether the last value was truthy\n"
+    "  -M, --monochrome-output  never colorize output (bjq never does)\n"
+    "      --unbuffered      flush after every value\n"
+    "  -f, --from-file F     read the filter from a file\n"
+    "      --arg N V         bind the string VALUE to NAME\n"
+    "      --argjson N V     bind the JSON value VALUE to NAME\n"
+    "      --slurpfile N F   bind the JSON values of file F as an array to NAME\n"
+    "      --rawfile N F     bind the whole text of file F to NAME\n"
+    "      --args            read the remaining arguments as strings (ARGS.positional)\n"
+    "      --jsonargs        read the remaining arguments as JSON texts (ARGS.positional)\n"
+    "      --self-update     replace this binary with the newest published release\n"
+    "  -h, --help            this text\n"
+    "  -V, --version         the version\n"
+    "\n"
+    "With no FILE, or when FILE is -, read standard input (use -- - for a literal -).\n";
+
+const char *help_text_ptr(void) { return sajq_help_text; }
+const char *version_text_ptr(void) { return "bjq 0.1.1\n"; }
+const char *args_key_ptr(void) { return "ARGS"; }
+const char *positional_key_ptr(void) { return "positional"; }
+const char *named_key_ptr(void) { return "named"; }
+const char *from_file_prefix_ptr(void) { return "--from-file="; }
+const char *dot_text_ptr(void) { return "."; }
+const char *dash_text_ptr(void) { return "-"; }
