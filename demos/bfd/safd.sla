@@ -2529,14 +2529,60 @@ fn expand_exec_arg(st: ptr, arg: ptr, n: u64) -> u64 {
     return off;
 }
 
+fn err_u64(st: ptr, v: u64) -> i32 {
+    let buf: ptr = OFFSET_PTR(tmp_buf(st), 60000);
+    let nd: u64 = 0;
+    let x: u64 = v;
+    if x == 0 {
+        SET_BYTE(buf, 0, 48);
+        nd = 1;
+    };
+    while x > 0 {
+        SET_BYTE(buf, nd, 48 + (x % 10));
+        nd = nd + 1;
+        x = x / 10;
+    }
+    let i: u64 = 0;
+    while i < nd {
+        err_span(OFFSET_PTR(buf, nd - 1 - i), 1);
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Slot 143: spawn failure seen (print once, stop further attempts).
 fn run_argv(st: ptr, argc: u64) -> i32 {
     if argc == 0 { return 0; };
+    if st_get(st, 143) != 0 { return 1; };
     sd64(argvbuild_buf(st), argc, 0);
     let rc: i32 = run_cmd(argvbuild_buf(st), argc, stat2_buf(st));
+    if rc == -1 {
+        st_set(st, 15, 1);
+        st_set(st, 143, 1);
+        let en: u64 = ld64(stat2_buf(st), 0);
+        let a0: ptr = ld64(argvbuild_buf(st), 0) as ptr;
+        let a0n: u64 = strlen(a0);
+        err_lit(2);
+        if a0n == 0 {
+            err_lit(137);
+        } else {
+            err_lit(135);
+            err_span(a0, a0n);
+            err_lit(136);
+        };
+        if en == 2 { err_lit(138); };
+        if en == 13 { err_lit(139); };
+        if en == 20 { err_lit(140); };
+        if en == 40 { err_lit(141); };
+        if en != 2 && en != 13 && en != 20 && en != 40 {
+            err_lit(142);
+            err_u64(st, en);
+            err_lit(143);
+        };
+        return 1;
+    };
     if rc != 0 {
         st_set(st, 15, 1);
-        let a0: ptr = ld64(argvbuild_buf(st), 0) as ptr;
-        err_path_msg(a0, strlen(a0), 14);
         return 1;
     };
     return 0;
@@ -4234,7 +4280,7 @@ fn unit_mult(p: ptr, n: u64) -> u64 {
     if n >= 1 { u0 = fold_byte(AT_BYTE(p, 0)); };
     if n >= 2 { u1 = fold_byte(AT_BYTE(p, 1)); };
     if n >= 3 { u2 = fold_byte(AT_BYTE(p, 2)); };
-    if n == 0 { return 1; };
+    if n == 0 { return 0; };
     if n == 1 && u0 == 98 { return 1; };
     if n == 1 && u0 == 107 { return 1000; };
     if n == 2 && u0 == 107 && u1 == 98 { return 1000; };
@@ -4263,34 +4309,20 @@ fn parse_size_value(st: ptr, p: ptr, n: u64) -> i32 {
     let int_part: u64 = 0;
     let digits: u64 = 0;
     while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
+        let dgt: u64 = AT_BYTE(p, i) - 48;
         if int_part > 1844674407370955161 { return 0; };
-        int_part = int_part * 10 + (AT_BYTE(p, i) - 48);
+        if int_part == 1844674407370955161 && dgt > 5 { return 0; };
+        int_part = int_part * 10 + dgt;
         digits = digits + 1;
         i = i + 1;
     }
-    let frac: u64 = 0;
-    let flen: u64 = 0;
-    if i < n && AT_BYTE(p, i) == 46 {
-        i = i + 1;
-        while i < n && AT_BYTE(p, i) >= 48 && AT_BYTE(p, i) <= 57 {
-            if flen < 18 {
-                frac = frac * 10 + (AT_BYTE(p, i) - 48);
-                flen = flen + 1;
-            };
-            i = i + 1;
-        }
-    };
-    if digits == 0 && flen == 0 { return 0; };
+    if digits == 0 { return 0; };
     let mult: u64 = unit_mult(OFFSET_PTR(p, i), n - i);
     if mult == 0 { return 0; };
-    if int_part > 9223372036854775807 / mult { return 0; };
+    let maxv: u64 = 9223372036854775807;
+    maxv = maxv * 2 + 1;
+    if int_part > maxv / mult { return 0; };
     let total: u64 = int_part * mult;
-    if flen > 0 {
-        let denom: u64 = 1;
-        let k: u64 = 0;
-        while k < flen { denom = denom * 10; k = k + 1; }
-        total = total + frac * mult / denom;
-    };
     let idx: u64 = st_get(st, 31);
     if idx >= 256 { return 0; };
     sd64(sizerec_buf(st), idx * 2, kind);
@@ -5006,6 +5038,11 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
                     if k + 1 < n {
                         v = OFFSET_PTR(a, k + 1);
                         vn = n - k - 1;
+                        if code == 26 && AT_BYTE(v, 0) == 61 {
+                            err_lit(2);
+                            err_lit(106);
+                            return 2;
+                        };
                     };
                     if k + 1 >= n {
                         if i + 1 >= argc {

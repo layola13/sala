@@ -220,6 +220,15 @@ static const char *const LITERALS[] = {
     "false",                                                             /* 132 */
     "--",                                                                /* 133 */
     "the argument '--list-details' cannot be used with '--exec'\n", /* 134 */
+    "could not run '",                                                   /* 135 */
+    "': ",                                                               /* 136 */
+    "could not run a command: ",                                         /* 137 */
+    "no such file or directory\n",                                      /* 138 */
+    "permission denied\n",                                              /* 139 */
+    "not a directory\n",                                                /* 140 */
+    "too many levels of symbolic links\n",                              /* 141 */
+    "os error ",                                                         /* 142 */
+    "\n",                                                               /* 143 */
 };
 
 const char *lit(int id)
@@ -372,8 +381,45 @@ int run_cmd(char **argv, unsigned long count, unsigned long *spawn_errno)
         close(errpipe[0]);
         dup2(outpipe[1], STDOUT_FILENO);
         close(outpipe[1]);
-        execvp(argv[0], argv);
-        int e = errno;
+        /* Manual PATH search + execv: glibc execvp would retry ENOEXEC
+         * through /bin/sh, which the reference does not do. */
+        const char *cmd = argv[0];
+        int e = ENOENT;
+        if (cmd[0] == '\0') {
+            e = ENOENT;
+        } else if (strchr(cmd, '/') != NULL) {
+            execv(cmd, argv);
+            e = errno;
+        } else {
+            const char *path = getenv("PATH");
+            if (!path) path = "/bin:/usr/bin";
+            int saw_eacces = 0;
+            const char *p = path;
+            for (;;) {
+                const char *colon = strchr(p, ':');
+                size_t dlen = colon ? (size_t)(colon - p) : strlen(p);
+                char cand[4096];
+                size_t clen = strlen(cmd);
+                if (dlen == 0) {
+                    if (clen + 1 < sizeof(cand)) {
+                        memcpy(cand, cmd, clen + 1);
+                        execv(cand, argv);
+                        if (errno == EACCES) saw_eacces = 1;
+                        else if (errno != ENOENT && errno != ENOTDIR) { e = errno; break; }
+                    }
+                } else if (dlen + 1 + clen + 1 < sizeof(cand)) {
+                    memcpy(cand, p, dlen);
+                    cand[dlen] = '/';
+                    memcpy(cand + dlen + 1, cmd, clen + 1);
+                    execv(cand, argv);
+                    if (errno == EACCES) saw_eacces = 1;
+                    else if (errno != ENOENT && errno != ENOTDIR) { e = errno; break; }
+                }
+                if (!colon) break;
+                p = colon + 1;
+            }
+            if (e == ENOENT && saw_eacces) e = EACCES;
+        }
         ssize_t w = write(errpipe[1], &e, sizeof(e));
         (void)w;
         _exit(127);
