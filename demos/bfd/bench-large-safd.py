@@ -22,7 +22,7 @@ CELLS = [
     ("hidden", ["-H", "needle"]),
     ("exclude", ["-E", "*.log", "needle"]),
     ("ext", ["-e", "txt", "needle"]),
-    ("maxdepth", ["-d", "3", "needle"]),
+    ("maxdepth", ["-d", "3", "sub"]),
     ("follow", ["-L", "needle"]),
     ("noignore", ["--no-ignore", "needle"]),
     ("size", ["-S", "+1k", "needle"]),
