@@ -20,6 +20,17 @@
 @extern memcpy(dst: ptr, src: ptr, len: u64) -> ptr
 @extern memmove(dst: ptr, src: ptr, len: u64) -> ptr
 @extern memchr(buf: ptr, byte: i32, len: u64) -> ptr
+@extern rx_compile(pat: ptr, plen: u64, flags: ptr, flen: u64) -> i32
+@extern rx_err_text(dst: ptr) -> i32
+@extern rx_ngroups_fn() -> i32
+@extern rx_group_name(idx: i32, dst: ptr) -> i32
+@extern rx_flag(which: i32) -> i32
+@extern rx_subject(s: ptr, len: u64) -> void
+@extern rx_search_from(start: i64) -> i32
+@extern rx_span(idx: i32, which: i32) -> i64
+@extern rx_cp_byte(cp: i64) -> i64
+@extern rx_subj_cps() -> i64
+
 
 [MACRO] OFFSET_PTR %out, %base, %offset
     %out = ptr_add %base, %offset

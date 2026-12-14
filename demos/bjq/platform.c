@@ -187,6 +187,21 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
     case 56:
         PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" can not be escaped for shell");
         break;
+    case 57:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be matched against a regex");
+        break;
+    case 58:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be substituted in");
+        break;
+    case 59:
+        PUTS("Regex must be a string, not "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1));
+        break;
+    case 60:
+        PUTS("Regex flags must be a string, not "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1));
+        break;
+    case 61:
+        PUTS("a string and "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be added");
+        break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
 #undef PUTS
@@ -536,3 +551,5 @@ unsigned long num_mod(unsigned long abits, unsigned long bbits)
     if (a == (-9223372036854775807LL - 1) && b == -1) return double_to_bits(0);
     return double_to_bits((double)(a % b));
 }
+
+#include "rx_engine.c"

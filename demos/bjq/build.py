@@ -29,7 +29,7 @@ def main(argv):
     backend = argv[1]
     scratch = Path(tempfile.mkdtemp(prefix='sajq-build.', dir='/tmp'))
     try:
-        for name in ('sajq.sla', 'platform.sai', 'platform.c', 'asm-prepare.py'):
+        for name in ('sajq.sla', 'platform.sai', 'platform.c', 'asm-prepare.py', 'rx_engine.c', 'uni_tables.c'):
             shutil.copy(ROOT / name, scratch / name)
         env = dict(os.environ)
         env['SA_PLUGIN_DEV'] = '1'

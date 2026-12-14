@@ -2123,6 +2123,41 @@ fn builtin_call(st: ptr, off: u64, n: u64, astart: u64, argc: u64) -> u64 {
         st_set(st, 45, 1);
         return ast_new(st, 110, call_arg(st, astart, 0), 1, 0);
     };
+    if span_eq_word(st, off, n, 1953719668, 4) != 0 {
+        if argc == 1 { st_set(st, 45, 1); return ast_new(st, 111, call_arg(st, astart, 0), 0, 0); };
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 111, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
+        return 0;
+    };
+    if span_eq_word(st, off, n, 448345170285, 5) != 0 {
+        if argc == 1 { st_set(st, 45, 1); return ast_new(st, 112, call_arg(st, astart, 0), 0, 0); };
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 112, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
+        return 0;
+    };
+    if span_eq_word(st, off, n, 28554821438038371, 7) != 0 {
+        if argc == 1 { st_set(st, 45, 1); return ast_new(st, 113, call_arg(st, astart, 0), 0, 0); };
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 113, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
+        return 0;
+    };
+    if span_eq_word(st, off, n, 6452595, 3) != 0 {
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 114, call_arg(st, astart, 0), 0, call_arg(st, astart, 1)); };
+        if argc == 3 { st_set(st, 45, 1); return ast_new(st, 114, call_arg(st, astart, 0), call_arg(st, astart, 2) + 1, call_arg(st, astart, 1)); };
+        return 0;
+    };
+    if span_eq_word(st, off, n, 1851876211, 4) != 0 {
+        if argc == 1 { st_set(st, 45, 1); return ast_new(st, 115, call_arg(st, astart, 0), 0, 0); };
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 115, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
+        return 0;
+    };
+    if span_eq_word(st, off, n, 126943822114931, 6) != 0 {
+        if argc == 1 { st_set(st, 45, 1); return ast_new(st, 116, call_arg(st, astart, 0), 0, 0); };
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 116, call_arg(st, astart, 0), call_arg(st, astart, 1) + 1, 0); };
+        return 0;
+    };
+    if span_eq_word(st, off, n, 1651864423, 4) != 0 {
+        if argc == 2 { st_set(st, 45, 1); return ast_new(st, 117, call_arg(st, astart, 0), 0, call_arg(st, astart, 1)); };
+        if argc == 3 { st_set(st, 45, 1); return ast_new(st, 117, call_arg(st, astart, 0), call_arg(st, astart, 2) + 1, call_arg(st, astart, 1)); };
+        return 0;
+    };
     return 0;
 }
 
@@ -2343,6 +2378,19 @@ fn parse_term_atom(st: ptr) -> u64 {
                 let bast4: u64 = builtin_call(st, off, n, astart4, st_get(st, 45));
                 if st_get(st, 34) != 0 { return 0; };
                 if st_get(st, 45) != 0 { return bast4; };
+                return f_err(st);
+            };
+            return f_err(st);
+        };
+        // Step6 regex builtins with arguments (muse 53701).
+        if span_eq_word(st, off, n, 1953719668, 4) != 0 || span_eq_word(st, off, n, 448345170285, 5) != 0 || span_eq_word(st, off, n, 28554821438038371, 7) != 0 || span_eq_word(st, off, n, 6452595, 3) != 0 || span_eq_word(st, off, n, 1851876211, 4) != 0 || span_eq_word(st, off, n, 126943822114931, 6) != 0 || span_eq_word(st, off, n, 1651864423, 4) != 0 {
+            f_skip_ws(st);
+            if f_peek(st) == 40 {
+                let astart5: u64 = parse_call_args(st);
+                if st_get(st, 34) != 0 { return 0; };
+                let bast5: u64 = builtin_call(st, off, n, astart5, st_get(st, 45));
+                if st_get(st, 34) != 0 { return 0; };
+                if st_get(st, 45) != 0 { return bast5; };
                 return f_err(st);
             };
             return f_err(st);
@@ -3771,7 +3819,7 @@ fn ser_escaped(st: ptr, off: u64, n: u64) -> i32 {
         if b == 10 { strs_byte(st, 92); strs_byte(st, 110); };
         if b == 13 { strs_byte(st, 92); strs_byte(st, 114); };
         if b == 9 { strs_byte(st, 92); strs_byte(st, 116); };
-        if b < 32 && b != 8 && b != 12 && b != 10 && b != 13 && b != 9 {
+        if (b < 32 || b == 127) && b != 8 && b != 12 && b != 10 && b != 13 && b != 9 {
             strs_byte(st, 92);
             strs_byte(st, 117);
             strs_byte(st, 48);
@@ -3783,7 +3831,7 @@ fn ser_escaped(st: ptr, off: u64, n: u64) -> i32 {
             if lo < 10 { strs_byte(st, 48 + lo); };
             if lo >= 10 { strs_byte(st, 87 + lo); };
         };
-        if b >= 32 && b != 34 && b != 92 { strs_byte(st, b); };
+        if b >= 32 && b != 34 && b != 92 && b != 127 { strs_byte(st, b); };
         i = i + 1;
     }
     strs_byte(st, 34);
@@ -6094,6 +6142,408 @@ fn eval_step5_arg(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     let r: i32 = transfer1(st, rmark, outsel);
     list2_compact(st, mark, end);
     return r;
+}
+
+// ---- Step6 regex builtins (muse 53701) ----
+
+fn rx_runtime_err(st: ptr) -> i32 {
+    if st_get(st, 34) == 0 {
+        let start: u64 = st_get(st, 14);
+        if start + 1024 <= 134217728 {
+            let n: i32 = rx_err_text(OFFSET_PTR(strs_buf(st), start));
+            st_set(st, 14, start + (n as u64));
+            st_set(st, 56, node_new(st, 4, start, n as u64, 0) + 1);
+        };
+    };
+    return runtime_err(st);
+}
+
+fn rx_combo_fail(st: ptr, outsel: u64, lp0: u64) -> i32 {
+    discard_set(st, outsel, list_len(st, outsel));
+    err_collect(st);
+    list_set_len(st, 1, lp0);
+    st_set(st, 54, lp0);
+    st_set(st, 55, lp0);
+    st_set(st, 53, 2);
+    return 0;
+}
+
+fn rx_substr_node(st: ptr, val: u64, scp: u64, ecp: u64) -> u64 {
+    let soff: u64 = node_get(st, val, 1);
+    let sb: u64 = rx_cp_byte(scp as i64) as u64;
+    let eb: u64 = rx_cp_byte(ecp as i64) as u64;
+    return node_new(st, 4, soff + sb, eb - sb, 0);
+}
+
+fn rx_name_node(st: ptr, g: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    if start + 512 > 134217728 { return st_get(st, 35); };
+    let nl: i32 = rx_group_name(g as i32, OFFSET_PTR(strs_buf(st), start));
+    if nl < 0 { return st_get(st, 35); };
+    st_set(st, 14, start + (nl as u64));
+    return node_new(st, 4, start, nl as u64, 0);
+}
+
+fn rx_capture_obj(st: ptr, val: u64) -> u64 {
+    let pstart: u64 = st_get(st, 11);
+    let count: u64 = 0;
+    let ng: u64 = rx_ngroups_fn() as u64;
+    let g: u64 = 1;
+    while g <= ng {
+        let start: u64 = st_get(st, 14);
+        let nl: i32 = -1;
+        if start + 512 <= 134217728 {
+            nl = rx_group_name(g as i32, OFFSET_PTR(strs_buf(st), start));
+        };
+        if nl >= 0 {
+            st_set(st, 14, start + (nl as u64));
+            let gs: i64 = rx_span(g as i32, 0);
+            let v: u64 = st_get(st, 35);
+            if gs >= 0 { v = rx_substr_node(st, val, gs as u64, rx_span(g as i32, 1) as u64); };
+            if pair_push2(st, start, nl as u64, v) == 0 { return st_get(st, 35); };
+            count = count + 1;
+        };
+        g = g + 1;
+    }
+    return node_new(st, 6, pstart, count, 0);
+}
+
+fn rx_match_obj(st: ptr, val: u64) -> u64 {
+    let ng: u64 = rx_ngroups_fn() as u64;
+    let cstart: u64 = st_get(st, 8);
+    if cstart + ng > 4000000 { runtime_err(st); return st_get(st, 35); };
+    let g: u64 = 1;
+    while g <= ng {
+        let gs: i64 = rx_span(g as i32, 0);
+        let pstart: u64 = st_get(st, 11);
+        let namev: u64 = rx_name_node(st, g);
+        if gs >= 0 {
+            let ge: u64 = rx_span(g as i32, 1) as u64;
+            if pair_push2(st, str_span_word(st, 127979076609647, 6), 6, make_count(st, gs as u64)) == 0 { return st_get(st, 35); };
+            if pair_push2(st, str_span_word(st, 114849160783212, 6), 6, make_count(st, ge - (gs as u64))) == 0 { return st_get(st, 35); };
+            if pair_push2(st, str_span_word(st, 113723913172083, 6), 6, rx_substr_node(st, val, gs as u64, ge)) == 0 { return st_get(st, 35); };
+            if pair_push2(st, str_span_word(st, 1701667182, 4), 4, namev) == 0 { return st_get(st, 35); };
+        } else {
+            if pair_push2(st, str_span_word(st, 127979076609647, 6), 6, make_computed(st, 9223372036854775807 + 4607182418800017409)) == 0 { return st_get(st, 35); };
+            if pair_push2(st, str_span_word(st, 113723913172083, 6), 6, st_get(st, 35)) == 0 { return st_get(st, 35); };
+            if pair_push2(st, str_span_word(st, 114849160783212, 6), 6, make_count(st, 0)) == 0 { return st_get(st, 35); };
+            if pair_push2(st, str_span_word(st, 1701667182, 4), 4, namev) == 0 { return st_get(st, 35); };
+        };
+        sd64(childs_buf(st), cstart + g - 1, node_new(st, 6, pstart, 4, 0));
+        g = g + 1;
+    }
+    st_set(st, 8, cstart + ng);
+    let caparr: u64 = node_new(st, 5, cstart, ng, 0);
+    let ms: u64 = rx_span(0, 0) as u64;
+    let me: u64 = rx_span(0, 1) as u64;
+    let pstart2: u64 = st_get(st, 11);
+    if pair_push2(st, str_span_word(st, 127979076609647, 6), 6, make_count(st, ms)) == 0 { return st_get(st, 35); };
+    if pair_push2(st, str_span_word(st, 114849160783212, 6), 6, make_count(st, me - ms)) == 0 { return st_get(st, 35); };
+    if pair_push2(st, str_span_word(st, 113723913172083, 6), 6, rx_substr_node(st, val, ms, me)) == 0 { return st_get(st, 35); };
+    if pair_push2(st, str_span_word(st, 8315178135799751011, 8), 8, caparr) == 0 { return st_get(st, 35); };
+    return node_new(st, 6, pstart2, 4, 0);
+}
+
+fn rx_scan_push(st: ptr, val: u64, outsel: u64) -> i32 {
+    let ng: u64 = rx_ngroups_fn() as u64;
+    if ng == 0 {
+        return list_push(st, outsel, rx_substr_node(st, val, rx_span(0, 0) as u64, rx_span(0, 1) as u64));
+    };
+    let cstart: u64 = st_get(st, 8);
+    if cstart + ng > 4000000 { return runtime_err(st); };
+    let g: u64 = 1;
+    while g <= ng {
+        let gs: i64 = rx_span(g as i32, 0);
+        let v: u64 = st_get(st, 35);
+        if gs >= 0 { v = rx_substr_node(st, val, gs as u64, rx_span(g as i32, 1) as u64); };
+        sd64(childs_buf(st), cstart + g - 1, v);
+        g = g + 1;
+    }
+    st_set(st, 8, cstart + ng);
+    return list_push(st, outsel, node_new(st, 5, cstart, ng, 0));
+}
+
+fn rx_run_matchlike(st: ptr, kind: u64, val: u64, outsel: u64) -> i32 {
+    let nflag: i32 = rx_flag(1);
+    let gflag: i32 = rx_flag(0);
+    if kind == 111 {
+        let hit: i32 = 0;
+        if rx_search_from(0) != 0 { hit = 1; };
+        return list_push(st, outsel, bool_node(st, hit));
+    };
+    if kind == 112 || kind == 113 {
+        if gflag == 0 {
+            if rx_search_from(0) == 0 { return 1; };
+            if nflag != 0 && rx_span(0, 0) == rx_span(0, 1) { return 1; };
+            let nd: u64 = st_get(st, 35);
+            if kind == 112 { nd = rx_match_obj(st, val); };
+            if kind == 113 { nd = rx_capture_obj(st, val); };
+            if st_get(st, 34) != 0 { return 0; };
+            return list_push(st, outsel, nd);
+        };
+    };
+    let total: i64 = rx_subj_cps();
+    let pos: i64 = 0;
+    let prev_end: i64 = -1;
+    let seg_start: i64 = 0;
+    let any: i32 = 0;
+    while pos <= total {
+        if rx_search_from(pos) == 0 { break; };
+        let ms: i64 = rx_span(0, 0);
+        let me: i64 = rx_span(0, 1);
+        if ms == me && ms == prev_end {
+            pos = ms + 1;
+            continue;
+        };
+        if nflag != 0 && ms == me {
+            pos = ms + 1;
+            continue;
+        };
+        any = 1;
+        if kind == 112 {
+            let nd: u64 = rx_match_obj(st, val);
+            if st_get(st, 34) != 0 { return 0; };
+            if list_push(st, outsel, nd) == 0 { return 0; };
+        };
+        if kind == 113 {
+            let nd2: u64 = rx_capture_obj(st, val);
+            if st_get(st, 34) != 0 { return 0; };
+            if list_push(st, outsel, nd2) == 0 { return 0; };
+        };
+        if kind == 115 {
+            if rx_scan_push(st, val, outsel) == 0 { return 0; };
+        };
+        if kind == 116 {
+            if list_push(st, outsel, rx_substr_node(st, val, seg_start as u64, ms as u64)) == 0 { return 0; };
+            seg_start = me;
+        };
+        prev_end = me;
+        if me > ms { pos = me; };
+        if me == ms { pos = ms + 1; };
+    }
+    if kind == 116 {
+        if list_push(st, outsel, rx_substr_node(st, val, seg_start as u64, total as u64)) == 0 { return 0; };
+    };
+    return 1;
+}
+
+fn rx_run_sub(st: ptr, ast: u64, kind: u64, val: u64, outsel: u64, lp0: u64, pnode: u64, fnode: u64) -> i32 {
+    let nflag: i32 = rx_flag(1);
+    let gflag: i32 = rx_flag(0);
+    let global: i32 = gflag;
+    if kind == 117 { global = 1; };
+    let total: i64 = rx_subj_cps();
+    let smark: u64 = st_get(st, 17);
+    let repl_ast: u64 = ast_get(st, ast, 3);
+    let pos: i64 = 0;
+    let prev_end: i64 = -1;
+    let nmatch: u64 = 0;
+    let failed: i32 = 0;
+    let done: i32 = 0;
+    while pos <= total && done == 0 {
+        if rx_search_from(pos) == 0 { break; };
+        let ms: i64 = rx_span(0, 0);
+        let me: i64 = rx_span(0, 1);
+        if ms == me && ms == prev_end {
+            pos = ms + 1;
+            continue;
+        };
+        if nflag != 0 && ms == me {
+            pos = ms + 1;
+            continue;
+        };
+        let capobj: u64 = rx_capture_obj(st, val);
+        if st_get(st, 34) != 0 { failed = 1; break; };
+        let rmark: u64 = list_len(st, 2);
+        eval(st, repl_ast, capobj, 2);
+        let rend: u64 = list_len(st, 2);
+        if st_get(st, 34) != 0 {
+            list2_compact(st, rmark, rend);
+            failed = 1;
+            break;
+        };
+        let ri: u64 = rmark;
+        while ri < rend && failed == 0 {
+            let rt: u64 = node_get(st, list_get(st, 2, ri), 0);
+            if rt != 4 && rt != 0 {
+                runtime_err_msg(st, 61, rt, 0);
+                failed = 1;
+            };
+            ri = ri + 1;
+        }
+        if failed != 0 {
+            list2_compact(st, rmark, rend);
+            break;
+        };
+        if scratch_push(st, ms as u64) == 0 { failed = 1; break; };
+        if scratch_push(st, me as u64) == 0 { failed = 1; break; };
+        if scratch_push(st, rmark) == 0 { failed = 1; break; };
+        if scratch_push(st, rend) == 0 { failed = 1; break; };
+        nmatch = nmatch + 1;
+        prev_end = me;
+        if me > ms { pos = me; };
+        if me == ms { pos = ms + 1; };
+        if global == 0 { done = 1; };
+        if done == 0 {
+            let crc: i32 = rx_compile(OFFSET_PTR(strs_buf(st), node_get(st, pnode, 1)), node_get(st, pnode, 2), OFFSET_PTR(strs_buf(st), node_get(st, fnode, 1)), node_get(st, fnode, 2));
+            if crc != 0 { failed = 1; break; };
+            rx_subject(OFFSET_PTR(strs_buf(st), node_get(st, val, 1)), node_get(st, val, 2));
+        };
+    }
+    if failed != 0 {
+        if nmatch > 0 { list2_compact(st, scratch_get(st, smark + 2), scratch_get(st, smark + (nmatch - 1) * 4 + 3)); };
+        st_set(st, 17, smark);
+        return rx_combo_fail(st, outsel, lp0);
+    };
+    if nmatch == 0 {
+        st_set(st, 17, smark);
+        return list_push(st, outsel, val);
+    };
+    let maxk: u64 = 0;
+    let mi: u64 = 0;
+    while mi < nmatch {
+        let cnt: u64 = scratch_get(st, smark + mi * 4 + 3) - scratch_get(st, smark + mi * 4 + 2);
+        if cnt > maxk { maxk = cnt; };
+        mi = mi + 1;
+    }
+    if maxk == 0 {
+        if nmatch > 0 { list2_compact(st, scratch_get(st, smark + 2), scratch_get(st, smark + (nmatch - 1) * 4 + 3)); };
+        st_set(st, 17, smark);
+        return list_push(st, outsel, val);
+    };
+    let omark: u64 = list_len(st, 1);
+    let out_i: u64 = 0;
+    while out_i < maxk {
+        let ostart: u64 = st_get(st, 14);
+        let prevb: u64 = 0;
+        let k: u64 = 0;
+        while k < nmatch {
+            let rms: u64 = scratch_get(st, smark + k * 4);
+            let rme: u64 = scratch_get(st, smark + k * 4 + 1);
+            let r0: u64 = scratch_get(st, smark + k * 4 + 2);
+            let r1: u64 = scratch_get(st, smark + k * 4 + 3);
+            let msb: u64 = rx_cp_byte(rms as i64) as u64;
+            let meb: u64 = rx_cp_byte(rme as i64) as u64;
+            if out_i < r1 - r0 {
+                strs_span(st, OFFSET_PTR(strs_buf(st), node_get(st, val, 1) + prevb), msb - prevb);
+                let rv: u64 = list_get(st, 2, r0 + out_i);
+                if node_get(st, rv, 0) == 4 {
+                    strs_span(st, OFFSET_PTR(strs_buf(st), node_get(st, rv, 1)), node_get(st, rv, 2));
+                };
+            };
+            prevb = meb;
+            k = k + 1;
+        }
+        strs_span(st, OFFSET_PTR(strs_buf(st), node_get(st, val, 1) + prevb), node_get(st, val, 2) - prevb);
+        if st_get(st, 34) != 0 {
+            list_set_len(st, 1, omark);
+            if nmatch > 0 { list2_compact(st, scratch_get(st, smark + 2), scratch_get(st, smark + (nmatch - 1) * 4 + 3)); };
+            st_set(st, 17, smark);
+            return 0;
+        };
+        let onode: u64 = node_new(st, 4, ostart, st_get(st, 14) - ostart, 0);
+        if list_push(st, 1, onode) == 0 {
+            list_set_len(st, 1, omark);
+            if nmatch > 0 { list2_compact(st, scratch_get(st, smark + 2), scratch_get(st, smark + (nmatch - 1) * 4 + 3)); };
+            st_set(st, 17, smark);
+            return 0;
+        };
+        out_i = out_i + 1;
+    }
+    if nmatch > 0 { list2_compact(st, scratch_get(st, smark + 2), scratch_get(st, smark + (nmatch - 1) * 4 + 3)); };
+    st_set(st, 17, smark);
+    return transfer1(st, omark, outsel);
+}
+
+fn eval_regex(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    let lp0: u64 = st_get(st, 54);
+    if node_get(st, val, 0) != 4 {
+        if kind == 114 || kind == 117 {
+            runtime_err_msg(st, 58, node_get(st, val, 0), 0);
+        } else {
+            runtime_err_msg(st, 57, node_get(st, val, 0), 0);
+        };
+        return rx_combo_fail(st, outsel, lp0);
+    };
+    let pmark: u64 = list_len(st, 2);
+    eval(st, ast_get(st, ast, 1), val, 2);
+    let pend: u64 = list_len(st, 2);
+    if st_get(st, 34) != 0 { return collect_fail(st, outsel, pmark); };
+    let pi: u64 = pmark;
+    while pi < pend {
+        if node_get(st, list_get(st, 2, pi), 0) != 4 {
+            runtime_err_msg(st, 59, node_get(st, list_get(st, 2, pi), 0), 0);
+            return collect_fail(st, outsel, pmark);
+        };
+        pi = pi + 1;
+    }
+    let fmark: u64 = list_len(st, 2);
+    let fend: u64 = fmark;
+    if ast_get(st, ast, 2) != 0 {
+        eval(st, ast_get(st, ast, 2) - 1, val, 2);
+        fend = list_len(st, 2);
+        if st_get(st, 34) != 0 {
+            collect_fail(st, outsel, fmark);
+            list2_compact(st, pmark, pend);
+            return 0;
+        };
+        let fi: u64 = fmark;
+        while fi < fend {
+            let ft: u64 = node_get(st, list_get(st, 2, fi), 0);
+            if ft != 4 && ft != 0 {
+                runtime_err_msg(st, 60, ft, 0);
+                collect_fail(st, outsel, fmark);
+                list2_compact(st, pmark, pend);
+                return 0;
+            };
+            fi = fi + 1;
+        }
+    };
+    let npat: u64 = pend - pmark;
+    let nflagv: u64 = fend - fmark;
+    if ast_get(st, ast, 2) == 0 { nflagv = 1; };
+    let pidx: u64 = 0;
+    while pidx < npat {
+        let fidx: u64 = 0;
+        while fidx < nflagv {
+            let pnode: u64 = list_get(st, 2, pmark + pidx);
+            let foff: u64 = 0;
+            let flen: u64 = 0;
+            let fnode: u64 = st_get(st, 35);
+            if ast_get(st, ast, 2) != 0 {
+                fnode = list_get(st, 2, fmark + fidx);
+                if node_get(st, fnode, 0) == 4 {
+                    foff = node_get(st, fnode, 1);
+                    flen = node_get(st, fnode, 2);
+                };
+            };
+            let crc: i32 = rx_compile(OFFSET_PTR(strs_buf(st), node_get(st, pnode, 1)), node_get(st, pnode, 2), OFFSET_PTR(strs_buf(st), foff), flen);
+            if crc != 0 {
+                rx_runtime_err(st);
+                list2_compact(st, fmark, fend);
+                list2_compact(st, pmark, pend);
+                return rx_combo_fail(st, outsel, lp0);
+            };
+            rx_subject(OFFSET_PTR(strs_buf(st), node_get(st, val, 1)), node_get(st, val, 2));
+            let r: i32 = 1;
+            if kind == 114 || kind == 117 {
+                r = rx_run_sub(st, ast, kind, val, outsel, lp0, pnode, fnode);
+            } else {
+                r = rx_run_matchlike(st, kind, val, outsel);
+            };
+            if st_get(st, 34) != 0 {
+                list2_compact(st, fmark, fend);
+                list2_compact(st, pmark, pend);
+                return 0;
+            };
+            fidx = fidx + 1;
+        }
+        pidx = pidx + 1;
+    }
+    list2_compact(st, fmark, fend);
+    list2_compact(st, pmark, pend);
+    return 1;
 }
 
 fn eval_type_name(st: ptr, val: u64, outsel: u64) -> i32 {
@@ -8410,6 +8860,7 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     if kind >= 94 && kind <= 97 { return eval_assignlike(st, ast, val, outsel); };
     if kind >= 98 && kind <= 106 { return eval_step5_zero(st, ast, val, outsel); };
     if kind >= 107 && kind <= 110 { return eval_step5_arg(st, ast, val, outsel); };
+    if kind >= 111 && kind <= 117 { return eval_regex(st, ast, val, outsel); };
     if kind >= 13 && kind <= 17 { return eval_literal(st, ast, outsel); };
     return runtime_err(st);
 }
@@ -8473,7 +8924,7 @@ fn print_escaped(st: ptr, off: u64, n: u64) -> i32 {
         if b == 10 { out_byte(st, 92); out_byte(st, 110); };
         if b == 13 { out_byte(st, 92); out_byte(st, 114); };
         if b == 9 { out_byte(st, 92); out_byte(st, 116); };
-        if b < 32 && b != 8 && b != 12 && b != 10 && b != 13 && b != 9 {
+        if (b < 32 || b == 127) && b != 8 && b != 12 && b != 10 && b != 13 && b != 9 {
             out_byte(st, 92);
             out_byte(st, 117);
             out_byte(st, 48);
@@ -8485,7 +8936,7 @@ fn print_escaped(st: ptr, off: u64, n: u64) -> i32 {
             if lo < 10 { out_byte(st, 48 + lo); };
             if lo >= 10 { out_byte(st, 87 + lo); };
         };
-        if b >= 32 && b != 34 && b != 92 { out_byte(st, b); };
+        if b >= 32 && b != 34 && b != 92 && b != 127 { out_byte(st, b); };
         i = i + 1;
     }
     out_byte(st, 34);
