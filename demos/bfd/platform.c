@@ -189,6 +189,37 @@ static const char *const LITERALS[] = {
     "auto",                                                             /* 101 */
     "never",                                                            /* 102 */
     "SAFD_THREADS",                                                     /* 103 */
+    "the argument '--strip-cwd-prefix' cannot be used with explicit paths\n", /* 104 */
+    "the argument '--exec' cannot be used with '--quiet' or '--max-results'\n", /* 105 */
+    "bad command line; try `safd -h`\n",                                /* 106 */
+    "' is not a valid date or duration\n",                              /* 107 */
+    "--base-directory '",                                               /* 108 */
+    "'",                                                                /* 109 */
+    "error: unexpected argument '",                                     /* 110 */
+    "' found\n\n  tip: to pass '",                                    /* 111 */
+    "' as a value, use '-- ",                                          /* 112 */
+    "'\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 113 */
+    "' found\n\n  tip: a similar argument exists: '--",               /* 114 */
+    "error: invalid value '",                                           /* 115 */
+    "' for '--",                                                       /* 116 */
+    "': expected true or false\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 117 */
+    " <depth>': expected a number\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 118 */
+    " <num>': expected a number\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 119 */
+    " <count>': expected a number\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 120 */
+    " <COLOR>': expected one of: never, always, auto\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 121 */
+    "invalid value '",                                                  /* 122 */
+    "' for '--",                                                       /* 123 */
+    "error: unexpected value '",                                        /* 124 */
+    "' for '--",                                                       /* 125 */
+    ": not a directory\n",                                              /* 126 */
+    "' found; no more were expected\n\nUsage: safd [OPTIONS] [PATTERN] [ROOTS]...\n\nFor more information, try '--help'.\n\n", /* 127 */
+    "--size <size>",                                                     /* 128 */
+    "--extension <ext>",                                                 /* 129 */
+    "--exclude <glob>",                                                  /* 130 */
+    "true",                                                              /* 131 */
+    "false",                                                             /* 132 */
+    "--",                                                                /* 133 */
+    "the argument '--list-details' cannot be used with '--exec'\n", /* 134 */
 };
 
 const char *lit(int id)

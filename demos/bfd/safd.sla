@@ -4008,26 +4008,170 @@ fn lit_eq(p: ptr, n: u64, id: i32) -> i32 {
 
 fn err_unknown(p: ptr, n: u64) -> i32 {
     err_lit(2);
-    err_lit(35);
+    err_lit(110);
     err_span(p, n);
-    err_lit(36);
+    err_lit(111);
+    err_span(p, n);
+    err_lit(112);
+    err_span(p, n);
+    err_lit(113);
     return 0;
 }
 
-fn err_invalid(v: ptr, vn: u64, o: ptr, on: u64) -> i32 {
+// Levenshtein distance, capped inputs; rows live in tmp2_buf.
+fn lev_dist(st: ptr, a: ptr, an: u64, b: ptr, bn: u64) -> u64 {
+    if an > 120 || bn > 120 { return 99; };
+    let row0: ptr = tmp2_buf(st);
+    let row1: ptr = OFFSET_PTR(tmp2_buf(st), 4096);
+    let j: u64 = 0;
+    while j <= bn {
+        sd64(row0, j, j);
+        j = j + 1;
+    }
+    let i: u64 = 1;
+    while i <= an {
+        sd64(row1, 0, i);
+        let jj: u64 = 1;
+        while jj <= bn {
+            let cost: u64 = 0;
+            if AT_BYTE(a, i - 1) != AT_BYTE(b, jj - 1) { cost = 1; };
+            let del: u64 = ld64(row0, jj) + 1;
+            let ins: u64 = ld64(row1, jj - 1) + 1;
+            let sub: u64 = ld64(row0, jj - 1) + cost;
+            let m: u64 = del;
+            if ins < m { m = ins; };
+            if sub < m { m = sub; };
+            sd64(row1, jj, m);
+            jj = jj + 1;
+        }
+        let k: u64 = 0;
+        while k <= bn {
+            sd64(row0, k, ld64(row1, k));
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    return ld64(row0, bn);
+}
+
+fn candidate_lit(idx: u64) -> i32 {
+    if idx == 0 { return 69; };
+    if idx == 1 { return 68; };
+    if idx == 2 { return 71; };
+    if idx == 3 { return 72; };
+    if idx == 4 { return 73; };
+    if idx == 5 { return 51; };
+    if idx == 6 { return 52; };
+    if idx == 7 { return 53; };
+    if idx == 8 { return 86; };
+    if idx == 9 { return 54; };
+    if idx == 10 { return 49; };
+    if idx == 11 { return 70; };
+    if idx == 12 { return 80; };
+    if idx == 13 { return 83; };
+    if idx == 14 { return 82; };
+    if idx == 15 { return 75; };
+    if idx == 16 { return 76; };
+    if idx == 17 { return 79; };
+    if idx == 18 { return 63; };
+    if idx == 19 { return 74; };
+    if idx == 20 { return 66; };
+    if idx == 21 { return 67; };
+    if idx == 22 { return 56; };
+    if idx == 23 { return 57; };
+    if idx == 24 { return 55; };
+    if idx == 25 { return 46; };
+    if idx == 26 { return 47; };
+    if idx == 27 { return 59; };
+    if idx == 28 { return 58; };
+    if idx == 29 { return 78; };
+    if idx == 30 { return 60; };
+    if idx == 31 { return 61; };
+    if idx == 32 { return 62; };
+    return 0;
+}
+
+// bfd suggestion rule (164-probe fit): Levenshtein argmin over the
+// candidate longs, ties to the shorter candidate; suggest when the
+// distance is at most 2 (input len 3..6) or 3 (input len >= 7).
+fn suggest_long(st: ptr, p: ptr, n: u64) -> i32 {
+    if n < 3 { return 0; };
+    let thresh: u64 = 2;
+    if n >= 7 { thresh = 3; };
+    let best_id: i32 = 0;
+    let best_d: u64 = 99;
+    let best_len: u64 = 999;
+    let idx: u64 = 0;
+    while idx < 33 {
+        let cid: i32 = candidate_lit(idx);
+        let cs: ptr = lit(cid);
+        let clen: u64 = strlen(cs);
+        let d: u64 = lev_dist(st, p, n, cs, clen);
+        if d <= thresh {
+            if d < best_d || (d == best_d && clen < best_len) {
+                best_id = cid;
+                best_d = d;
+                best_len = clen;
+            };
+        };
+        idx = idx + 1;
+    }
+    return best_id;
+}
+
+fn err_unknown_long(st: ptr, p: ptr, n: u64) -> i32 {
+    let sugg: i32 = suggest_long(st, p, n);
     err_lit(2);
-    err_lit(37);
-    err_span(v, vn);
-    err_lit(38);
-    err_span(o, on);
-    err_lit(39);
+    err_lit(110);
+    err_lit(133);
+    err_span(p, n);
+    if sugg != 0 {
+        err_lit(114);
+        err_lit(sugg);
+        err_lit(113);
+        return 0;
+    };
+    err_lit(111);
+    err_lit(133);
+    err_span(p, n);
+    err_lit(112);
+    err_lit(133);
+    err_span(p, n);
+    err_lit(113);
     return 0;
 }
 
-fn err_missing(o: ptr, on: u64) -> i32 {
+fn err_invalid_code(code: u64, v: ptr, vn: u64) -> i32 {
+    if code == 17 || code == 26 {
+        err_lit(2);
+        err_lit(122);
+        err_span(v, vn);
+        err_lit(123);
+        if code == 17 { err_lit(68); };
+        if code == 26 { err_lit(77); };
+        err_lit(39);
+        return 0;
+    };
+    err_lit(2);
+    err_lit(115);
+    err_span(v, vn);
+    err_lit(116);
+    if code == 20 { err_lit(71); err_lit(118); };
+    if code == 21 { err_lit(72); err_lit(118); };
+    if code == 22 { err_lit(73); err_lit(118); };
+    if code == 23 { err_lit(74); err_lit(120); };
+    if code == 27 { err_lit(78); err_lit(121); };
+    if code == 28 { err_lit(79); err_lit(119); };
+    return 0;
+}
+
+fn err_missing_code(code: u64, o: ptr, on: u64) -> i32 {
     err_lit(2);
     err_lit(40);
-    err_span(o, on);
+    if code == 26 { err_lit(128); };
+    if code == 18 { err_lit(129); };
+    if code == 19 { err_lit(130); };
+    if code != 26 && code != 18 && code != 19 { err_span(o, on); };
     err_lit(41);
     return 0;
 }
@@ -4418,14 +4562,8 @@ fn apply_bool_option(st: ptr, code: u64) -> i32 {
     };
     if code == 15 { set_flag(st, 256); };
     if code == 16 { set_flag(st, 512); };
-    if code == 38 {
-        if st_get(st, 3) == 2 { st_set(st, 3, 3); };
-        if st_get(st, 3) == 0 { st_set(st, 3, 1); };
-    };
-    if code == 39 {
-        if st_get(st, 3) == 1 { st_set(st, 3, 3); };
-        if st_get(st, 3) == 0 { st_set(st, 3, 2); };
-    };
+    if code == 38 { st_set(st, 3, 1); };
+    if code == 39 { st_set(st, 3, 2); };
     if code == 40 { clear_flag(st, 8); };
     if code == 32 { set_flag(st, 1024); };
     if code == 35 {
@@ -4439,10 +4577,41 @@ fn apply_bool_option(st: ptr, code: u64) -> i32 {
     return 0;
 }
 
+fn apply_bool_option_false(st: ptr, code: u64) -> i32 {
+    if code == 1 { clear_flag(st, 1); };
+    if code == 2 { clear_flag(st, 2); };
+    if code == 3 { clear_flag(st, 4); };
+    if code == 4 { clear_flag(st, 8); };
+    if code == 5 { clear_flag(st, 16); };
+    if code == 6 { if st_get(st, 2) == 1 { st_set(st, 2, 0); }; };
+    if code == 7 { if st_get(st, 2) == 2 { st_set(st, 2, 0); }; };
+    if code == 8 { clear_flag(st, 64); };
+    if code == 9 { clear_flag(st, 32); };
+    if code == 10 { clear_flag(st, 128); };
+    if code == 11 { clear_flag(st, 2048); };
+    if code == 12 {
+        if st_get(st, 39) == 3 {
+            st_set(st, 39, 0);
+            st_set(st, 108, 0);
+        };
+    };
+    if code == 15 { clear_flag(st, 256); };
+    if code == 16 { clear_flag(st, 512); };
+    if code == 38 { if st_get(st, 3) == 1 { st_set(st, 3, 0); }; };
+    if code == 39 { if st_get(st, 3) == 2 { st_set(st, 3, 0); }; };
+    if code == 40 { set_flag(st, 8); };
+    if code == 32 { clear_flag(st, 1024); };
+    if code == 35 {
+        clear_flag(st, 1);
+        clear_flag(st, 2);
+    };
+    return 0;
+}
+
 // Returns 0 ok, 2 error.
 fn apply_value_option(st: ptr, code: u64, v: ptr, vn: u64, o: ptr, on: u64) -> i32 {
     if code == 17 {
-        if parse_type_value(st, v, vn) == 0 { err_invalid(v, vn, o, on); return 2; };
+        if parse_type_value(st, v, vn) == 0 { err_invalid_code(code, v, vn); return 2; };
         return 0;
     };
     if code == 18 {
@@ -4472,7 +4641,7 @@ fn apply_value_option(st: ptr, code: u64, v: ptr, vn: u64, o: ptr, on: u64) -> i
         return 0;
     };
     if code == 20 || code == 21 || code == 22 || code == 23 || code == 28 {
-        if parse_u64_strict(st, v, vn) == 0 { err_invalid(v, vn, o, on); return 2; };
+        if parse_u64_strict(st, v, vn) == 0 { err_invalid_code(code, v, vn); return 2; };
         let num: u64 = st_get(st, 93);
         if code == 20 { st_set(st, 6, num); st_set(st, 7, 1); };
         if code == 21 { st_set(st, 8, num); st_set(st, 107, 1); };
@@ -4490,20 +4659,22 @@ fn apply_value_option(st: ptr, code: u64, v: ptr, vn: u64, o: ptr, on: u64) -> i
         if code == 25 { which = 1; };
         if parse_changed(st, v, vn, which) == 0 {
             err_lit(2);
-            err_lit(12);
+            err_lit(109);
+            err_span(v, vn);
+            err_lit(107);
             return 1;
         };
         return 0;
     };
     if code == 26 {
-        if parse_size_value(st, v, vn) == 0 { err_invalid(v, vn, o, on); return 2; };
+        if parse_size_value(st, v, vn) == 0 { err_invalid_code(code, v, vn); return 2; };
         return 0;
     };
     if code == 27 {
         if lit_eq(v, vn, 100) != 0 { st_set(st, 18, 1); return 0; };
         if lit_eq(v, vn, 101) != 0 { st_set(st, 18, 0); return 0; };
         if lit_eq(v, vn, 102) != 0 { st_set(st, 18, 2); return 0; };
-        err_invalid(v, vn, o, on);
+        err_invalid_code(code, v, vn);
         return 2;
     };
     if code == 29 {
@@ -4691,15 +4862,25 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
             if has_eq != 0 { name_len = eq - 2; };
             let code: u64 = long_option_code(st, OFFSET_PTR(a, 2), name_len);
             if code == 0 {
-                err_unknown(a, n);
+                err_unknown_long(st, OFFSET_PTR(a, 2), name_len);
                 return 2;
             };
-            if code == 33 {
-                let h: ptr = lit(34);
-                out_bytes(st, h, strlen(h));
-                return 3;
-            };
-            if code == 34 {
+            if code == 33 || code == 34 {
+                if has_eq != 0 {
+                    err_lit(2);
+                    err_lit(124);
+                    err_span(OFFSET_PTR(a, eq + 1), n - eq - 1);
+                    err_lit(125);
+                    if code == 33 { err_lit(84); };
+                    if code == 34 { err_lit(85); };
+                    err_lit(127);
+                    return 2;
+                };
+                if code == 33 {
+                    let h: ptr = lit(34);
+                    out_bytes(st, h, strlen(h));
+                    return 3;
+                };
                 let v: ptr = lit(0);
                 out_bytes(st, v, strlen(v));
                 return 3;
@@ -4722,7 +4903,7 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
                 };
                 if has_eq == 0 {
                     if i + 1 >= argc {
-                        err_missing(a, n);
+                        err_missing_code(code, a, n);
                         return 2;
                     };
                     let nv: ptr = argv_at(argv, i + 1);
@@ -4730,7 +4911,7 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
                     let hyphen: i32 = 0;
                     if nvn > 1 && AT_BYTE(nv, 0) == 45 { hyphen = 1; };
                     if hyphen != 0 && code != 26 {
-                        err_missing(a, n);
+                        err_missing_code(code, a, n);
                         return 2;
                     };
                     v = nv;
@@ -4747,11 +4928,13 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
                 if has_eq != 0 {
                     let vv: ptr = OFFSET_PTR(a, eq + 1);
                     let vvn: u64 = n - eq - 1;
-                    if lit_eq(vv, vvn, 100) != 0 { st_set(st, 17, 1); };
-                    if lit_eq(vv, vvn, 102) != 0 { st_set(st, 17, 2); };
-                    if lit_eq(vv, vvn, 101) != 0 { st_set(st, 17, 3); };
-                    if st_get(st, 17) == 0 {
-                        err_invalid(vv, vvn, OFFSET_PTR(a, 2), name_len);
+                    let matched: i32 = 0;
+                    if lit_eq(vv, vvn, 100) != 0 { st_set(st, 17, 1); matched = 1; };
+                    if lit_eq(vv, vvn, 102) != 0 { st_set(st, 17, 2); matched = 1; };
+                    if lit_eq(vv, vvn, 101) != 0 { st_set(st, 17, 3); matched = 1; };
+                    if matched == 0 {
+                        err_lit(2);
+                        err_lit(106);
                         return 2;
                     };
                 };
@@ -4760,7 +4943,24 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
             };
             // bool long
             if has_eq != 0 {
-                err_unknown(a, n);
+                let vv: ptr = OFFSET_PTR(a, eq + 1);
+                let vvn: u64 = n - eq - 1;
+                if lit_eq(vv, vvn, 131) != 0 {
+                    apply_bool_option(st, code);
+                    i = i + 1;
+                    continue;
+                };
+                if lit_eq(vv, vvn, 132) != 0 {
+                    apply_bool_option_false(st, code);
+                    i = i + 1;
+                    continue;
+                };
+                err_lit(2);
+                err_lit(115);
+                err_span(vv, vvn);
+                err_lit(116);
+                err_span(OFFSET_PTR(a, 2), name_len);
+                err_lit(117);
                 return 2;
             };
             apply_bool_option(st, code);
@@ -4811,7 +5011,7 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
                         if i + 1 >= argc {
                             SET_BYTE(tmp_buf(st), 0, 45);
                             SET_BYTE(tmp_buf(st), 1, b);
-                            err_missing(tmp_buf(st), 2);
+                            err_missing_code(code, tmp_buf(st), 2);
                             return 2;
                         };
                         let nv: ptr = argv_at(argv, i + 1);
@@ -4821,7 +5021,7 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
                         if hyphen != 0 && code != 26 {
                             SET_BYTE(tmp_buf(st), 0, 45);
                             SET_BYTE(tmp_buf(st), 1, b);
-                            err_missing(tmp_buf(st), 2);
+                            err_missing_code(code, tmp_buf(st), 2);
                             return 2;
                         };
                         v = nv;
@@ -4852,39 +5052,34 @@ fn parse_args(st: ptr, argc: u64, argv: ptr) -> i32 {
 }
 
 fn check_conflicts(st: ptr) -> i32 {
-    if st_get(st, 3) == 3 {
-        err_lit(2);
-        err_lit(42);
-        return 2;
-    };
     if st_get(st, 17) != 0 && st_get(st, 33) > 0 {
         err_lit(2);
-        err_lit(42);
+        err_lit(104);
         return 2;
     };
     if st_get(st, 39) != 0 && flag(st, 128) != 0 {
         err_lit(2);
-        err_lit(42);
+        err_lit(105);
         return 2;
     };
     if st_get(st, 39) != 0 && st_get(st, 83) != 0 {
         err_lit(2);
-        err_lit(42);
+        err_lit(105);
         return 2;
     };
     if st_get(st, 10) != 0 && (st_get(st, 107) != 0 || st_get(st, 7) != 0) {
         err_lit(2);
-        err_lit(42);
+        err_lit(106);
         return 2;
     };
     if st_get(st, 105) != 0 && st_get(st, 106) != 0 {
         err_lit(2);
-        err_lit(42);
+        err_lit(106);
         return 2;
     };
     if st_get(st, 108) != 0 && (st_get(st, 105) != 0 || st_get(st, 106) != 0) {
         err_lit(2);
-        err_lit(42);
+        err_lit(134);
         return 2;
     };
     if st_get(st, 39) != 0 && st_get(st, 39) != 3 && st_get(st, 37) == 0 {
@@ -4911,7 +5106,7 @@ fn check_conflicts(st: ptr) -> i32 {
         }
         if total > 1 {
             err_lit(2);
-        err_lit(42);
+            err_lit(106);
             return 2;
         };
     };
@@ -5086,7 +5281,19 @@ fn safd_run(argc: i64, argv: ptr) -> i32 {
     if st_get(st, 36) != 0 {
         buf_set(tmp_buf(st), OFFSET_PTR(strs_buf(st), st_get(st, 34)), st_get(st, 35));
         if chdir_into(tmp_buf(st)) != 0 {
-            err_path_msg(OFFSET_PTR(strs_buf(st), st_get(st, 34)), st_get(st, 35), 45);
+            if st_get(st, 35) == 0 {
+                err_path_msg(OFFSET_PTR(strs_buf(st), st_get(st, 34)), st_get(st, 35), 3);
+                return 2;
+            };
+            err_lit(2);
+            err_lit(108);
+            err_span(OFFSET_PTR(strs_buf(st), st_get(st, 34)), st_get(st, 35));
+            err_lit(109);
+            if stat_info(tmp_buf(st), stat_buf(st)) != 0 {
+                err_lit(3);
+            } else {
+                err_lit(126);
+            };
             return 1;
         };
     };
