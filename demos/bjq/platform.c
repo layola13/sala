@@ -115,6 +115,23 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
     case 18: PUTS("until ran too long"); break;
     case 19: PUTS("repeat ran too long"); break;
     case 20: PUTS("while ran too long"); break;
+    case 21:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no keys");
+        break;
+    case 22:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no UTF-8 byte length");
+        break;
+    case 23: PUTS("an array's has takes a number"); break;
+    case 24: PUTS("an object's has takes a string"); break;
+    case 25:
+        PUTS("Cannot check whether "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has a key");
+        break;
+    case 26: PUTS("these two values cannot have their containment checked"); break;
+    case 27:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be sorted");
+        break;
+    case 28: PUTS("combinations needs a count"); break;
+    case 29: PUTS("from_entries needs an array of objects"); break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
 #undef PUTS
