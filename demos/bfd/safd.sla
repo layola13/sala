@@ -3570,15 +3570,17 @@ fn err_u64(st: ptr, v: u64) -> i32 {
     return 0;
 }
 
-// Slot 143: spawn failure seen (print once, stop further attempts).
+// Spawn failure (rc 2 from run_argv) aborts the current result batch
+// in -x mode: bfd attempts one spawn per batch of 8*threads results,
+// prints the failure once per batch, and skips the rest of the batch
+// (muse 53180 F batch, pinned 2026-12-14). Slots 164/165/166: batch
+// size, results in current batch, batch aborted flag.
 fn run_argv(st: ptr, argc: u64) -> i32 {
     if argc == 0 { return 0; };
-    if st_get(st, 143) != 0 { return 1; };
     sd64(argvbuild_buf(st), argc, 0);
     let rc: i32 = run_cmd(argvbuild_buf(st), argc, stat2_buf(st));
     if rc == -1 {
         st_set(st, 15, 1);
-        st_set(st, 143, 1);
         let en: u64 = ld64(stat2_buf(st), 0);
         let a0: ptr = ld64(argvbuild_buf(st), 0) as ptr;
         let a0n: u64 = strlen(a0);
@@ -3599,7 +3601,7 @@ fn run_argv(st: ptr, argc: u64) -> i32 {
             err_u64(st, en);
             err_lit(143);
         };
-        return 1;
+        return 2;
     };
     if rc != 0 {
         st_set(st, 15, 1);
@@ -3622,7 +3624,15 @@ fn exec_handle_result(st: ptr, is_dir: i32) -> i32 {
         exec_batch_add(st);
         return 0;
     };
-    // mode 1: per-result
+    // mode 1: per-result, batched by 8*threads results for spawn
+    // failure semantics (see run_argv note). Slot 164 batch size
+    // (0 = unset, treat as one batch), 165 count in batch, 166 abort.
+    let bsz: u64 = st_get(st, 164);
+    if bsz == 0 { bsz = 1000000000; };
+    let bcnt: u64 = st_get(st, 165) + 1;
+    if bcnt > bsz { bcnt = 1; st_set(st, 166, 0); };
+    st_set(st, 165, bcnt);
+    if st_get(st, 166) != 0 { return 0; };
     let save93: u64 = st_get(st, 93);
     let argc: u64 = 0;
     let any_ph: i32 = 0;
@@ -3649,7 +3659,8 @@ fn exec_handle_result(st: ptr, is_dir: i32) -> i32 {
         sd64(argvbuild_buf(st), argc, execstrs_base(st) + eoff);
         argc = argc + 1;
     };
-    run_argv(st, argc);
+    let rrc: i32 = run_argv(st, argc);
+    if rrc == 2 { st_set(st, 166, 1); };
     // reset execstrs per result to bound growth
     st_set(st, 84, 4194304);
     return 0;
@@ -6406,6 +6417,7 @@ fn safd_run(argc: i64, argv: ptr) -> i32 {
     };
     if workers == 0 { workers = cpu_count(); };
     if workers > 64 { workers = 64; };
+    st_set(st, 164, workers * 8);
     if workers > 1 {
         let ctx: ptr = ctx_create(argc as u64, argv, st_get(st, 25), st_get(st, 26), workers);
         if ctx != null_pointer() { st_set(st, 134, ctx as u64); };
