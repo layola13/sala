@@ -40,6 +40,8 @@ def main(argv):
         s = sa.read_text(encoding='utf-8')
         assert s.count('@sla__safd_run(') == 1, 'unexpected SLA export shape'
         s = s.replace('\n@sla__safd_run(', '\n@export sla__safd_run(', 1)
+        assert s.count('@sla__safd_worker(') == 1, 'unexpected SLA worker export shape'
+        s = s.replace('\n@sla__safd_worker(', '\n@export sla__safd_worker(', 1)
         sa.write_text(s, encoding='utf-8')
         shutil.copy(sa, ROOT / 'safd.sa')
         if backend == 'llvm':

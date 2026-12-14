@@ -29,6 +29,19 @@
 @extern run_cmd(argv: ptr, count: u64, spawn_errno: ptr) -> i32
 @extern local_midnight_epoch(year: i64, month: i64, day: i64) -> i64
 @extern datetime_epoch(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64, offset_sec: i64, has_offset: i32) -> i64
+@extern cpu_count() -> u64
+@extern thread_spawn_worker(ctx: ptr) -> ptr
+@extern thread_join(handle: ptr) -> void
+@extern mutex_new() -> ptr
+@extern mutex_lock(m: ptr) -> void
+@extern mutex_unlock(m: ptr) -> void
+@extern cond_new() -> ptr
+@extern cond_wait(c: ptr, m: ptr) -> void
+@extern cond_signal(c: ptr) -> void
+@extern cond_broadcast(c: ptr) -> void
+@extern atom_add(p: ptr, d: u64) -> u64
+@extern atom_load(p: ptr) -> u64
+@extern atom_store(p: ptr, v: u64) -> void
 
 [MACRO] OFFSET_PTR %out, %base, %offset
     %out = ptr_add %base, %offset

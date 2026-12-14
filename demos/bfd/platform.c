@@ -14,8 +14,11 @@
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <stdatomic.h>
 
 extern int sla__safd_run(int argc, char **argv);
+extern int sla__safd_worker(void *ctx);
 
 int main(int argc, char **argv)
 {
@@ -97,7 +100,7 @@ static const char *const LITERALS[] = {
     "      --changed-before WHEN   only entries modified before that same kind of WHEN\n"
     "  -x, --exec CMD...       run CMD once per result instead of printing it\n"
     "  -X, --exec-batch CMD... run CMD once with every result (placeholders: {}, {/}, {//}, {.}, {/.})\n"
-    "  -j, --threads N         accepted for compatibility (search is serial)\n"
+    "  -j, --threads N         number of search threads (0 = auto, 1 = serial)\n"
     "  -1                      stop after the first result\n"
     "  -l, --list-details      list results like 'ls -l -h'\n"
     "      --max-results N     stop after N results\n"
@@ -185,6 +188,7 @@ static const char *const LITERALS[] = {
     "always",                                                           /* 100 */
     "auto",                                                             /* 101 */
     "never",                                                            /* 102 */
+    "SAFD_THREADS",                                                     /* 103 */
 };
 
 const char *lit(int id)
@@ -400,4 +404,82 @@ long long datetime_epoch(long long year, long long month, long long day,
         return (long long)timegm(&tmv) - offset_sec;
     }
     return (long long)mktime(&tmv);
+}
+
+/* ---- Parallel walk primitives (segment 3) ---- */
+
+unsigned long cpu_count(void)
+{
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n < 1 ? 1 : (unsigned long)n;
+}
+
+struct worker_box { void *ctx; };
+
+static void *worker_main(void *arg)
+{
+    struct worker_box *b = (struct worker_box *)arg;
+    sla__safd_worker(b->ctx);
+    free(b);
+    return NULL;
+}
+
+void *thread_spawn_worker(void *ctx)
+{
+    pthread_t *t = malloc(sizeof(pthread_t));
+    struct worker_box *b = malloc(sizeof(*b));
+    if (!t || !b) { free(t); free(b); return NULL; }
+    b->ctx = ctx;
+    if (pthread_create(t, NULL, worker_main, b) != 0) {
+        free(t); free(b); return NULL;
+    }
+    return t;
+}
+
+void thread_join(void *h)
+{
+    if (h) { pthread_join(*(pthread_t *)h, NULL); free(h); }
+}
+
+void *mutex_new(void)
+{
+    pthread_mutex_t *m = malloc(sizeof(*m));
+    if (m) pthread_mutex_init(m, NULL);
+    return m;
+}
+
+void mutex_lock(void *m) { pthread_mutex_lock((pthread_mutex_t *)m); }
+void mutex_unlock(void *m) { pthread_mutex_unlock((pthread_mutex_t *)m); }
+
+void *cond_new(void)
+{
+    pthread_cond_t *c = malloc(sizeof(*c));
+    if (c) pthread_cond_init(c, NULL);
+    return c;
+}
+
+void cond_wait(void *c, void *m)
+{
+    pthread_cond_wait((pthread_cond_t *)c, (pthread_mutex_t *)m);
+}
+
+void cond_signal(void *c) { pthread_cond_signal((pthread_cond_t *)c); }
+void cond_broadcast(void *c) { pthread_cond_broadcast((pthread_cond_t *)c); }
+
+unsigned long atom_add(void *p, unsigned long d)
+{
+    return atomic_fetch_add_explicit((_Atomic unsigned long *)p, d,
+                                     memory_order_relaxed);
+}
+
+unsigned long atom_load(void *p)
+{
+    return atomic_load_explicit((_Atomic unsigned long *)p,
+                                memory_order_relaxed);
+}
+
+void atom_store(void *p, unsigned long v)
+{
+    atomic_store_explicit((_Atomic unsigned long *)p, v,
+                          memory_order_relaxed);
 }

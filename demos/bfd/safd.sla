@@ -2361,7 +2361,11 @@ fn build_abs_match_path(st: ptr) -> u64 {
 // print path in slot 94, target length slot 95.
 fn emit_result(st: ptr, is_dir: i32) -> i32 {
     st_set(st, 50, st_get(st, 50) + 1);
+    if st_get(st, 132) != 0 {
+        atom_add(OFFSET_PTR(st_get(st, 130) as ptr, 200), 1);
+    };
     if flag(st, 128) != 0 { return 0; };
+    if st_get(st, 132) != 0 { record_result(st, is_dir); return 0; };
     let plen: u64 = st_get(st, 93);
     let mode: u64 = st_get(st, 39);
     if mode != 0 {
@@ -2410,6 +2414,12 @@ fn emit_result(st: ptr, is_dir: i32) -> i32 {
 }
 
 fn results_cap_reached(st: ptr) -> i32 {
+    if st_get(st, 132) != 0 {
+        // Capture mode walks the whole tree; the replay truncates at
+        // the cap in DFS order. Quiet mode stops at the first find.
+        if flag(st, 128) != 0 && atom_load(OFFSET_PTR(st_get(st, 130) as ptr, 200)) > 0 { return 1; };
+        return 0;
+    };
     if flag(st, 128) != 0 && st_get(st, 50) > 0 { return 1; };
     if st_get(st, 11) > 0 && st_get(st, 50) >= st_get(st, 11) { return 1; };
     return 0;
@@ -2696,6 +2706,532 @@ fn exec_batch_flush(st: ptr) -> i32 {
     return 0;
 }
 
+
+// ---- Parallel walk (segment 3, muse 53078) ----
+// Workers take directory tasks from a shared queue. Each worker owns a
+// private st arena (setup replayed from argv) and, per task, replays
+// the serial context along the task path: load_ancestors(root), then
+// detect_git + load_dir_groups per path component, with the ancestor
+// (dev,ino) chain carried in the task record. During a task the
+// worker records an item stream (results, dir-open errors, child
+// task markers) instead of printing; descent either recurses locally
+// or enqueues a child task when the queue is starved. The main
+// thread replays the root task's item tree after joining workers,
+// which reproduces the serial DFS output order exactly, including
+// --max-results truncation and error placement. Quiet mode
+// (flag 128) stops workers via the shared found counter and skips
+// replay. New st slots: 130 capture ctx, 131 capture task,
+// 132 capture on, 134 main ctx, 136 threads value, 137 threads set,
+// 138 items ptr, 139 items len, 140 items cap / preamble pbuf len,
+// 141 preamble abs len, 142 preamble serial-done value.
+// Ctx fields (u64): 0 mutex, 1 cond, 2 pending, 3 active, 4 done,
+// 5 started, 6 tasks ptr, 7 tasks cap, 8 tasks n, 9 pop cursor,
+// 10 strs ptr, 11 strs cap, 12 strs len, 13 argc, 14 argv,
+// 15 now sec, 16 now nsec, 17 root dev, 18 root ino,
+// 19 root path off, 20 root path len, 21 root abs off,
+// 22 root abs len, 23 print mode, 24 workers, 25 found (atomic),
+// 26 spawn failed, 27 handles ptr.
+// Task record (16 u64): 0 state, 1 depth, 2 path off, 3 path len,
+// 4 rel off, 5 rel len, 6 abs off, 7 abs len, 8 anc off, 9 anc n,
+// 10 items ptr, 11 items len, 12 items cap.
+
+fn cx_get(ctx: ptr, f: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(ctx, f * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn cx_set(ctx: ptr, f: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(ctx, f * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn tk_ptr(ctx: ptr, tid: u64) -> ptr {
+    return OFFSET_PTR(cx_get(ctx, 6) as ptr, tid * 128);
+}
+
+fn tk_get(ctx: ptr, tid: u64, f: u64) -> u64 {
+    let p: ptr = OFFSET_PTR(tk_ptr(ctx, tid), f * 8);
+    let v: u64 = 0;
+    LOAD64_AT(v, p);
+    return v;
+}
+
+fn tk_set(ctx: ptr, tid: u64, f: u64, v: u64) -> i32 {
+    let p: ptr = OFFSET_PTR(tk_ptr(ctx, tid), f * 8);
+    STORE64_AT(p, v);
+    return 0;
+}
+
+fn put64(p: ptr, off: u64, v: u64) -> i32 {
+    let q: ptr = OFFSET_PTR(p, off);
+    STORE64_AT(q, v);
+    return 0;
+}
+
+fn get64(p: ptr, off: u64) -> u64 {
+    let q: ptr = OFFSET_PTR(p, off);
+    let v: u64 = 0;
+    LOAD64_AT(v, q);
+    return v;
+}
+
+fn cx_strs_push(ctx: ptr, src: ptr, n: u64) -> u64 {
+    let len: u64 = cx_get(ctx, 12);
+    let cap: u64 = cx_get(ctx, 11);
+    if len + n > cap {
+        let ncap: u64 = cap * 2;
+        if ncap < len + n { ncap = len + n + 65536; };
+        let nb: ptr = resize_buffer(cx_get(ctx, 10) as ptr, ncap);
+        if nb == null_pointer() { return 0; };
+        cx_set(ctx, 10, nb as u64);
+        cx_set(ctx, 11, ncap);
+    };
+    let dst: ptr = OFFSET_PTR(cx_get(ctx, 10) as ptr, len);
+    memcpy(dst, src, n);
+    cx_set(ctx, 12, len + n);
+    return len;
+}
+
+fn cx_strs_push_u64(ctx: ptr, v: u64) -> u64 {
+    let len: u64 = cx_get(ctx, 12);
+    let cap: u64 = cx_get(ctx, 11);
+    if len + 8 > cap {
+        let ncap: u64 = cap * 2;
+        if ncap < len + 8 { ncap = len + 65544; };
+        let nb: ptr = resize_buffer(cx_get(ctx, 10) as ptr, ncap);
+        if nb == null_pointer() { return 0; };
+        cx_set(ctx, 10, nb as u64);
+        cx_set(ctx, 11, ncap);
+    };
+    put64(cx_get(ctx, 10) as ptr, len, v);
+    cx_set(ctx, 12, len + 8);
+    return len;
+}
+
+// Caller holds the ctx mutex (or workers not yet spawned).
+// Returns task id, or 4294967295 on allocation failure.
+fn cx_task_new(ctx: ptr, depth: u64, path: ptr, plen: u64, rel: ptr, rlen: u64, abs: ptr, alen: u64, anc: ptr, anc_n: u64, dev2: u64, ino2: u64, has_extra: i32) -> u64 {
+    let n: u64 = cx_get(ctx, 8);
+    if n >= cx_get(ctx, 7) {
+        let ncap: u64 = cx_get(ctx, 7) * 2;
+        let nb: ptr = resize_buffer(cx_get(ctx, 6) as ptr, ncap * 128);
+        if nb == null_pointer() { return 4294967295; };
+        cx_set(ctx, 6, nb as u64);
+        cx_set(ctx, 7, ncap);
+    };
+    let poff: u64 = cx_strs_push(ctx, path, plen);
+    let roff: u64 = cx_strs_push(ctx, rel, rlen);
+    let aoff: u64 = cx_strs_push(ctx, abs, alen);
+    let ancoff: u64 = cx_strs_push(ctx, anc, anc_n * 16);
+    let an: u64 = anc_n;
+    if has_extra != 0 {
+        cx_strs_push_u64(ctx, dev2);
+        cx_strs_push_u64(ctx, ino2);
+        an = an + 1;
+    };
+    let tid: u64 = n;
+    tk_set(ctx, tid, 0, 0);
+    tk_set(ctx, tid, 1, depth);
+    tk_set(ctx, tid, 2, poff);
+    tk_set(ctx, tid, 3, plen);
+    tk_set(ctx, tid, 4, roff);
+    tk_set(ctx, tid, 5, rlen);
+    tk_set(ctx, tid, 6, aoff);
+    tk_set(ctx, tid, 7, alen);
+    tk_set(ctx, tid, 8, ancoff);
+    tk_set(ctx, tid, 9, an);
+    tk_set(ctx, tid, 10, 0);
+    tk_set(ctx, tid, 11, 0);
+    tk_set(ctx, tid, 12, 0);
+    cx_set(ctx, 8, n + 1);
+    cx_set(ctx, 2, cx_get(ctx, 2) + 1);
+    return tid;
+}
+
+fn items_reserve(st: ptr, extra: u64) -> ptr {
+    let len: u64 = st_get(st, 139);
+    let cap: u64 = st_get(st, 140);
+    if len + extra > cap {
+        let ncap: u64 = cap * 2;
+        if ncap < len + extra { ncap = len + extra + 65536; };
+        if ncap < 65536 { ncap = 65536; };
+        let nb: ptr = resize_buffer(st_get(st, 138) as ptr, ncap);
+        if nb == null_pointer() { return null_pointer(); };
+        st_set(st, 138, nb as u64);
+        st_set(st, 140, ncap);
+    };
+    return OFFSET_PTR(st_get(st, 138) as ptr, len);
+}
+
+fn items_commit(st: ptr, extra: u64) -> i32 {
+    st_set(st, 139, st_get(st, 139) + extra);
+    return 0;
+}
+
+fn record_result(st: ptr, is_dir: i32) -> i32 {
+    let plen: u64 = st_get(st, 93);
+    let total: u64 = 16 + 56 + plen;
+    let p: ptr = items_reserve(st, total);
+    if p == null_pointer() { return 0; };
+    put64(p, 0, 1);
+    put64(p, 8, 56 + plen);
+    put64(p, 16, is_dir as u64);
+    put64(p, 24, st_get(st, 67));
+    put64(p, 32, st_get(st, 68));
+    put64(p, 40, st_get(st, 69));
+    put64(p, 48, st_get(st, 94));
+    put64(p, 56, st_get(st, 95));
+    put64(p, 64, plen);
+    memcpy(OFFSET_PTR(p, 72), tmp2_buf(st), plen);
+    items_commit(st, total);
+    return 0;
+}
+
+fn record_error(st: ptr, path: ptr, n: u64, id: i32) -> i32 {
+    let a: ptr = lit(2);
+    let an: u64 = strlen(a);
+    let b: ptr = lit(id);
+    let bn: u64 = strlen(b);
+    let total: u64 = 16 + an + n + bn;
+    let p: ptr = items_reserve(st, total);
+    if p == null_pointer() { return 0; };
+    put64(p, 0, 2);
+    put64(p, 8, an + n + bn);
+    memcpy(OFFSET_PTR(p, 16), a, an);
+    memcpy(OFFSET_PTR(p, 16 + an), path, n);
+    memcpy(OFFSET_PTR(p, 16 + an + n), b, bn);
+    items_commit(st, total);
+    return 0;
+}
+
+fn record_child(st: ptr, tid: u64) -> i32 {
+    let p: ptr = items_reserve(st, 24);
+    if p == null_pointer() { return 0; };
+    put64(p, 0, 3);
+    put64(p, 8, 8);
+    put64(p, 16, tid);
+    items_commit(st, 24);
+    return 0;
+}
+
+fn should_enqueue(st: ptr) -> i32 {
+    let ctx: ptr = st_get(st, 130) as ptr;
+    let load: u64 = atom_load(OFFSET_PTR(ctx, 16)) + atom_load(OFFSET_PTR(ctx, 24));
+    if load < cx_get(ctx, 24) * 2 { return 1; };
+    return 0;
+}
+
+// Returns 1 when the child task was enqueued, 0 to recurse locally.
+fn enqueue_child(st: ptr, depth: u64, npath: u64, nrel: u64, nabs: u64, dev2: u64, ino2: u64) -> i32 {
+    let ctx: ptr = st_get(st, 130) as ptr;
+    mutex_lock(cx_get(ctx, 0) as ptr);
+    let tid: u64 = cx_task_new(ctx, depth + 1, path_buf(st), npath, rel_buf(st), nrel, abs_buf(st), nabs, anc_buf(st), st_get(st, 54), dev2, ino2, 1);
+    cond_signal(cx_get(ctx, 1) as ptr);
+    mutex_unlock(cx_get(ctx, 0) as ptr);
+    if tid == 4294967295 { return 0; };
+    record_child(st, tid);
+    return 1;
+}
+
+fn cx_pop(ctx: ptr) -> u64 {
+    mutex_lock(cx_get(ctx, 0) as ptr);
+    let res: u64 = 4294967295;
+    let waiting: i32 = 1;
+    while waiting != 0 {
+        if cx_get(ctx, 2) > 0 {
+            let cur: u64 = cx_get(ctx, 9);
+            let n: u64 = cx_get(ctx, 8);
+            while cur < n && tk_get(ctx, cur, 0) != 0 { cur = cur + 1; }
+            cx_set(ctx, 9, cur);
+            if cur < n {
+                tk_set(ctx, cur, 0, 1);
+                cx_set(ctx, 2, cx_get(ctx, 2) - 1);
+                cx_set(ctx, 3, cx_get(ctx, 3) + 1);
+                res = cur;
+                waiting = 0;
+            };
+        };
+        if waiting != 0 {
+            if cx_get(ctx, 4) != 0 { waiting = 0; };
+            if cx_get(ctx, 5) != 0 && cx_get(ctx, 3) == 0 && cx_get(ctx, 2) == 0 { waiting = 0; };
+            if waiting != 0 { cond_wait(cx_get(ctx, 1) as ptr, cx_get(ctx, 0) as ptr); };
+        };
+    }
+    mutex_unlock(cx_get(ctx, 0) as ptr);
+    return res;
+}
+
+fn cx_finish2(ctx: ptr, tid: u64, iptr: u64, ilen: u64, icap: u64) -> i32 {
+    mutex_lock(cx_get(ctx, 0) as ptr);
+    tk_set(ctx, tid, 10, iptr);
+    tk_set(ctx, tid, 11, ilen);
+    tk_set(ctx, tid, 12, icap);
+    tk_set(ctx, tid, 0, 2);
+    cx_set(ctx, 3, cx_get(ctx, 3) - 1);
+    if cx_get(ctx, 3) == 0 && cx_get(ctx, 2) == 0 { cond_broadcast(cx_get(ctx, 1) as ptr); };
+    mutex_unlock(cx_get(ctx, 0) as ptr);
+    return 0;
+}
+
+fn cx_wait_done(ctx: ptr) -> i32 {
+    mutex_lock(cx_get(ctx, 0) as ptr);
+    let run: i32 = 1;
+    while run != 0 {
+        if cx_get(ctx, 26) != 0 { run = 0; break; };
+        if cx_get(ctx, 2) == 0 && cx_get(ctx, 3) == 0 { run = 0; break; };
+        cond_wait(cx_get(ctx, 1) as ptr, cx_get(ctx, 0) as ptr);
+    }
+    mutex_unlock(cx_get(ctx, 0) as ptr);
+    return 0;
+}
+
+fn worker_setup(st: ptr, ctx: ptr) -> i32 {
+    memset(st, 0, 4096);
+    st_set(st, 76, standard_output() as u64);
+    st_set(st, 8, 1);
+    st_set(st, 6, 0);
+    st_set(st, 84, 4194304);
+    st_set(st, 25, cx_get(ctx, 15));
+    st_set(st, 26, cx_get(ctx, 16));
+    let prc: i32 = parse_args(st, cx_get(ctx, 13), cx_get(ctx, 14) as ptr);
+    if prc != 0 { return prc; };
+    let cwd_len: i64 = getcwd_into(tmp_buf(st), 65000);
+    if cwd_len < 0 { return 1; };
+    st_set(st, 40, strs_push(st, tmp_buf(st), cwd_len as u64));
+    st_set(st, 41, cwd_len as u64);
+    let nc: i64 = getenv_into(lit(25), tmp_buf(st), 1024);
+    if nc >= 0 { st_set(st, 86, 1); };
+    let pc: i32 = compile_all_patterns(st);
+    if pc != 0 { return pc; };
+    st_set(st, 130, ctx as u64);
+    st_set(st, 132, 1);
+    return 0;
+}
+
+fn run_task(st: ptr, ctx: ptr, tid: u64) -> i32 {
+    st_set(st, 131, tid);
+    st_set(st, 138, 0);
+    st_set(st, 139, 0);
+    st_set(st, 140, 0);
+    mutex_lock(cx_get(ctx, 0) as ptr);
+    let depth: u64 = tk_get(ctx, tid, 1);
+    let poff: u64 = tk_get(ctx, tid, 2);
+    let plen: u64 = tk_get(ctx, tid, 3);
+    let roff: u64 = tk_get(ctx, tid, 4);
+    let rlen: u64 = tk_get(ctx, tid, 5);
+    let aoff: u64 = tk_get(ctx, tid, 6);
+    let alen: u64 = tk_get(ctx, tid, 7);
+    let ancoff: u64 = tk_get(ctx, tid, 8);
+    let anc_n: u64 = tk_get(ctx, tid, 9);
+    let strs: ptr = cx_get(ctx, 10) as ptr;
+    memcpy(path_buf(st), OFFSET_PTR(strs, poff), plen);
+    SET_BYTE(path_buf(st), plen, 0);
+    memcpy(rel_buf(st), OFFSET_PTR(strs, roff), rlen);
+    SET_BYTE(rel_buf(st), rlen, 0);
+    memcpy(abs_buf(st), OFFSET_PTR(strs, aoff), alen);
+    SET_BYTE(abs_buf(st), alen, 0);
+    memcpy(anc_buf(st), OFFSET_PTR(strs, ancoff), anc_n * 16);
+    let rpoff: u64 = cx_get(ctx, 19);
+    let rplen: u64 = cx_get(ctx, 20);
+    let raoff: u64 = cx_get(ctx, 21);
+    let ralen: u64 = cx_get(ctx, 22);
+    memcpy(tmp_buf(st), OFFSET_PTR(strs, rpoff), rplen);
+    SET_BYTE(tmp_buf(st), rplen, 0);
+    memcpy(tmp2_buf(st), OFFSET_PTR(strs, raoff), ralen);
+    SET_BYTE(tmp2_buf(st), ralen, 0);
+    mutex_unlock(cx_get(ctx, 0) as ptr);
+    st_set(st, 61, cx_get(ctx, 17));
+    st_set(st, 16, cx_get(ctx, 23));
+    if cx_get(ctx, 23) != 0 {
+        st_set(st, 38, strs_push(st, tmp_buf(st), rplen));
+        st_set(st, 59, rplen);
+    };
+    st_set(st, 45, 0);
+    st_set(st, 46, 0);
+    st_set(st, 120, 0);
+    st_set(st, 54, 0);
+    load_ancestors(st, tmp2_buf(st), ralen);
+    sd64(anc_buf(st), 0, cx_get(ctx, 17));
+    sd64(anc_buf(st), 1, cx_get(ctx, 18));
+    st_set(st, 54, 1);
+    let cur_abs: u64 = buf_set(abs_buf(st), tmp2_buf(st), ralen);
+    let comp_idx: u64 = 0;
+    let pos: u64 = 0;
+    while pos < rlen {
+        let end: u64 = pos;
+        while end < rlen && AT_BYTE(rel_buf(st), end) != 47 { end = end + 1; }
+        let clen: u64 = end - pos;
+        cur_abs = buf_join(abs_buf(st), cur_abs, OFFSET_PTR(rel_buf(st), pos), clen);
+        detect_git(st, abs_buf(st), cur_abs);
+        load_dir_groups(st, abs_buf(st), cur_abs);
+        comp_idx = comp_idx + 1;
+        st_set(st, 54, comp_idx + 1);
+        pos = end + 1;
+    }
+    walk_dir(st, depth, plen, rlen, alen);
+    return 0;
+}
+
+fn safd_worker(ctx: ptr) -> i32 {
+    let arena: ptr = malloc(402653184);
+    if arena == null_pointer() {
+        mutex_lock(cx_get(ctx, 0) as ptr);
+        cx_set(ctx, 26, 1);
+        cond_broadcast(cx_get(ctx, 1) as ptr);
+        mutex_unlock(cx_get(ctx, 0) as ptr);
+        return 1;
+    };
+    let st: ptr = arena;
+    if worker_setup(st, ctx) != 0 {
+        mutex_lock(cx_get(ctx, 0) as ptr);
+        cx_set(ctx, 26, 1);
+        cond_broadcast(cx_get(ctx, 1) as ptr);
+        mutex_unlock(cx_get(ctx, 0) as ptr);
+        free(arena);
+        return 1;
+    };
+    let run: i32 = 1;
+    while run != 0 {
+        let tid: u64 = cx_pop(ctx);
+        if tid == 4294967295 { run = 0; break; };
+        run_task(st, ctx, tid);
+        cx_finish2(ctx, tid, st_get(st, 138), st_get(st, 139), st_get(st, 140));
+        st_set(st, 138, 0);
+        st_set(st, 139, 0);
+        st_set(st, 140, 0);
+    }
+    free(arena);
+    return 0;
+}
+
+fn ctx_create(argc: u64, argv: ptr, now_sec: u64, now_nsec: u64, workers: u64) -> ptr {
+    let ctx: ptr = malloc(512);
+    if ctx == null_pointer() { return null_pointer(); };
+    memset(ctx, 0, 512);
+    let m: ptr = mutex_new();
+    let c: ptr = cond_new();
+    let tasks: ptr = malloc(131072);
+    let strs: ptr = malloc(1048576);
+    let handles: ptr = malloc(512);
+    if m == null_pointer() || c == null_pointer() || tasks == null_pointer() || strs == null_pointer() || handles == null_pointer() { return null_pointer(); };
+    cx_set(ctx, 0, m as u64);
+    cx_set(ctx, 1, c as u64);
+    cx_set(ctx, 6, tasks as u64);
+    cx_set(ctx, 7, 1024);
+    cx_set(ctx, 10, strs as u64);
+    cx_set(ctx, 11, 1048576);
+    cx_set(ctx, 13, argc);
+    cx_set(ctx, 14, argv as u64);
+    cx_set(ctx, 15, now_sec);
+    cx_set(ctx, 16, now_nsec);
+    cx_set(ctx, 24, workers);
+    cx_set(ctx, 27, handles as u64);
+    return ctx;
+}
+
+fn ctx_reset(ctx: ptr) -> i32 {
+    let n: u64 = cx_get(ctx, 8);
+    let i: u64 = 0;
+    while i < n {
+        let ip: u64 = tk_get(ctx, i, 10);
+        if ip != 0 { free(ip as ptr); };
+        i = i + 1;
+    }
+    cx_set(ctx, 8, 0);
+    cx_set(ctx, 9, 0);
+    cx_set(ctx, 2, 0);
+    cx_set(ctx, 3, 0);
+    cx_set(ctx, 4, 0);
+    cx_set(ctx, 5, 0);
+    cx_set(ctx, 12, 0);
+    cx_set(ctx, 26, 0);
+    atom_store(OFFSET_PTR(ctx, 200), 0);
+    return 0;
+}
+
+// Returns 1 when the results cap stopped the replay.
+fn replay_task(st: ptr, ctx: ptr, tid: u64) -> i32 {
+    let items: ptr = tk_get(ctx, tid, 10) as ptr;
+    let ilen: u64 = tk_get(ctx, tid, 11);
+    let off: u64 = 0;
+    while off + 16 <= ilen {
+        if results_cap_reached(st) != 0 { return 1; };
+        let ty: u64 = get64(items, off);
+        let plen2: u64 = get64(items, off + 8);
+        let pay: ptr = OFFSET_PTR(items, off + 16);
+        if ty == 1 {
+            let is_dir: i32 = get64(pay, 0) as i32;
+            st_set(st, 67, get64(pay, 8));
+            st_set(st, 68, get64(pay, 16));
+            st_set(st, 69, get64(pay, 24));
+            st_set(st, 94, get64(pay, 32));
+            st_set(st, 95, get64(pay, 40));
+            let plen: u64 = get64(pay, 48);
+            memcpy(tmp2_buf(st), OFFSET_PTR(pay, 56), plen);
+            SET_BYTE(tmp2_buf(st), plen, 0);
+            st_set(st, 93, plen);
+            emit_result(st, is_dir);
+        };
+        if ty == 2 {
+            err_write(pay, plen2);
+        };
+        if ty == 3 {
+            if replay_task(st, ctx, get64(pay, 0)) != 0 { return 1; };
+        };
+        off = off + 16 + plen2;
+    }
+    return 0;
+}
+
+fn process_root_par(st: ptr, root: ptr, rlen: u64) -> i32 {
+    let ctx: ptr = st_get(st, 134) as ptr;
+    ctx_reset(ctx);
+    cx_set(ctx, 17, st_get(st, 121));
+    cx_set(ctx, 18, st_get(st, 122));
+    cx_set(ctx, 23, st_get(st, 16));
+    // Root bytes come from path_buf: the root argument may alias
+    // tmp_buf, which root_abs_path has already overwritten.
+    cx_set(ctx, 19, cx_strs_push(ctx, path_buf(st), st_get(st, 140)));
+    cx_set(ctx, 20, st_get(st, 140));
+    cx_set(ctx, 21, cx_strs_push(ctx, abs_buf(st), st_get(st, 141)));
+    cx_set(ctx, 22, st_get(st, 141));
+    sd64(stat_buf(st), 0, st_get(st, 121));
+    sd64(stat_buf(st), 1, st_get(st, 122));
+    let tid: u64 = cx_task_new(ctx, 1, path_buf(st), st_get(st, 140), path_buf(st), 0, abs_buf(st), st_get(st, 141), stat_buf(st), 1, 0, 0, 0);
+    if tid == 4294967295 { return root_walk_serial(st); };
+    cx_set(ctx, 5, 1);
+    let workers: u64 = cx_get(ctx, 24);
+    let spawned: u64 = 0;
+    let i: u64 = 0;
+    while i < workers {
+        let h: ptr = thread_spawn_worker(ctx);
+        if h == null_pointer() { cx_set(ctx, 26, 1); break; };
+        sd64(cx_get(ctx, 27) as ptr, i, h as u64);
+        spawned = spawned + 1;
+        i = i + 1;
+    }
+    if cx_get(ctx, 26) == 0 { cx_wait_done(ctx); };
+    mutex_lock(cx_get(ctx, 0) as ptr);
+    cx_set(ctx, 4, 1);
+    cond_broadcast(cx_get(ctx, 1) as ptr);
+    mutex_unlock(cx_get(ctx, 0) as ptr);
+    i = 0;
+    while i < spawned {
+        thread_join(ld64(cx_get(ctx, 27) as ptr, i) as ptr);
+        i = i + 1;
+    }
+    if cx_get(ctx, 26) != 0 { return root_walk_serial(st); };
+    if flag(st, 128) != 0 {
+        if atom_load(OFFSET_PTR(ctx, 200)) > 0 { st_set(st, 50, st_get(st, 50) + 1); };
+        return 1;
+    };
+    replay_task(st, ctx, 0);
+    return 1;
+}
+
 // ---- Walk ----
 
 fn type_matches(st: ptr, eidx: u64) -> i32 {
@@ -2956,35 +3492,41 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
             if emit != 0 { descend = 0; };
         };
         if descend != 0 && results_cap_reached(st) == 0 {
-            // save group/repo state
-            let gsave: u64 = st_get(st, 45);
-            let rsave: u64 = st_get(st, 46);
-            let s116: u64 = st_get(st, 116);
-            let s117: u64 = st_get(st, 117);
-            let s118: u64 = st_get(st, 118);
-            let s119: u64 = st_get(st, 119);
-            let s120: u64 = st_get(st, 120);
-            detect_git(st, abs_buf(st), nabs);
-            load_dir_groups(st, abs_buf(st), nabs);
-            // push ancestor
             let dev2: u64 = ld64(entries_buf(st), eidx * 16 + 8);
             let ino2: u64 = ld64(entries_buf(st), eidx * 16 + 9);
             if is_link != 0 && stat_ok != 0 {
                 dev2 = ld64(entries_buf(st), eidx * 16 + 15);
             };
-            let anc_n: u64 = st_get(st, 54);
-            sd64(anc_buf(st), anc_n * 2, dev2);
-            sd64(anc_buf(st), anc_n * 2 + 1, ino2);
-            st_set(st, 54, anc_n + 1);
-            walk_dir(st, depth + 1, npath, nrel, nabs);
-            st_set(st, 54, anc_n);
-            st_set(st, 45, gsave);
-            st_set(st, 46, rsave);
-            st_set(st, 116, s116);
-            st_set(st, 117, s117);
-            st_set(st, 118, s118);
-            st_set(st, 119, s119);
-            st_set(st, 120, s120);
+            let enq: i32 = 0;
+            if st_get(st, 132) != 0 && should_enqueue(st) != 0 {
+                enq = enqueue_child(st, depth, npath, nrel, nabs, dev2, ino2);
+            };
+            if enq == 0 {
+                // save group/repo state
+                let gsave: u64 = st_get(st, 45);
+                let rsave: u64 = st_get(st, 46);
+                let s116: u64 = st_get(st, 116);
+                let s117: u64 = st_get(st, 117);
+                let s118: u64 = st_get(st, 118);
+                let s119: u64 = st_get(st, 119);
+                let s120: u64 = st_get(st, 120);
+                detect_git(st, abs_buf(st), nabs);
+                load_dir_groups(st, abs_buf(st), nabs);
+                // push ancestor
+                let anc_n: u64 = st_get(st, 54);
+                sd64(anc_buf(st), anc_n * 2, dev2);
+                sd64(anc_buf(st), anc_n * 2 + 1, ino2);
+                st_set(st, 54, anc_n + 1);
+                walk_dir(st, depth + 1, npath, nrel, nabs);
+                st_set(st, 54, anc_n);
+                st_set(st, 45, gsave);
+                st_set(st, 46, rsave);
+                st_set(st, 116, s116);
+                st_set(st, 117, s117);
+                st_set(st, 118, s118);
+                st_set(st, 119, s119);
+                st_set(st, 120, s120);
+            };
         };
     };
     // restore buffers
@@ -2999,7 +3541,8 @@ fn walk_dir(st: ptr, depth: u64, path_len: u64, rel_len: u64, abs_len: u64) -> i
     let dh: ptr = dir_open(path_buf(st));
     if dh == null_pointer() {
         if flag(st, 2048) != 0 {
-            err_path_msg(path_buf(st), path_len, 33);
+            if st_get(st, 132) != 0 { record_error(st, path_buf(st), path_len, 33); };
+            if st_get(st, 132) == 0 { err_path_msg(path_buf(st), path_len, 33); };
         };
         return 0;
     };
@@ -3937,6 +4480,7 @@ fn apply_value_option(st: ptr, code: u64, v: ptr, vn: u64, o: ptr, on: u64) -> i
             st_set(st, 10, 1);
         };
         if code == 23 { st_set(st, 11, num); st_set(st, 83, 1); };
+        if code == 28 { st_set(st, 136, num); st_set(st, 137, 1); };
         return 0;
     };
     if code == 24 || code == 25 {
@@ -4374,7 +4918,9 @@ fn check_conflicts(st: ptr) -> i32 {
 
 // ---- Main ----
 
-fn process_root(st: ptr, root: ptr, rlen: u64, explicit: i32) -> i32 {
+// Returns 0 root invalid, 1 handled serially (slot 142 = ok value),
+// 2 ready to walk (slot 140 = pbuf len, slot 141 = abs len).
+fn root_preamble(st: ptr, root: ptr, rlen: u64, explicit: i32) -> i32 {
     // validate root
     let pbuf_len: u64 = buf_set(path_buf(st), root, rlen);
     if stat_info(path_buf(st), stat_buf(st)) != 0 {
@@ -4389,6 +4935,8 @@ fn process_root(st: ptr, root: ptr, rlen: u64, explicit: i32) -> i32 {
     st_set(st, 61, ld64(stat_buf(st), 4));
     let root_dev: u64 = ld64(stat_buf(st), 4);
     let root_ino: u64 = ld64(stat_buf(st), 5);
+    st_set(st, 121, root_dev);
+    st_set(st, 122, root_ino);
     // print mode (capture prefix before root_abs_path reuses tmp_buf)
     if flag(st, 64) != 0 {
         st_set(st, 16, 1);
@@ -4415,27 +4963,43 @@ fn process_root(st: ptr, root: ptr, rlen: u64, explicit: i32) -> i32 {
     let alen: u64 = root_abs_path(st, root, rlen);
     let abs_len: u64 = buf_set(abs_buf(st), tmp_buf(st), alen);
     if flag(st, 1024) != 0 {
-        let ok: i32 = tracked_root(st, abs_len);
-        return ok;
+        st_set(st, 142, tracked_root(st, abs_len) as u64);
+        return 1;
     };
     if st_get(st, 6) == 0 && st_get(st, 7) != 0 {
+        st_set(st, 142, 1);
         return 1;
     };
     if st_get(st, 10) != 0 && st_get(st, 6) == 0 {
+        st_set(st, 142, 1);
         return 1;
     };
+    st_set(st, 140, pbuf_len);
+    st_set(st, 141, abs_len);
+    return 2;
+}
+
+fn root_walk_serial(st: ptr) -> i32 {
     // reset groups/repo
     st_set(st, 45, 0);
     st_set(st, 46, 0);
     st_set(st, 120, 0);
     st_set(st, 54, 0);
-    load_ancestors(st, abs_buf(st), abs_len);
-    sd64(anc_buf(st), 0, root_dev);
-    sd64(anc_buf(st), 1, root_ino);
+    load_ancestors(st, abs_buf(st), st_get(st, 141));
+    sd64(anc_buf(st), 0, st_get(st, 121));
+    sd64(anc_buf(st), 1, st_get(st, 122));
     st_set(st, 54, 1);
-    let rel_len: u64 = buf_set(rel_buf(st), root, 0);
-    walk_dir(st, 1, pbuf_len, rel_len, abs_len);
+    let rel_len: u64 = buf_set(rel_buf(st), path_buf(st), 0);
+    walk_dir(st, 1, st_get(st, 140), rel_len, st_get(st, 141));
     return 1;
+}
+
+fn process_root(st: ptr, root: ptr, rlen: u64, explicit: i32) -> i32 {
+    let rc: i32 = root_preamble(st, root, rlen, explicit);
+    if rc == 0 { return 0; };
+    if rc == 1 { return st_get(st, 142) as i32; };
+    if st_get(st, 134) != 0 { return process_root_par(st, root, rlen); };
+    return root_walk_serial(st);
 }
 
 fn pattern_has_slash(p: ptr, n: u64) -> i32 {
@@ -4532,6 +5096,30 @@ fn safd_run(argc: i64, argv: ptr) -> i32 {
     if nc >= 0 { st_set(st, 86, 1); };
     let pc: i32 = compile_all_patterns(st);
     if pc != 0 { return pc; };
+    // segment 3: parallel walk setup (muse 53078). --threads 0 or
+    // unset means cpu_count; 1 forces the serial walk. The
+    // SAFD_THREADS env override exists for differential testing.
+    let workers: u64 = 0;
+    if st_get(st, 137) != 0 { workers = st_get(st, 136); };
+    let envn: i64 = getenv_into(lit(103), tmp_buf(st), 64);
+    if envn > 0 {
+        let ev: u64 = 0;
+        let ei: u64 = 0;
+        while ei < envn as u64 {
+            let b: u64 = AT_BYTE(tmp_buf(st), ei);
+            if b < 48 || b > 57 { break; };
+            ev = ev * 10 + (b - 48);
+            ei = ei + 1;
+        }
+        workers = ev;
+        st_set(st, 137, 1);
+    };
+    if workers == 0 { workers = cpu_count(); };
+    if workers > 64 { workers = 64; };
+    if workers > 1 {
+        let ctx: ptr = ctx_create(argc as u64, argv, st_get(st, 25), st_get(st, 26), workers);
+        if ctx != null_pointer() { st_set(st, 134, ctx as u64); };
+    };
     let any_ok: i32 = 0;
     if st_get(st, 33) == 0 {
         SET_BYTE(tmp_buf(st), 0, 46);
