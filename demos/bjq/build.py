@@ -46,14 +46,14 @@ def main(argv):
             run([BACKEND, 'build-obj', 'sajq.sa', '--dce', 'full',
                  '--no-incremental', '--release-fast', '-o', 'sajq.o'], scratch, env)
             run([CC, '-pthread', '-O2', '-Wall', '-Wextra',
-                 'platform.c', 'sajq.o', '-o', 'sajq'], scratch, env)
+                 'platform.c', 'sajq.o', '-o', 'sajq', '-lm'], scratch, env)
             shutil.move(scratch / 'sajq', ROOT / 'sajq')
         else:
             run([sys.executable, 'asm-prepare.py'], scratch, env)
             run([BACKEND, 'build-asm', 'sajq.sa', '--lib', '--asm-opt=off',
                  '-o', 'sajq.s'], scratch, env)
             run([CC, '-pthread', '-DSAJQ_ASM', '-O2', '-Wall', '-Wextra',
-                 '-no-pie', '-Wl,-z,noexecstack', 'platform.c', 'sajq.s',
+                 '-no-pie', '-Wl,-z,noexecstack', 'platform.c', 'sajq.s', '-lm',
                  '-o', 'sajq-asm'], scratch, env)
             shutil.move(scratch / 'sajq-asm', ROOT / 'sajq-asm')
     finally:

@@ -2092,6 +2092,37 @@ fn builtin_call(st: ptr, off: u64, n: u64, astart: u64, argc: u64) -> u64 {
         st_set(st, 45, 1);
         return ast_new(st, 89, call_arg(st, astart, 0) + 1, 0, 0);
     };
+    // Step5 string builtins with one argument (muse 53701).
+    if span_eq_word(st, off, n, 499984920691, 5) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 107, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word(st, off, n, 1852403562, 4) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 108, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word2(st, off, n, 7599669840183391347, 26740, 10) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 109, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word(st, off, n, 7526756839000927845, 8) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 109, call_arg(st, astart, 0), 1, 0);
+    };
+    if span_eq_word(st, off, n, 8247343731379958892, 8) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 110, call_arg(st, astart, 0), 0, 0);
+    };
+    if span_eq_word(st, off, n, 8247343731379958898, 8) != 0 {
+        if argc != 1 { return 0; };
+        st_set(st, 45, 1);
+        return ast_new(st, 110, call_arg(st, astart, 0), 1, 0);
+    };
     return 0;
 }
 
@@ -2148,6 +2179,22 @@ fn parse_term_atom(st: ptr) -> u64 {
         let slot1: u64 = varscope_lookup(st, st_get(st, 43), st_get(st, 44));
         if slot1 == 0 { return f_err(st); };
         return ast_new(st, 38, slot1 - 1, 0, 0);
+    };
+    if byte == 64 {
+        st_set(st, 23, pos + 1);
+        if f_ident(st) == 0 { return f_err(st); };
+        let foff: u64 = st_get(st, 43);
+        let fnn: u64 = st_get(st, 44);
+        if span_eq_word(st, foff, fnn, 1954047348, 4) != 0 { return ast_new(st, 106, 0, 0, 0); };
+        if span_eq_word(st, foff, fnn, 1852797802, 4) != 0 { return ast_new(st, 106, 0, 1, 0); };
+        if span_eq_word(st, foff, fnn, 7762787, 3) != 0 { return ast_new(st, 106, 0, 2, 0); };
+        if span_eq_word(st, foff, fnn, 7762804, 3) != 0 { return ast_new(st, 106, 0, 3, 0); };
+        if span_eq_word(st, foff, fnn, 57408234938722, 6) != 0 { return ast_new(st, 106, 0, 4, 0); };
+        if span_eq_word(st, foff, fnn, 28204905906004322, 7) != 0 { return ast_new(st, 106, 0, 5, 0); };
+        if span_eq_word(st, foff, fnn, 6910581, 3) != 0 { return ast_new(st, 106, 0, 6, 0); };
+        if span_eq_word(st, foff, fnn, 1819112552, 4) != 0 { return ast_new(st, 106, 0, 7, 0); };
+        if span_eq_word(st, foff, fnn, 26739, 2) != 0 { return ast_new(st, 106, 0, 8, 0); };
+        return f_err(st);
     };
     if is_ident_start(byte) != 0 {
         if f_ident(st) == 0 { return f_err(st); };
@@ -2261,6 +2308,18 @@ fn parse_term_atom(st: ptr) -> u64 {
         if span_eq_word2(st, off, n, 7598263538823425908, 29541, 10) != 0 { return ast_new(st, 90, 0, 0, 0); };
         if span_eq_word2(st, off, n, 8389754616370131558, 1936025970, 12) != 0 { return ast_new(st, 91, 0, 0, 0); };
         if span_eq_word(st, off, n, 126879598928246, 6) != 0 { return ast_new(st, 93, 0, 0, 0); };
+        // Step5 bare builtins (muse 53701): math, string, conversion.
+        if span_eq_word(st, off, n, 491495844966, 5) != 0 { return ast_new(st, 98, 0, 0, 0); };
+        if span_eq_word(st, off, n, 1818846563, 4) != 0 { return ast_new(st, 98, 0, 1, 0); };
+        if span_eq_word(st, off, n, 431349919602, 5) != 0 { return ast_new(st, 98, 0, 2, 0); };
+        if span_eq_word(st, off, n, 7453010373645660020, 8) != 0 { return ast_new(st, 99, 0, 0, 0); };
+        if span_eq_word(st, off, n, 8243102915232690036, 8) != 0 { return ast_new(st, 100, 0, 0, 0); };
+        if span_eq_word2(st, off, n, 8026645342225396577, 111546229550711, 14) != 0 { return ast_new(st, 101, 0, 0, 0); };
+        if span_eq_word2(st, off, n, 8103488010867405665, 1702060387, 12) != 0 { return ast_new(st, 101, 0, 1, 0); };
+        if span_eq_word(st, off, n, 28539402371233893, 7) != 0 { return ast_new(st, 102, 0, 0, 0); };
+        if span_eq_word(st, off, n, 28539402371231081, 7) != 0 { return ast_new(st, 103, 0, 0, 0); };
+        if span_eq_word(st, off, n, 121424956780404, 6) != 0 { return ast_new(st, 104, 0, 0, 0); };
+        if span_eq_word(st, off, n, 7957705967526703718, 8) != 0 { return ast_new(st, 105, 0, 0, 0); };
         // Core builtins with arguments; combinations also has a bare form.
         if span_eq_word(st, off, n, 7103844, 3) != 0 || span_eq_word(st, off, n, 7561576, 3) != 0 || span_eq_word(st, off, n, 8317701429086023523, 8) != 0 || span_eq_word(st, off, n, 111481940307561, 6) != 0 || span_eq_word(st, off, n, 7364973, 3) != 0 || span_eq_word2(st, off, n, 8461244960957555053, 29541, 10) != 0 || span_eq_word(st, off, n, 34166634297061235, 7) != 0 || span_eq_word(st, off, n, 8746658362918138471, 8) != 0 || span_eq_word2(st, off, n, 7088495893592764021, 121, 9) != 0 || span_eq_word(st, off, n, 133463414827373, 6) != 0 || span_eq_word(st, off, n, 133463415480685, 6) != 0 || span_eq_word(st, off, n, 1802264951, 4) != 0 || span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 {
             f_skip_ws(st);
@@ -2273,6 +2332,19 @@ fn parse_term_atom(st: ptr) -> u64 {
                 return f_err(st);
             };
             if span_eq_word2(st, off, n, 8386105380042534755, 1936617321, 12) != 0 { return ast_new(st, 89, 0, 0, 0); };
+            return f_err(st);
+        };
+        // Step5 string builtins with arguments (muse 53701).
+        if span_eq_word(st, off, n, 499984920691, 5) != 0 || span_eq_word(st, off, n, 1852403562, 4) != 0 || span_eq_word2(st, off, n, 7599669840183391347, 26740, 10) != 0 || span_eq_word(st, off, n, 7526756839000927845, 8) != 0 || span_eq_word(st, off, n, 8247343731379958892, 8) != 0 || span_eq_word(st, off, n, 8247343731379958898, 8) != 0 {
+            f_skip_ws(st);
+            if f_peek(st) == 40 {
+                let astart4: u64 = parse_call_args(st);
+                if st_get(st, 34) != 0 { return 0; };
+                let bast4: u64 = builtin_call(st, off, n, astart4, st_get(st, 45));
+                if st_get(st, 34) != 0 { return 0; };
+                if st_get(st, 45) != 0 { return bast4; };
+                return f_err(st);
+            };
             return f_err(st);
         };
         // Generator-control builtins (segment-two step2).
@@ -3772,7 +3844,10 @@ fn ser_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
             p = p + 1;
         };
         while p < aend && is_digit(AT_BYTE(base, p)) != 0 {
-            expv = expv * 10 + ((AT_BYTE(base, p) - 48) as i64);
+            if expv < 2147483648 {
+                expv = expv * 10 + ((AT_BYTE(base, p) - 48) as i64);
+                if expv > 2147483648 { expv = 2147483648; };
+            };
             p = p + 1;
         }
         if eneg != 0 { expv = 0 - expv; };
@@ -3793,12 +3868,50 @@ fn ser_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
     let lead: u64 = 0;
     while lead < total && scratch_get(st, mark + lead) == 48 { lead = lead + 1; }
     let fraclen: i64 = (frac_end - frac_start) as i64;
+    // bjq decNumber range: adjusted exponent above 999999999 overflows to
+    // infinity (printed clamped), below -1147483646 underflows to zero.
+    if lead < total {
+        let prec0: u64 = total - lead;
+        let adj0: i64 = expv - fraclen + (prec0 as i64) - 1;
+        if adj0 > 999999999 {
+            let start0: u64 = st_get(st, 14);
+            if start0 + 64 > 134217728 { return runtime_err(st); };
+            let bits0: u64 = 9218868437227405312;
+            if neg != 0 { bits0 = bits0 + 9223372036854775807 + 1; };
+            let n0: i32 = num_fmt(bits0, OFFSET_PTR(strs_buf(st), start0));
+            st_set(st, 14, start0 + (n0 as u64));
+            st_set(st, 17, mark);
+            return 1;
+        };
+        if adj0 < 0 - 1147483646 {
+            if neg != 0 { strs_byte(st, 45); };
+            strs_byte(st, 48);
+            strs_byte(st, 69);
+            strs_byte(st, 45);
+            ser_i64_digits(st, 1147483646);
+            st_set(st, 17, mark);
+            return 1;
+        };
+    };
     if neg != 0 { strs_byte(st, 45); };
     if lead >= total {
-        // Zero: exponent decides fraction zeros (0, 0.0, 0.00...).
+        // Zero: exponent decides fraction zeros (0, 0.0, 0.00...) or the
+        // scientific 0E form outside [-6, 0].
         strs_byte(st, 48);
         let zexp: i64 = expv - fraclen;
-        if zexp < 0 {
+        if zexp > 999999999 { zexp = 999999999; };
+        if zexp < 0 - 1147483646 { zexp = 0 - 1147483646; };
+        if zexp > 0 {
+            strs_byte(st, 69);
+            strs_byte(st, 43);
+            ser_i64_digits(st, zexp);
+        };
+        if zexp < 0 - 6 {
+            strs_byte(st, 69);
+            strs_byte(st, 45);
+            ser_i64_digits(st, 0 - zexp);
+        };
+        if zexp < 0 && zexp >= 0 - 6 {
             strs_byte(st, 46);
             let z: i64 = 0 - zexp;
             let zi: i64 = 0;
@@ -5208,6 +5321,779 @@ fn collect_fail(st: ptr, outsel: u64, mark: u64) -> i32 {
     err_collect(st);
     list2_compact(st, mark, list_len(st, 2));
     return 0;
+}
+
+
+// ---- Step5 math/string/format builtins (muse 53701) ----
+
+fn s5_append_word(st: ptr, word: u64, wlen: u64) -> i32 {
+    let w: u64 = word;
+    let i: u64 = 0;
+    while i < wlen {
+        strs_byte(st, w % 256);
+        w = w / 256;
+        i = i + 1;
+    }
+    return 1;
+}
+
+// Render one join/csv/tsv/sh element as text (no quoting). shmode != 0
+// renders null as the word null; otherwise null renders empty. Caller
+// rejects array/object elements with its own error code first.
+fn s5_elem_text(st: ptr, v: u64, shmode: u64) -> i32 {
+    let t: u64 = node_get(st, v, 0);
+    if t == 4 {
+        strs_span(st, OFFSET_PTR(strs_buf(st), node_get(st, v, 1)), node_get(st, v, 2));
+        return 1;
+    };
+    if t == 3 { return ser_value(st, v); };
+    if t == 2 { return s5_append_word(st, 1702195828, 4); };
+    if t == 1 { return s5_append_word(st, 435728179558, 5); };
+    if shmode != 0 { return s5_append_word(st, 1819047278, 4); };
+    return 1;
+}
+
+fn s5_floor_node(st: ptr, val: u64, mode: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 3 {
+        if mode == 2 { runtime_err_msg(st, 36, t, 0); };
+        if mode != 2 { runtime_err_msg(st, 35, t, 0); };
+        return st_get(st, 35);
+    };
+    return make_computed(st, num_unop(mode as i32, num_bits_of(st, val)));
+}
+
+fn s5_case_node(st: ptr, val: u64, up: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 4 {
+        runtime_err_msg(st, 39, t, 0);
+        return st_get(st, 35);
+    };
+    let off: u64 = node_get(st, val, 1);
+    let n: u64 = node_get(st, val, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(sp, i);
+        if up == 0 && b >= 65 && b <= 90 { b = b + 32; };
+        if up != 0 && b >= 97 && b <= 122 { b = b - 32; };
+        strs_byte(st, b);
+        i = i + 1;
+    }
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, n, 0);
+}
+
+fn s5_explode_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 4 {
+        runtime_err_msg(st, 47, t, 0);
+        return st_get(st, 35);
+    };
+    let off: u64 = node_get(st, val, 1);
+    let n: u64 = node_get(st, val, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let cstart: u64 = st_get(st, 8);
+    let count: u64 = 0;
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(sp, i);
+        let cp: u64 = 65533;
+        let l: u64 = 1;
+        if b < 128 {
+            cp = b;
+        };
+        if b >= 194 && b < 224 && i + 1 < n {
+            let b2: u64 = AT_BYTE(sp, i + 1);
+            if b2 >= 128 && b2 < 192 {
+                cp = (b % 32) * 64 + (b2 % 64);
+                l = 2;
+            };
+        };
+        if b >= 224 && b < 240 && i + 2 < n {
+            let b2: u64 = AT_BYTE(sp, i + 1);
+            let b3: u64 = AT_BYTE(sp, i + 2);
+            if b2 >= 128 && b2 < 192 && b3 >= 128 && b3 < 192 {
+                cp = (b % 16) * 4096 + (b2 % 64) * 64 + (b3 % 64);
+                l = 3;
+            };
+        };
+        if b >= 240 && b < 245 && i + 3 < n {
+            let b2: u64 = AT_BYTE(sp, i + 1);
+            let b3: u64 = AT_BYTE(sp, i + 2);
+            let b4: u64 = AT_BYTE(sp, i + 3);
+            if b2 >= 128 && b2 < 192 && b3 >= 128 && b3 < 192 && b4 >= 128 && b4 < 192 {
+                cp = (b % 8) * 262144 + (b2 % 64) * 4096 + (b3 % 64) * 64 + (b4 % 64);
+                l = 4;
+            };
+        };
+        if cstart + count >= 4000000 {
+            runtime_err(st);
+            return st_get(st, 35);
+        };
+        sd64(childs_buf(st), cstart + count, make_computed(st, num_from_i64(cp as i64)));
+        count = count + 1;
+        i = i + l;
+    }
+    st_set(st, 8, cstart + count);
+    return node_new(st, 5, cstart, count, 0);
+}
+
+fn s5_implode_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 5 {
+        runtime_err_msg(st, 49, t, 0);
+        return st_get(st, 35);
+    };
+    let cstart: u64 = node_get(st, val, 1);
+    let count: u64 = node_get(st, val, 2);
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i < count {
+        let elem: u64 = ld64(childs_buf(st), cstart + i);
+        let et: u64 = node_get(st, elem, 0);
+        if et != 3 {
+            runtime_err_msg(st, 48, et, 0);
+            return st_get(st, 35);
+        };
+        let bits: u64 = num_bits_of(st, elem);
+        let cp: u64 = 65533;
+        if bits_is_nan(bits) == 0 {
+            let v: i64 = num_to_i64(bits);
+            if v >= 0 && v <= 1114111 && (v < 55296 || v > 57343) { cp = v as u64; };
+        };
+        utf8_encode_strs(st, cp);
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+        i = i + 1;
+    }
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_tojson_node(st: ptr, val: u64) -> u64 {
+    let start: u64 = st_get(st, 14);
+    ser_value(st, val);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_word_ci(sp: ptr, k: u64, j: u64, word: u64, wlen: u64) -> i32 {
+    if j - k != wlen { return 0; };
+    let w: u64 = word;
+    let i: u64 = 0;
+    while i < wlen {
+        let b: u64 = AT_BYTE(sp, k + i);
+        if b >= 65 && b <= 90 { b = b + 32; };
+        if b != w % 256 { return 0; };
+        w = w / 256;
+        i = i + 1;
+    }
+    return 1;
+}
+
+fn s5_tonumber_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t == 3 { return val; };
+    if t != 4 {
+        runtime_err_msg(st, 37, t, 0);
+        return st_get(st, 35);
+    };
+    let off: u64 = node_get(st, val, 1);
+    let n: u64 = node_get(st, val, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let i: u64 = 0;
+    let j: u64 = n;
+    while i < j && is_ws(AT_BYTE(sp, i)) != 0 { i = i + 1; }
+    while j > i && is_ws(AT_BYTE(sp, j - 1)) != 0 { j = j - 1; }
+    if i >= j {
+        runtime_err_msg(st, 38, 0, 0);
+        return st_get(st, 35);
+    };
+    let neg: u64 = 0;
+    let k: u64 = i;
+    if AT_BYTE(sp, k) == 43 { k = k + 1; };
+    if AT_BYTE(sp, k) == 45 {
+        neg = 1;
+        k = k + 1;
+    };
+    if s5_word_ci(sp, k, j, 6712937, 3) != 0 || s5_word_ci(sp, k, j, 8751735898823356009, 8) != 0 {
+        let bits: u64 = 9218868437227405312;
+        if neg != 0 { bits = bits + 9223372036854775807 + 1; };
+        return make_computed(st, bits);
+    };
+    if s5_word_ci(sp, k, j, 7233902, 3) != 0 {
+        return make_computed(st, 9221120237041090560);
+    };
+    let dstart: u64 = k;
+    let digits: u64 = 0;
+    while k < j && is_digit(AT_BYTE(sp, k)) != 0 {
+        k = k + 1;
+        digits = digits + 1;
+    }
+    if k < j && AT_BYTE(sp, k) == 46 {
+        k = k + 1;
+        while k < j && is_digit(AT_BYTE(sp, k)) != 0 {
+            k = k + 1;
+            digits = digits + 1;
+        }
+    };
+    if digits == 0 {
+        runtime_err_msg(st, 38, 0, 0);
+        return st_get(st, 35);
+    };
+    if k < j && (AT_BYTE(sp, k) == 101 || AT_BYTE(sp, k) == 69) {
+        k = k + 1;
+        if k < j && (AT_BYTE(sp, k) == 43 || AT_BYTE(sp, k) == 45) { k = k + 1; };
+        let edigits: u64 = 0;
+        while k < j && is_digit(AT_BYTE(sp, k)) != 0 {
+            k = k + 1;
+            edigits = edigits + 1;
+        }
+        if edigits == 0 {
+            runtime_err_msg(st, 38, 0, 0);
+            return st_get(st, 35);
+        };
+    };
+    if k != j {
+        runtime_err_msg(st, 38, 0, 0);
+        return st_get(st, 35);
+    };
+    let start: u64 = st_get(st, 14);
+    if neg != 0 { strs_byte(st, 45); };
+    strs_span(st, OFFSET_PTR(sp, dstart), j - dstart);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 3, start, st_get(st, 14), 2);
+}
+
+fn s5_fromjson_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 4 {
+        runtime_err_msg(st, 51, t, 0);
+        return st_get(st, 35);
+    };
+    let off: u64 = node_get(st, val, 1);
+    let n: u64 = node_get(st, val, 2);
+    let save52: u64 = st_get(st, 52);
+    let save1: u64 = st_get(st, 1);
+    let save2: u64 = st_get(st, 2);
+    let save36: u64 = st_get(st, 36);
+    let mark5: u64 = st_get(st, 5);
+    st_set(st, 52, strs_buf(st) as u64);
+    st_set(st, 1, off + n);
+    st_set(st, 2, off);
+    st_set(st, 36, 0);
+    let node: u64 = parse_value(st);
+    let ok: u64 = 1;
+    if st_get(st, 34) != 0 { ok = 0; };
+    if ok != 0 {
+        skip_ws(st);
+        if st_get(st, 2) != off + n { ok = 0; };
+    };
+    st_set(st, 52, save52);
+    st_set(st, 1, save1);
+    st_set(st, 2, save2);
+    st_set(st, 36, save36);
+    if ok == 0 {
+        st_set(st, 34, 0);
+        runtime_err_msg(st, 50, 0, 0);
+        return st_get(st, 35);
+    };
+    let i: u64 = mark5;
+    let nend: u64 = st_get(st, 5);
+    while i < nend {
+        if node_get(st, i, 0) == 3 && node_get(st, i, 3) == 0 {
+            sd64(nodes_buf(st), i * 4 + 3, 2);
+        };
+        i = i + 1;
+    }
+    return node;
+}
+
+fn s5_csvtsv_node(st: ptr, val: u64, is_tsv: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 5 {
+        runtime_err_msg(st, 53, t, 0);
+        return st_get(st, 35);
+    };
+    let cstart: u64 = node_get(st, val, 1);
+    let count: u64 = node_get(st, val, 2);
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i < count {
+        let elem: u64 = ld64(childs_buf(st), cstart + i);
+        let et: u64 = node_get(st, elem, 0);
+        if et == 5 || et == 6 {
+            runtime_err_msg(st, 52, et, 0);
+            return st_get(st, 35);
+        };
+        if i > 0 {
+            if is_tsv != 0 { strs_byte(st, 9); };
+            if is_tsv == 0 { strs_byte(st, 44); };
+        };
+        if et == 4 {
+            let eoff: u64 = node_get(st, elem, 1);
+            let en: u64 = node_get(st, elem, 2);
+            let esp: ptr = OFFSET_PTR(strs_buf(st), eoff);
+            if is_tsv == 0 { strs_byte(st, 34); };
+            let k: u64 = 0;
+            while k < en {
+                let b: u64 = AT_BYTE(esp, k);
+                if is_tsv == 0 && b == 34 { strs_byte(st, 34); };
+                if is_tsv != 0 && b == 92 { strs_byte(st, 92); };
+                if is_tsv != 0 && b == 9 {
+                    strs_byte(st, 92);
+                    b = 116;
+                };
+                if is_tsv != 0 && b == 10 {
+                    strs_byte(st, 92);
+                    b = 110;
+                };
+                if is_tsv != 0 && b == 13 {
+                    strs_byte(st, 92);
+                    b = 114;
+                };
+                strs_byte(st, b);
+                k = k + 1;
+            }
+            if is_tsv == 0 { strs_byte(st, 34); };
+        };
+        if et != 4 { s5_elem_text(st, elem, 0); };
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+        i = i + 1;
+    }
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_b64_char(v: u64) -> u64 {
+    if v < 26 { return 65 + v; };
+    if v < 52 { return 97 + v - 26; };
+    if v < 62 { return 48 + v - 52; };
+    if v == 62 { return 43; };
+    return 47;
+}
+
+fn s5_b64_val(b: u64) -> u64 {
+    if b >= 65 && b <= 90 { return b - 65; };
+    if b >= 97 && b <= 122 { return b - 71; };
+    if b >= 48 && b <= 57 { return b + 4; };
+    if b == 43 { return 62; };
+    if b == 47 { return 63; };
+    return 255;
+}
+
+fn s5_b64_node(st: ptr, val: u64) -> u64 {
+    let s: u64 = tostring_node(st, val);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let off: u64 = node_get(st, s, 1);
+    let n: u64 = node_get(st, s, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i + 3 <= n {
+        let b0: u64 = AT_BYTE(sp, i);
+        let b1: u64 = AT_BYTE(sp, i + 1);
+        let b2: u64 = AT_BYTE(sp, i + 2);
+        let b3: u64 = AT_BYTE(sp, i + 3);
+        strs_byte(st, s5_b64_char(b0 / 4));
+        strs_byte(st, s5_b64_char((b0 % 4) * 16 + b1 / 16));
+        strs_byte(st, s5_b64_char((b1 % 16) * 4 + b2 / 64));
+        strs_byte(st, s5_b64_char(b2 % 64));
+        i = i + 3;
+    }
+    if i < n {
+        let b0: u64 = AT_BYTE(sp, i);
+        strs_byte(st, s5_b64_char(b0 / 4));
+        if i + 1 < n {
+            let b1: u64 = AT_BYTE(sp, i + 1);
+            strs_byte(st, s5_b64_char((b0 % 4) * 16 + b1 / 16));
+            strs_byte(st, s5_b64_char((b1 % 16) * 4));
+            strs_byte(st, 61);
+        };
+        if i + 1 >= n {
+            strs_byte(st, s5_b64_char((b0 % 4) * 16));
+            strs_byte(st, 61);
+            strs_byte(st, 61);
+        };
+    };
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_b64d_node(st: ptr, val: u64) -> u64 {
+    let s: u64 = tostring_node(st, val);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let off: u64 = node_get(st, s, 1);
+    let n: u64 = node_get(st, s, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let dstart: u64 = st_get(st, 14);
+    let q: u64 = 0;
+    let v0: u64 = 0;
+    let v1: u64 = 0;
+    let v2: u64 = 0;
+    let stopped: u64 = 0;
+    let i: u64 = 0;
+    while i < n && stopped == 0 {
+        let b: u64 = AT_BYTE(sp, i);
+        if b == 61 {
+            if q == 1 {
+                runtime_err_msg(st, 55, 0, 0);
+                return st_get(st, 35);
+            };
+            if q == 2 { strs_byte(st, v0 * 4 + v1 / 16); };
+            if q == 3 {
+                strs_byte(st, v0 * 4 + v1 / 16);
+                strs_byte(st, (v1 % 16) * 16 + v2 / 4);
+            };
+            stopped = 1;
+        };
+        if b != 61 {
+            let v: u64 = s5_b64_val(b);
+            if v == 255 {
+                runtime_err_msg(st, 54, 0, 0);
+                return st_get(st, 35);
+            };
+            if q == 0 { v0 = v; };
+            if q == 1 { v1 = v; };
+            if q == 2 { v2 = v; };
+            q = q + 1;
+            if q == 4 {
+                strs_byte(st, v0 * 4 + v1 / 16);
+                strs_byte(st, (v1 % 16) * 16 + v2 / 4);
+                strs_byte(st, (v2 % 4) * 64 + v);
+                q = 0;
+            };
+        };
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+        i = i + 1;
+    }
+    if stopped == 0 {
+        if q == 1 {
+            runtime_err_msg(st, 55, 0, 0);
+            return st_get(st, 35);
+        };
+        if q == 2 { strs_byte(st, v0 * 4 + v1 / 16); };
+        if q == 3 {
+            strs_byte(st, v0 * 4 + v1 / 16);
+            strs_byte(st, (v1 % 16) * 16 + v2 / 4);
+        };
+    };
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let dend: u64 = st_get(st, 14);
+    let dsp: ptr = OFFSET_PTR(strs_buf(st), dstart);
+    let dn: u64 = dend - dstart;
+    let start: u64 = dend;
+    let k: u64 = 0;
+    while k < dn {
+        let b: u64 = AT_BYTE(dsp, k);
+        if b < 128 {
+            strs_byte(st, b);
+            k = k + 1;
+        };
+        if b >= 128 {
+            let need: u64 = 0;
+            let lo: u64 = 128;
+            let hi: u64 = 191;
+            if b >= 194 && b <= 223 { need = 2; };
+            if b == 224 {
+                need = 3;
+                lo = 160;
+            };
+            if b >= 225 && b <= 236 { need = 3; };
+            if b == 237 {
+                need = 3;
+                hi = 159;
+            };
+            if b >= 238 && b <= 239 { need = 3; };
+            if b == 240 {
+                need = 4;
+                lo = 144;
+            };
+            if b >= 241 && b <= 243 { need = 4; };
+            if b == 244 {
+                need = 4;
+                hi = 143;
+            };
+            let consumed: u64 = 1;
+            if need >= 2 && k + 1 < dn {
+                let b2: u64 = AT_BYTE(dsp, k + 1);
+                if b2 >= lo && b2 <= hi {
+                    consumed = 2;
+                    if need >= 3 && k + 2 < dn {
+                        let b3: u64 = AT_BYTE(dsp, k + 2);
+                        if b3 >= 128 && b3 <= 191 {
+                            consumed = 3;
+                            if need == 4 && k + 3 < dn {
+                                let b4: u64 = AT_BYTE(dsp, k + 3);
+                                if b4 >= 128 && b4 <= 191 { consumed = 4; };
+                            };
+                        };
+                    };
+                };
+            };
+            if need != 0 && consumed == need {
+                let m: u64 = 0;
+                while m < need {
+                    strs_byte(st, AT_BYTE(dsp, k + m));
+                    m = m + 1;
+                }
+                k = k + need;
+            };
+            if need == 0 || consumed != need {
+                strs_byte(st, 239);
+                strs_byte(st, 191);
+                strs_byte(st, 189);
+                k = k + consumed;
+            };
+        };
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+    }
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_hex_char(v: u64) -> u64 {
+    if v < 10 { return 48 + v; };
+    return 55 + v;
+}
+
+fn s5_uri_node(st: ptr, val: u64) -> u64 {
+    let s: u64 = tostring_node(st, val);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let off: u64 = node_get(st, s, 1);
+    let n: u64 = node_get(st, s, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(sp, i);
+        let keep: u64 = 0;
+        if b >= 65 && b <= 90 { keep = 1; };
+        if b >= 97 && b <= 122 { keep = 1; };
+        if b >= 48 && b <= 57 { keep = 1; };
+        if b == 126 || b == 46 || b == 45 || b == 95 { keep = 1; };
+        if keep != 0 { strs_byte(st, b); };
+        if keep == 0 {
+            strs_byte(st, 37);
+            strs_byte(st, s5_hex_char(b / 16));
+            strs_byte(st, s5_hex_char(b % 16));
+        };
+        i = i + 1;
+    }
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_html_node(st: ptr, val: u64) -> u64 {
+    let s: u64 = tostring_node(st, val);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    let off: u64 = node_get(st, s, 1);
+    let n: u64 = node_get(st, s, 2);
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i < n {
+        let b: u64 = AT_BYTE(sp, i);
+        if b == 38 { s5_append_word(st, 255289286950, 5); };
+        if b == 60 { s5_append_word(st, 997485606, 4); };
+        if b == 62 { s5_append_word(st, 997484326, 4); };
+        if b == 34 { s5_append_word(st, 65371272212774, 6); };
+        if b == 39 { s5_append_word(st, 65366976913702, 6); };
+        if b != 38 && b != 60 && b != 62 && b != 34 && b != 39 { strs_byte(st, b); };
+        i = i + 1;
+    }
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_sh_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    let count: u64 = 1;
+    let cstart: u64 = 0;
+    if t == 5 {
+        cstart = node_get(st, val, 1);
+        count = node_get(st, val, 2);
+    };
+    let start: u64 = st_get(st, 14);
+    let i: u64 = 0;
+    while i < count {
+        let elem: u64 = val;
+        if t == 5 { elem = ld64(childs_buf(st), cstart + i); };
+        let et: u64 = node_get(st, elem, 0);
+        if et == 5 || et == 6 {
+            runtime_err_msg(st, 56, et, 0);
+            return st_get(st, 35);
+        };
+        if i > 0 { strs_byte(st, 32); };
+        if et == 4 {
+            let eoff: u64 = node_get(st, elem, 1);
+            let en: u64 = node_get(st, elem, 2);
+            let esp: ptr = OFFSET_PTR(strs_buf(st), eoff);
+            strs_byte(st, 39);
+            let k: u64 = 0;
+            while k < en {
+                let b: u64 = AT_BYTE(esp, k);
+                if b == 39 {
+                    strs_byte(st, 39);
+                    strs_byte(st, 92);
+                    strs_byte(st, 39);
+                };
+                strs_byte(st, b);
+                k = k + 1;
+            }
+            strs_byte(st, 39);
+        };
+        if et != 4 { s5_elem_text(st, elem, 1); };
+        if st_get(st, 34) != 0 { return st_get(st, 35); };
+        i = i + 1;
+    }
+    return node_new(st, 4, start, st_get(st, 14) - start, 0);
+}
+
+fn s5_format_node(st: ptr, mode: u64, val: u64) -> u64 {
+    if mode == 0 { return tostring_node(st, val); };
+    if mode == 1 { return s5_tojson_node(st, val); };
+    if mode == 2 { return s5_csvtsv_node(st, val, 0); };
+    if mode == 3 { return s5_csvtsv_node(st, val, 1); };
+    if mode == 4 { return s5_b64_node(st, val); };
+    if mode == 5 { return s5_b64d_node(st, val); };
+    if mode == 6 { return s5_uri_node(st, val); };
+    if mode == 7 { return s5_html_node(st, val); };
+    return s5_sh_node(st, val);
+}
+
+fn eval_step5_zero(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    let mode: u64 = ast_get(st, ast, 2);
+    let nd: u64 = st_get(st, 35);
+    if kind == 98 { nd = s5_floor_node(st, val, mode); };
+    if kind == 99 { nd = tostring_node(st, val); };
+    if kind == 100 { nd = s5_tonumber_node(st, val); };
+    if kind == 101 { nd = s5_case_node(st, val, mode); };
+    if kind == 102 { nd = s5_explode_node(st, val); };
+    if kind == 103 { nd = s5_implode_node(st, val); };
+    if kind == 104 { nd = s5_tojson_node(st, val); };
+    if kind == 105 { nd = s5_fromjson_node(st, val); };
+    if kind == 106 { nd = s5_format_node(st, mode, val); };
+    if st_get(st, 34) != 0 { return 0; };
+    return list_push(st, outsel, nd);
+}
+
+fn s5_apply_arg(st: ptr, kind: u64, mode: u64, val: u64, arg: u64) -> u64 {
+    let at: u64 = node_get(st, arg, 0);
+    let vt: u64 = node_get(st, val, 0);
+    if kind == 107 {
+        if at != 4 {
+            runtime_err_msg(st, 40, 0, 0);
+            return st_get(st, 35);
+        };
+        if vt != 4 {
+            runtime_err_msg(st, 41, vt, 0);
+            return st_get(st, 35);
+        };
+        return str_split(st, val, arg);
+    };
+    if kind == 108 {
+        if at != 4 {
+            runtime_err_msg(st, 42, 0, 0);
+            return st_get(st, 35);
+        };
+        if vt != 5 && vt != 6 {
+            runtime_err_msg(st, 43, vt, 0);
+            return st_get(st, 35);
+        };
+        let soff: u64 = node_get(st, arg, 1);
+        let sn: u64 = node_get(st, arg, 2);
+        let start: u64 = st_get(st, 14);
+        let count: u64 = node_get(st, val, 2);
+        let cstart: u64 = node_get(st, val, 1);
+        let i: u64 = 0;
+        while i < count {
+            let elem: u64 = st_get(st, 35);
+            if vt == 5 { elem = ld64(childs_buf(st), cstart + i); };
+            if vt == 6 { elem = ld64(pairs_buf(st), (cstart + i) * 3 + 2); };
+            let et: u64 = node_get(st, elem, 0);
+            if et == 5 || et == 6 {
+                runtime_err_msg(st, 43, et, 0);
+                return st_get(st, 35);
+            };
+            if i > 0 { strs_span(st, OFFSET_PTR(strs_buf(st), soff), sn); };
+            s5_elem_text(st, elem, 0);
+            if st_get(st, 34) != 0 { return st_get(st, 35); };
+            i = i + 1;
+        }
+        return node_new(st, 4, start, st_get(st, 14) - start, 0);
+    };
+    if kind == 109 {
+        if at != 4 {
+            runtime_err_msg(st, 44, 0, 0);
+            return st_get(st, 35);
+        };
+        if vt != 4 {
+            runtime_err_msg(st, 45, vt, 0);
+            return st_get(st, 35);
+        };
+        let xoff: u64 = node_get(st, val, 1);
+        let xlen: u64 = node_get(st, val, 2);
+        let yoff: u64 = node_get(st, arg, 1);
+        let ylen: u64 = node_get(st, arg, 2);
+        if ylen > xlen { return bool_node(st, 0); };
+        let base: u64 = 0;
+        if mode != 0 { base = xlen - ylen; };
+        let eq: i32 = bytes_eq(OFFSET_PTR(strs_buf(st), xoff + base), OFFSET_PTR(strs_buf(st), yoff), ylen);
+        return bool_node(st, eq);
+    };
+    if at != 4 {
+        runtime_err_msg(st, 46, 0, 0);
+        return st_get(st, 35);
+    };
+    if vt != 4 { return val; };
+    let xoff2: u64 = node_get(st, val, 1);
+    let xlen2: u64 = node_get(st, val, 2);
+    let yoff2: u64 = node_get(st, arg, 1);
+    let ylen2: u64 = node_get(st, arg, 2);
+    if ylen2 > xlen2 { return val; };
+    if mode == 0 {
+        if bytes_eq(OFFSET_PTR(strs_buf(st), xoff2), OFFSET_PTR(strs_buf(st), yoff2), ylen2) != 0 {
+            return node_new(st, 4, xoff2 + ylen2, xlen2 - ylen2, 0);
+        };
+        return val;
+    };
+    if bytes_eq(OFFSET_PTR(strs_buf(st), xoff2 + xlen2 - ylen2), OFFSET_PTR(strs_buf(st), yoff2), ylen2) != 0 {
+        return node_new(st, 4, xoff2, xlen2 - ylen2, 0);
+    };
+    return val;
+}
+
+fn eval_step5_arg(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    let kind: u64 = ast_get(st, ast, 0);
+    let mode: u64 = ast_get(st, ast, 2);
+    let lp0: u64 = st_get(st, 54);
+    let mark: u64 = list_len(st, 2);
+    eval(st, ast_get(st, ast, 1), val, 2);
+    let end: u64 = list_len(st, 2);
+    if st_get(st, 34) != 0 { return collect_fail(st, outsel, mark); };
+    let rmark: u64 = list_len(st, 1);
+    let i: u64 = mark;
+    while i < end {
+        let arg: u64 = list_get(st, 2, i);
+        let nd: u64 = s5_apply_arg(st, kind, mode, val, arg);
+        if st_get(st, 34) != 0 {
+            collect_fail(st, outsel, mark);
+            list_set_len(st, 1, lp0);
+            st_set(st, 54, lp0);
+            st_set(st, 55, lp0);
+            st_set(st, 53, 2);
+            return 0;
+        };
+        if list_push(st, 1, nd) == 0 {
+            list2_compact(st, mark, end);
+            list_set_len(st, 1, rmark);
+            return 0;
+        };
+        i = i + 1;
+    }
+    let r: i32 = transfer1(st, rmark, outsel);
+    list2_compact(st, mark, end);
+    return r;
 }
 
 fn eval_type_name(st: ptr, val: u64, outsel: u64) -> i32 {
@@ -7522,6 +8408,8 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         return 1;
     };
     if kind >= 94 && kind <= 97 { return eval_assignlike(st, ast, val, outsel); };
+    if kind >= 98 && kind <= 106 { return eval_step5_zero(st, ast, val, outsel); };
+    if kind >= 107 && kind <= 110 { return eval_step5_arg(st, ast, val, outsel); };
     if kind >= 13 && kind <= 17 { return eval_literal(st, ast, outsel); };
     return runtime_err(st);
 }
@@ -7635,7 +8523,10 @@ fn print_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
             p = p + 1;
         };
         while p < aend && is_digit(AT_BYTE(base, p)) != 0 {
-            expv = expv * 10 + ((AT_BYTE(base, p) - 48) as i64);
+            if expv < 2147483648 {
+                expv = expv * 10 + ((AT_BYTE(base, p) - 48) as i64);
+                if expv > 2147483648 { expv = 2147483648; };
+            };
             p = p + 1;
         }
         if eneg != 0 { expv = 0 - expv; };
@@ -7656,12 +8547,48 @@ fn print_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
     let lead: u64 = 0;
     while lead < total && scratch_get(st, mark + lead) == 48 { lead = lead + 1; }
     let fraclen: i64 = (frac_end - frac_start) as i64;
+    // bjq decNumber range, mirroring ser_number.
+    if lead < total {
+        let prec0: u64 = total - lead;
+        let adj0: i64 = expv - fraclen + (prec0 as i64) - 1;
+        if adj0 > 999999999 {
+            let bits0: u64 = 9218868437227405312;
+            if neg != 0 { bits0 = bits0 + 9223372036854775807 + 1; };
+            let dst0: ptr = OFFSET_PTR(strs_buf(st), st_get(st, 14));
+            let n0: i32 = num_fmt(bits0, dst0);
+            out_bytes(st, dst0, n0 as u64);
+            st_set(st, 17, mark);
+            return 0;
+        };
+        if adj0 < 0 - 1147483646 {
+            if neg != 0 { out_byte(st, 45); };
+            out_byte(st, 48);
+            out_byte(st, 69);
+            out_byte(st, 45);
+            print_i64_digits(st, 1147483646);
+            st_set(st, 17, mark);
+            return 0;
+        };
+    };
     if neg != 0 { out_byte(st, 45); };
     if lead >= total {
-        // Zero: exponent decides fraction zeros (0, 0.0, 0.00...).
+        // Zero: exponent decides fraction zeros (0, 0.0, 0.00...) or the
+        // scientific 0E form outside [-6, 0].
         out_byte(st, 48);
         let zexp: i64 = expv - fraclen;
-        if zexp < 0 {
+        if zexp > 999999999 { zexp = 999999999; };
+        if zexp < 0 - 1147483646 { zexp = 0 - 1147483646; };
+        if zexp > 0 {
+            out_byte(st, 69);
+            out_byte(st, 43);
+            print_i64_digits(st, zexp);
+        };
+        if zexp < 0 - 6 {
+            out_byte(st, 69);
+            out_byte(st, 45);
+            print_i64_digits(st, 0 - zexp);
+        };
+        if zexp < 0 && zexp >= 0 - 6 {
             out_byte(st, 46);
             let z: i64 = 0 - zexp;
             let zi: i64 = 0;

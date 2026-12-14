@@ -137,6 +137,56 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
     case 32: PUTS("Cannot slice this value"); break;
     case 33: PUTS("A slice of an array can only be assigned another array"); break;
     case 34: PUTS("Cannot index with a value that is neither a string nor a number"); break;
+    case 35:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no floor");
+        break;
+    case 36:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no rounding");
+        break;
+    case 37:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" is not a number");
+        break;
+    case 38: PUTS("a string that is not a number"); break;
+    case 39:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no ASCII case");
+        break;
+    case 40: PUTS("split input and separator must be strings"); break;
+    case 41:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be split");
+        break;
+    case 42: PUTS("join separator must be a string"); break;
+    case 43:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be joined");
+        break;
+    case 44: PUTS("startswith/endswith requires string inputs"); break;
+    case 45:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no prefix");
+        break;
+    case 46: PUTS("ltrimstr/rtrimstr needs a string"); break;
+    case 47:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be exploded");
+        break;
+    case 48:
+        PUTS("implode needs numbers, not "); PUTS(err_type_article(t1)); PUTS(err_type_name(t1));
+        break;
+    case 49:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be imploded");
+        break;
+    case 50: PUTS("invalid JSON in fromjson"); break;
+    case 51:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be parsed as JSON");
+        break;
+    case 52:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" is not valid in a csv row");
+        break;
+    case 53:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" cannot be csv-formatted, only array");
+        break;
+    case 54: PUTS("string is not valid base64 data"); break;
+    case 55: PUTS("trailing base64 byte found"); break;
+    case 56:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" can not be escaped for shell");
+        break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
 #undef PUTS
@@ -225,6 +275,7 @@ struct decnum {
     unsigned long intlen; /* int part length */
     long exp10;           /* value = D * 10^exp10, D = stripped digits */
     int zero;
+    int inf;
 };
 
 static int dec_digit_at(const struct decnum *d, unsigned long k)
@@ -260,7 +311,10 @@ static void dec_parse(const char *s, unsigned long len, struct decnum *d)
         if (p < len && s[p] == '-') { eneg = 1; p++; }
         long e = 0;
         while (p < len && s[p] >= '0' && s[p] <= '9') {
-            if (e < 100000000L) e = e * 10 + (s[p] - '0');
+            if (e < 2147483648L) {
+                e = e * 10 + (s[p] - '0');
+                if (e > 2147483648L) e = 2147483648L;
+            }
             p++;
         }
         expv = eneg ? -e : e;
@@ -278,6 +332,12 @@ static void dec_parse(const char *s, unsigned long len, struct decnum *d)
     d->zero = d->lead >= total;
     d->ndig = total - d->lead;
     d->exp10 = expv - (long)fraclen;
+    d->inf = 0;
+    if (!d->zero) {
+        long adj = d->exp10 + (long)d->ndig - 1;
+        if (adj > 999999999L) d->inf = 1;
+        if (adj < -1147483646L) d->zero = 1;
+    }
 }
 
 int cmp_number(const char *a, unsigned long alen, const char *b, unsigned long blen)
@@ -288,6 +348,9 @@ int cmp_number(const char *a, unsigned long alen, const char *b, unsigned long b
     if (x.zero && y.zero) return 0;
     if (x.zero) return y.neg ? 1 : -1;
     if (y.zero) return x.neg ? -1 : 1;
+    if (x.inf && y.inf) return x.neg == y.neg ? 0 : (x.neg ? -1 : 1);
+    if (x.inf) return x.neg ? -1 : 1;
+    if (y.inf) return y.neg ? 1 : -1;
     if (x.neg != y.neg) return x.neg ? -1 : 1;
     long ax = x.exp10 + (long)x.ndig;
     long ay = y.exp10 + (long)y.ndig;
@@ -448,6 +511,17 @@ long long num_to_i64(unsigned long bits)
 unsigned long num_from_i64(long long v)
 {
     return double_to_bits((double)v);
+}
+
+/* op: 0 floor, 1 ceil, 2 round (half away from zero, C round). */
+unsigned long num_unop(int op, unsigned long bits)
+{
+    double x = bits_to_double(bits);
+    double r = x;
+    if (op == 0) r = floor(x);
+    else if (op == 1) r = ceil(x);
+    else if (op == 2) r = round(x);
+    return double_to_bits(r);
 }
 
 /* jq % : integer modulo on int64-truncated operands. Caller pre-checks
