@@ -22,7 +22,12 @@ CELLS = [
     ("changed",      ["--changed-within", "1d", "needle"]),
     ("follow",       ["-L", "needle"]),
     ("exec-echo",    ["-x", "echo", "needle"]),
-    ("count",        ["--count", "needle"]),
+    ("quiet",        ["-q", "needle"]),
+    ("prune-type",   ["--prune", "-t", "d", "skipme"]),
+    ("prune-fullpath", ["--prune", "-p", "skipme/inner"]),
+    ("prune-glob",   ["-g", "--prune", "skip*"]),
+    ("pattern-multi", ["needle", "txt"]),
+    ("noignore",     ["--no-ignore", "needle"]),
 ]
 
 def run_once(binpath, args, cwd):
