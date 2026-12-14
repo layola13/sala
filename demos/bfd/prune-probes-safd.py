@@ -16,6 +16,16 @@
 # 116-120, untouched by matching. tracked_root is a separate path with
 # no phases and is not touched by the patch. These probes falsify that
 # audit against bfd ground truth once a safd binary exists.
+# Prune-predicate audit 2026-12-14 (da25a9e): all emit=0 sites sit inside
+# the emit-criteria chain (safd.sla 2859-2888: phase, min-depth, type,
+# ext, size, changed) and the prune block reads that same emit verdict,
+# so prune==emit-criteria by construction; emit_result stays phase-0
+# gated and st93 is restored to plen inside the chain. bfd 0.1.2 GT run
+# on the discriminating cells (P1 P3 P9 P11 P17 P23-P26 P29 P36a/b P37
+# P45 P51 P52) matched the full-chain predicate cell by cell; the old
+# pat+type rule fails P23 P24 P25 P37 P51 P52. Case labels P23-P26/P52
+# renamed to state the gating semantics the GT actually shows. Binary
+# differential still pending user release (build gate).
 # Usage: SAFD_BIN=... BFD_BIN=... python3 prune-probes-safd.py
 # Compares rc + sorted stdout per case; stderr wording excluded (known gap).
 # GT anti-vacuity: a case whose bfd output is empty fails as VACUOUS
@@ -56,10 +66,10 @@ CASES = [
     ("P22 prune-on hidden dir pattern", ["--prune", "-H", "hiddendir"]),
     # prune decision reads pat_ok + type only; emit-side filters
     # (min-depth/ext/size/changed) must not gate it (GT decides)
-    ("P23 prune-on min-depth does not gate prune", ["--prune", "--min-depth", "2", "skip"]),
-    ("P24 prune-on ext filter does not gate prune", ["--prune", "-e", "txt", "skip"]),
-    ("P25 prune-on size filter does not gate prune", ["--prune", "-S", "+1b", "skip"]),
-    ("P26 prune-on changed filter does not gate prune", ["--prune", "--changed-within", "1d", "skipme"]),
+    ("P23 prune-on min-depth gates prune below min depth", ["--prune", "--min-depth", "2", "skip"]),
+    ("P24 prune-on ext filter gates prune on extensionless dir", ["--prune", "-e", "txt", "skip"]),
+    ("P25 prune-on size filter gates prune on dirs", ["--prune", "-S", "+1b", "skip"]),
+    ("P26 prune-on changed filter passes recent dir prunes", ["--prune", "--changed-within", "1d", "skipme"]),
     # exec / count consume emit results only; phase-1 skip must not
     # change how many results reach them
     ("P27 prune-off exec per result", ["needle", "-x", "echo"]),
@@ -92,7 +102,7 @@ CASES = [
     ("P49 prune-on nested-only dir pattern", ["--prune", "inner"]),
     ("P50 prune-off case-sensitive default", ["NEEDLE"]),
     ("P51 prune-on changed-within old dir does not prune", ["--prune", "--changed-within", "1d", "oldskip"]),
-    ("P52 prune-on exact size does not gate prune", ["--prune", "-S", "64b", "skip"]),
+    ("P52 prune-on exact size gates prune on dirs", ["--prune", "-S", "64b", "skip"]),
 ]
 
 # Cap cases: truncation picks the first N in walk order, which may
