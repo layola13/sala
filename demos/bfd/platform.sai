@@ -30,6 +30,19 @@
 @extern local_midnight_epoch(year: i64, month: i64, day: i64) -> i64
 @extern datetime_epoch(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64, offset_sec: i64, has_offset: i32) -> i64
 @extern cpu_count() -> u64
+@extern prop_find(key: ptr, len: u64) -> i64
+@extern prop_count(idx: i64) -> i64
+@extern prop_lo(idx: i64, i: i64) -> i64
+@extern prop_hi(idx: i64, i: i64) -> i64
+@extern script_find(key: ptr, len: u64) -> i64
+@extern script_count(idx: i64, scx: i64) -> i64
+@extern script_lo(idx: i64, scx: i64, i: i64) -> i64
+@extern script_hi(idx: i64, scx: i64, i: i64) -> i64
+@extern age_find(key: ptr, len: u64) -> i64
+@extern age_count(idx: i64) -> i64
+@extern age_lo(idx: i64, i: i64) -> i64
+@extern age_hi(idx: i64, i: i64) -> i64
+@extern fold_lookup(cp: i64) -> i64
 @extern thread_spawn_worker(ctx: ptr) -> ptr
 @extern thread_join(handle: ptr) -> void
 @extern mutex_new() -> ptr

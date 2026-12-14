@@ -229,6 +229,60 @@ static const char *const LITERALS[] = {
     "too many levels of symbolic links\n",                              /* 141 */
     "os error ",                                                         /* 142 */
     "\n",                                                               /* 143 */
+    "",                                                                  /* 144 */
+    "",                                                                  /* 145 */
+    "",                                                                  /* 146 */
+    "",                                                                  /* 147 */
+    "",                                                                  /* 148 */
+    "",                                                                  /* 149 */
+    "regex: ",                                                           /* 150 */
+    " (bytes ",                                                          /* 151 */
+    "..",                                                                /* 152 */
+    ")\n",                                                              /* 153 */
+    "a path, pattern, or ignore file is not UTF-8\n",                    /* 154 */
+    "",                                                                  /* 155 */
+    "",                                                                  /* 156 */
+    "",                                                                  /* 157 */
+    "",                                                                  /* 158 */
+    "",                                                                  /* 159 */
+    "an unclosed character class",                                       /* 160 */
+    "an unknown escape",                                                 /* 161 */
+    "a group needs `)`",                                                 /* 162 */
+    "an unmatched `)`",                                                  /* 163 */
+    "a class range needs one scalar on each side, in order",             /* 164 */
+    "a repetition has nothing before it to repeat",                      /* 165 */
+    "a repetition bound has nothing before it to repeat",                /* 166 */
+    "a repetition bound ends before it starts",                          /* 167 */
+    "a repetition bound needs `}`",                                      /* 168 */
+    "a repetition bound needs a number",                                 /* 169 */
+    "`(?=...)` is refused; only `(?!X)` with one symbol",                /* 170 */
+    "lookbehind is refused",                                             /* 171 */
+    "only `i`, `m`, `s`, `u`, `x` and `U` are flags here",               /* 172 */
+    "an unknown group prefix is refused",                                /* 173 */
+    "only `(?P<name>...)` is supported here",                            /* 174 */
+    "a property needs `}`",                                              /* 175 */
+    "an assertion may name one class or scalar, no more",                /* 176 */
+    "a repetition is unrolled and may span at most 1024",                /* 177 */
+    "hex escape needs more hexadecimal digits",                          /* 178 */
+    "hex escape contains a non-hex character",                           /* 179 */
+    "hex escape names a scalar past U+10FFFF",                           /* 180 */
+    "braced hex escape needs one or more hexadecimal digits",            /* 181 */
+    "hex escape names a UTF-16 surrogate",                               /* 182 */
+    "no Unicode property or script is called that",                      /* 183 */
+    "unknown POSIX character class",                                     /* 184 */
+    "this escape is refused; only classes, `$` and `(?!X)` are read",    /* 185 */
+    "dangling flag negation `-`",                                        /* 186 */
+    "a capture group name may not be empty",                             /* 187 */
+    "a capture group name must match [A-Za-z_][A-Za-z0-9_]*",           /* 188 */
+    "a capture group name needs `>`",                                    /* 189 */
+    "duplicate capture group name",                                      /* 190 */
+    "the pattern exceeds the 16384 node budget",                         /* 191 */
+    "the pattern needs more than 16384 NFA nodes",                       /* 192 */
+    "the pattern asks for more compile work than the budget allows",     /* 193 */
+    "Unicode property escape is not allowed under `(?-u)`",              /* 194 */
+    "a property is a single letter or `{name}`",                         /* 195 */
+    "flag negation `-` may appear only once",                            /* 196 */
+    "alphabetic",                                                        /* 197 */
 };
 
 const char *lit(int id)

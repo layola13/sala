@@ -281,24 +281,25 @@ fn fold_byte(b: u64) -> u64 {
 // Greek and Cyrillic ranges; identity elsewhere.
 fn fold_cp(cp: u64) -> u64 {
     if cp >= 65 && cp <= 90 { return cp + 32; };
-    if cp >= 192 && cp <= 222 && cp != 215 { return cp + 32; };
-    if cp == 376 { return 255; };
-    if cp >= 913 && cp <= 929 { return cp + 32; };
-    if cp >= 931 && cp <= 939 { return cp + 32; };
-    if cp >= 1024 && cp <= 1039 { return cp + 80; };
-    if cp >= 1040 && cp <= 1071 { return cp + 32; };
     return cp;
 }
 
 fn raise_cp(cp: u64) -> u64 {
     if cp >= 97 && cp <= 122 { return cp - 32; };
-    if cp >= 224 && cp <= 254 && cp != 247 { return cp - 32; };
-    if cp == 255 { return 376; };
-    if cp >= 945 && cp <= 961 { return cp - 32; };
-    if cp >= 963 && cp <= 971 { return cp - 32; };
-    if cp >= 1104 && cp <= 1119 { return cp - 80; };
-    if cp >= 1072 && cp <= 1103 { return cp - 32; };
     return cp;
+}
+
+fn fold_uni(cp: u64) -> u64 {
+    if cp > 1114111 { return cp; };
+    return fold_lookup(cp as i64) as u64;
+}
+
+// Literal fold flavor: 0 none, 1 Unicode simple fold (smart case),
+// 2 ASCII fold (explicit (?i)).
+fn rp_fold_flavor(st: ptr) -> u64 {
+    if rp_flag(st, 1) == 0 { return 0; };
+    if rp_flag(st, 64) != 0 { return 1; };
+    return 2;
 }
 
 fn is_word_cp(cp: u64) -> i32 {
@@ -321,6 +322,7 @@ fn decode_cp(st: ptr, p: ptr, n: u64, pos: u64) -> i32 {
     st_set(st, 91, b0);
     st_set(st, 92, 1);
     if b0 < 128 { return 0; };
+    st_set(st, 91, 1114112 + b0);
     let need: u64 = 0;
     let cp: u64 = 0;
     let minv: u64 = 0;
@@ -348,6 +350,8 @@ fn decode_cp(st: ptr, p: ptr, n: u64, pos: u64) -> i32 {
 
 // Decode a whole span into cps_buf/cpbyte_buf. Returns cp count.
 fn decode_text(st: ptr, p: ptr, n: u64) -> u64 {
+    st_set(st, 156, p as u64);
+    st_set(st, 157, n);
     let pos: u64 = 0;
     let cnt: u64 = 0;
     while pos < n {
@@ -463,7 +467,7 @@ fn parse_number_span(st: ptr, p: ptr, n: u64, pos_in: u64) -> u64 {
 
 fn ast_new(st: ptr, kind: u64, a: u64, b: u64, c: u64) -> u64 {
     let len: u64 = st_get(st, 100);
-    if len >= 32768 { st_set(st, 72, 1); return 0; };
+    if len >= 32768 { rp_err(st, 191, 0, st_get(st, 97)); return 0; };
     sd64(ast_buf(st), len * 4, kind);
     sd64(ast_buf(st), len * 4 + 1, a);
     sd64(ast_buf(st), len * 4 + 2, b);
@@ -478,7 +482,7 @@ fn ast_get(st: ptr, idx: u64, field: u64) -> u64 {
 
 fn class_new(st: ptr, negated: u64, fold: u64) -> u64 {
     let id: u64 = st_get(st, 48);
-    if id >= 4096 { st_set(st, 72, 1); return 0; };
+    if id >= 4096 { rp_err(st, 191, 0, st_get(st, 97)); return 0; };
     sd64(classes_buf(st), id * 3, st_get(st, 49));
     sd64(classes_buf(st), id * 3 + 1, 0);
     sd64(classes_buf(st), id * 3 + 2, negated + fold * 2);
@@ -487,8 +491,16 @@ fn class_new(st: ptr, negated: u64, fold: u64) -> u64 {
 }
 
 fn class_add_range(st: ptr, id: u64, lo: u64, hi: u64) -> i32 {
+    if st_get(st, 155) != 0 {
+        let scnt: u64 = st_get(st, 154);
+        if scnt >= 32768 { rp_err(st, 191, 0, st_get(st, 97)); return 0; };
+        sd64(ranges_buf(st), (32768 + scnt) * 2, lo);
+        sd64(ranges_buf(st), (32768 + scnt) * 2 + 1, hi);
+        st_set(st, 154, scnt + 1);
+        return 0;
+    };
     let rlen: u64 = st_get(st, 49);
-    if rlen >= 65536 { st_set(st, 72, 1); return 0; };
+    if rlen >= 32768 { rp_err(st, 191, 0, st_get(st, 97)); return 0; };
     sd64(ranges_buf(st), rlen * 2, lo);
     sd64(ranges_buf(st), rlen * 2 + 1, hi);
     st_set(st, 49, rlen + 1);
@@ -516,6 +528,7 @@ fn class_add_posix(st: ptr, id: u64, p: ptr, n: u64) -> i32 {
 }
 
 fn class_matches(st: ptr, id: u64, cp: u64) -> i32 {
+    if cp > 1114111 { return 0; };
     let start: u64 = ld64(classes_buf(st), id * 3);
     let count: u64 = ld64(classes_buf(st), id * 3 + 1);
     let flags: u64 = ld64(classes_buf(st), id * 3 + 2);
@@ -563,6 +576,18 @@ fn rp_flag(st: ptr, bit: u64) -> i32 {
     return 0;
 }
 
+// Record a regex compile error: reason literal in slot 144, byte span
+// in slots 145/146. First error wins.
+fn rp_err(st: ptr, lit: u64, s: u64, e: u64) -> i32 {
+    st_set(st, 72, 1);
+    if st_get(st, 144) == 0 {
+        st_set(st, 144, lit);
+        st_set(st, 145, s);
+        st_set(st, 146, e);
+    };
+    return 0;
+}
+
 fn rp_set_flag(st: ptr, bit: u64, on: i32) -> i32 {
     if on != 0 && rp_flag(st, bit) == 0 { st_set(st, 99, st_get(st, 99) + bit); };
     if on == 0 && rp_flag(st, bit) != 0 { st_set(st, 99, st_get(st, 99) - bit); };
@@ -592,34 +617,206 @@ fn hex_digit(b: u64) -> i64 {
     return -1;
 }
 
+// Add the complement (over 0..0x10FFFF) of the scratch ranges
+// (slot 154 count, pairs at ranges_buf offset 32768) to dst.
+// Scratch ranges must be stored ascending and disjoint.
+fn class_add_complement(st: ptr, dst: u64) -> i32 {
+    let count: u64 = st_get(st, 154);
+    let prev: u64 = 0;
+    let i: u64 = 0;
+    while i < count {
+        let lo: u64 = ld64(ranges_buf(st), (32768 + i) * 2);
+        let hi: u64 = ld64(ranges_buf(st), (32768 + i) * 2 + 1);
+        if lo > prev { class_add_range(st, dst, prev, lo - 1); };
+        if hi + 1 > prev { prev = hi + 1; };
+        i = i + 1;
+    }
+    if prev <= 1114111 { class_add_range(st, dst, prev, 1114111); };
+    return 0;
+}
+
+// Add ranges from a Unicode table to a class. kind: 0 prop, 1 script
+// (scx flag), 2 age. When neg is set, adds the complement instead.
+fn class_add_unicode(st: ptr, id: u64, kind: u64, idx: i64, scx: i64, neg: i32) -> i32 {
+    let dst: u64 = id;
+    if neg != 0 { st_set(st, 154, 0); st_set(st, 155, 1); };
+    let cnt: i64 = 0;
+    if kind == 0 { cnt = prop_count(idx); };
+    if kind == 1 { cnt = script_count(idx, scx); };
+    if kind == 2 { cnt = age_count(idx); };
+    let i: i64 = 0;
+    while i < cnt {
+        let lo: i64 = 0;
+        let hi: i64 = 0;
+        if kind == 0 { lo = prop_lo(idx, i); hi = prop_hi(idx, i); };
+        if kind == 1 { lo = script_lo(idx, scx, i); hi = script_hi(idx, scx, i); };
+        if kind == 2 { lo = age_lo(idx, i); hi = age_hi(idx, i); };
+        class_add_range(st, dst, lo as u64, hi as u64);
+        i = i + 1;
+    }
+    if neg != 0 { st_set(st, 155, 0); class_add_complement(st, id); };
+    return 0;
+}
+
+// Normalize a property name span from the pattern into tmp_buf at dst:
+// lowercase, drop '-', '_' and ' '. Returns normalized length.
+fn rp_norm(st: ptr, start: u64, len: u64, dst: u64) -> u64 {
+    let out: u64 = 0;
+    let i: u64 = 0;
+    while i < len {
+        let b: u64 = AT_BYTE(rp_ptr(st), start + i);
+        if b != 45 && b != 95 && b != 32 {
+            let c: u64 = b;
+            if c >= 65 && c <= 90 { c = c + 32; };
+            let dsti: u64 = dst + out;
+            SET_BYTE(tmp_buf(st), dsti, c);
+            out = out + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn tmp_word_eq(st: ptr, off: u64, len: u64, word: u64, wlen: u64) -> i32 {
+    if len != wlen { return 0; };
+    let w: u64 = word;
+    let i: u64 = 0;
+    while i < wlen {
+        let want: u64 = w % 256;
+        if AT_BYTE(tmp_buf(st), off + i) != want { return 0; };
+        w = w / 256;
+        i = i + 1;
+    }
+    return 1;
+}
+
+// Resolve a \p name. On success returns 1 with kind in slot 151
+// (0 prop, 1 script, 2 age), table index in slot 152, scx in 153.
+fn rp_prop_lookup(st: ptr, ns: u64, nl: u64, esc_s: u64, esc_e: u64) -> i32 {
+    // gc codes are case-sensitive and ASCII-only here
+    let gc: i32 = 0;
+    if nl == 1 {
+        let b0: u64 = AT_BYTE(rp_ptr(st), ns);
+        if b0 == 76 || b0 == 78 { gc = 1; };
+    };
+    if nl == 2 {
+        let c0: u64 = AT_BYTE(rp_ptr(st), ns);
+        let c1: u64 = AT_BYTE(rp_ptr(st), ns + 1);
+        if c0 == 76 && (c1 == 117 || c1 == 108) { gc = 1; };
+        if c0 == 78 && c1 == 100 { gc = 1; };
+    };
+    if gc != 0 {
+        SET_BYTE(tmp_buf(st), 30000, 103);
+        SET_BYTE(tmp_buf(st), 30001, 99);
+        SET_BYTE(tmp_buf(st), 30002, 58);
+        let gi: u64 = 0;
+        while gi < nl {
+            let dsti: u64 = 30003 + gi;
+            let srci: u64 = ns + gi;
+            let bv: u64 = AT_BYTE(rp_ptr(st), srci);
+            SET_BYTE(tmp_buf(st), dsti, bv);
+            gi = gi + 1;
+        }
+        let kp: ptr = OFFSET_PTR(tmp_buf(st), 30000);
+        let gidx: i64 = prop_find(kp, 3 + nl);
+        st_set(st, 151, 0);
+        st_set(st, 152, gidx as u64);
+        st_set(st, 153, 0);
+        return 1;
+    };
+    // key=value / key:value forms
+    let sep: u64 = nl;
+    let i: u64 = 0;
+    while i < nl {
+        let b: u64 = AT_BYTE(rp_ptr(st), ns + i);
+        if b == 61 || b == 58 { sep = i; break; };
+        i = i + 1;
+    }
+    if sep < nl {
+        let sklen: u64 = rp_norm(st, ns, sep, 30000);
+        let vlen: u64 = rp_norm(st, ns + sep + 1, nl - sep - 1, 31000);
+        let scx: i64 = -1;
+        if tmp_word_eq(st, 30000, sklen, 25459, 2) != 0 { scx = 0; };
+        if tmp_word_eq(st, 30000, sklen, 128026154263411, 6) != 0 { scx = 0; };
+        if tmp_word_eq(st, 30000, sklen, 7889779, 3) != 0 { scx = 1; };
+        if sklen == 16 && tmp_word_eq(st, 30000, 8, 8675468283353391987, 8) != 0 && tmp_word_eq(st, 30008, 8, 8317708060498748788, 8) != 0 { scx = 1; };
+        if scx >= 0 {
+            let vp: ptr = OFFSET_PTR(tmp_buf(st), 31000);
+            let sidx: i64 = script_find(vp, vlen);
+            if sidx < 0 { rp_err(st, 183, esc_s, esc_e); return 0; };
+            st_set(st, 151, 1);
+            st_set(st, 152, sidx as u64);
+            st_set(st, 153, scx as u64);
+            return 1;
+        };
+        if tmp_word_eq(st, 30000, sklen, 6645601, 3) != 0 {
+            let ap: ptr = OFFSET_PTR(tmp_buf(st), 31000);
+            let aidx: i64 = age_find(ap, vlen);
+            if aidx < 0 { rp_err(st, 183, esc_s, esc_e); return 0; };
+            st_set(st, 151, 2);
+            st_set(st, 152, aidx as u64);
+            st_set(st, 153, 0);
+            return 1;
+        };
+        rp_err(st, 183, esc_s, esc_e);
+        return 0;
+    };
+    let klen: u64 = rp_norm(st, ns, nl, 30000);
+    let koff: u64 = 30000;
+    if klen > 2 && AT_BYTE(tmp_buf(st), 30000) == 105 && AT_BYTE(tmp_buf(st), 30001) == 115 {
+        koff = 30002;
+        klen = klen - 2;
+    };
+    let pp: ptr = OFFSET_PTR(tmp_buf(st), koff);
+    let pidx: i64 = prop_find(pp, klen);
+    if pidx >= 0 {
+        st_set(st, 151, 0);
+        st_set(st, 152, pidx as u64);
+        st_set(st, 153, 0);
+        return 1;
+    };
+    pidx = script_find(pp, klen);
+    if pidx >= 0 {
+        st_set(st, 151, 1);
+        st_set(st, 152, pidx as u64);
+        st_set(st, 153, 0);
+        return 1;
+    };
+    rp_err(st, 183, esc_s, esc_e);
+    return 0;
+}
+
 // Parse an escape body (backslash already consumed). Kinds in slot 93:
 // 0 char (cp in slot 94), 1 class ranges added to class in slot 95,
 // 2 assert word_b, 3 assert not_word_b, 4 assert start_text,
 // 5 assert end_text. Returns 1 on success.
 fn rp_escape(st: ptr, in_class: i32) -> i32 {
+    let esc_s: u64 = st_get(st, 96) - 1;
     let pos: u64 = st_get(st, 96);
     let n: u64 = st_get(st, 97);
-    if pos >= n { st_set(st, 72, 1); return 0; };
+    if pos >= n { rp_err(st, 161, esc_s, n); return 0; };
     let b: u64 = AT_BYTE(rp_ptr(st), pos);
-    st_set(st, 96, pos + 1);
+    pos = pos + 1;
     st_set(st, 93, 0);
-    if b == 110 { st_set(st, 94, 10); return 1; };
-    if b == 114 { st_set(st, 94, 13); return 1; };
-    if b == 116 { st_set(st, 94, 9); return 1; };
-    if b == 102 { st_set(st, 94, 12); return 1; };
-    if b == 118 { st_set(st, 94, 11); return 1; };
-    if b == 97 { st_set(st, 94, 7); return 1; };
-    if b == 48 { st_set(st, 94, 0); return 1; };
+    if b == 110 { st_set(st, 96, pos); st_set(st, 94, 10); return 1; };
+    if b == 114 { st_set(st, 96, pos); st_set(st, 94, 13); return 1; };
+    if b == 116 { st_set(st, 96, pos); st_set(st, 94, 9); return 1; };
+    if b == 102 { st_set(st, 96, pos); st_set(st, 94, 12); return 1; };
+    if b == 118 { st_set(st, 96, pos); st_set(st, 94, 11); return 1; };
+    if b == 97 { st_set(st, 96, pos); st_set(st, 94, 7); return 1; };
+    if b == 48 { st_set(st, 96, pos); st_set(st, 94, 0); return 1; };
     if b == 100 || b == 68 || b == 119 || b == 87 || b == 115 || b == 83 {
         st_set(st, 93, 1);
+        st_set(st, 96, pos);
         let neg: u64 = 0;
         if b == 68 || b == 87 || b == 83 { neg = 1; };
         if in_class != 0 {
             let id: u64 = st_get(st, 95);
-            if neg != 0 { st_set(st, 72, 1); return 0; };
-            if b == 100 { class_add_range(st, id, 48, 57); };
-            if b == 119 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 90); class_add_range(st, id, 95, 95); class_add_range(st, id, 97, 122); };
-            if b == 115 { class_add_range(st, id, 9, 13); class_add_range(st, id, 32, 32); };
+            if neg != 0 { st_set(st, 154, 0); st_set(st, 155, 1); };
+            if b == 100 || b == 68 { class_add_range(st, id, 48, 57); };
+            if b == 119 || b == 87 { class_add_range(st, id, 48, 57); class_add_range(st, id, 65, 90); class_add_range(st, id, 95, 95); class_add_range(st, id, 97, 122); };
+            if b == 115 || b == 83 { class_add_range(st, id, 9, 13); class_add_range(st, id, 32, 32); };
+            if neg != 0 { st_set(st, 155, 0); class_add_complement(st, id); };
             return 1;
         };
         let id: u64 = class_new(st, neg, rp_flag(st, 1) as u64);
@@ -629,62 +826,128 @@ fn rp_escape(st: ptr, in_class: i32) -> i32 {
         st_set(st, 95, id);
         return 1;
     };
-    if b == 98 {
-        if in_class != 0 { st_set(st, 94, 8); return 1; };
-        st_set(st, 93, 2);
+    if b == 98 || b == 66 || b == 65 || b == 122 {
+        if in_class != 0 { rp_err(st, 185, esc_s, pos); return 0; };
+        st_set(st, 96, pos);
+        if b == 98 { st_set(st, 93, 2); };
+        if b == 66 { st_set(st, 93, 3); };
+        if b == 65 { st_set(st, 93, 4); };
+        if b == 122 { st_set(st, 93, 5); };
         return 1;
     };
-    if b == 66 {
-        if in_class != 0 { st_set(st, 72, 1); return 0; };
-        st_set(st, 93, 3);
-        return 1;
-    };
-    if b == 65 {
-        if in_class != 0 { st_set(st, 72, 1); return 0; };
-        st_set(st, 93, 4);
-        return 1;
-    };
-    if b == 122 {
-        if in_class != 0 { st_set(st, 72, 1); return 0; };
-        st_set(st, 93, 5);
-        return 1;
-    };
-    if b == 120 || b == 117 {
+    if b == 120 || b == 117 || b == 85 {
         let need: u64 = 2;
         if b == 117 { need = 4; };
-        if rp_peek(st) == 123 {
-            st_set(st, 96, st_get(st, 96) + 1);
+        if b == 85 { need = 8; };
+        if b != 85 && pos < n && AT_BYTE(rp_ptr(st), pos) == 123 {
+            let ds: u64 = pos + 1;
+            let i: u64 = ds;
             let v: u64 = 0;
-            let cnt: u64 = 0;
-            while rp_peek(st) != 125 {
-                let hv: i64 = hex_digit(rp_peek(st));
-                if hv < 0 { st_set(st, 72, 1); return 0; };
-                v = v * 16 + (hv as u64);
-                if v > 1114111 { st_set(st, 72, 1); return 0; };
-                cnt = cnt + 1;
-                st_set(st, 96, st_get(st, 96) + 1);
+            let over: i32 = 0;
+            while i < n && hex_digit(AT_BYTE(rp_ptr(st), i)) >= 0 {
+                if over == 0 {
+                    v = v * 16 + (hex_digit(AT_BYTE(rp_ptr(st), i)) as u64);
+                    if v > 1114111 { over = 1; };
+                };
+                i = i + 1;
             }
-            if cnt == 0 { st_set(st, 72, 1); return 0; };
-            st_set(st, 96, st_get(st, 96) + 1);
-            if v >= 55296 && v <= 57343 { st_set(st, 72, 1); return 0; };
+            if i >= n || AT_BYTE(rp_ptr(st), i) != 125 || i == ds {
+                let e: u64 = i + 1;
+                if e > n { e = n; };
+                rp_err(st, 181, ds, e);
+                return 0;
+            };
+            if over != 0 { rp_err(st, 180, ds, i + 1); return 0; };
+            if v >= 55296 && v <= 57343 { rp_err(st, 182, ds, i + 1); return 0; };
+            st_set(st, 96, i + 1);
             st_set(st, 94, v);
             return 1;
         };
+        let ds: u64 = pos;
+        if n - ds < need { rp_err(st, 178, ds, n); return 0; };
         let v: u64 = 0;
         let i: u64 = 0;
         while i < need {
-            let hv: i64 = hex_digit(rp_peek(st));
-            if hv < 0 { st_set(st, 72, 1); return 0; };
+            let hv: i64 = hex_digit(AT_BYTE(rp_ptr(st), ds + i));
+            if hv < 0 { rp_err(st, 179, ds, ds + need); return 0; };
             v = v * 16 + (hv as u64);
-            st_set(st, 96, st_get(st, 96) + 1);
             i = i + 1;
         }
-        if v >= 55296 && v <= 57343 { st_set(st, 72, 1); return 0; };
+        if v > 1114111 { rp_err(st, 180, ds, ds + need); return 0; };
+        if v >= 55296 && v <= 57343 { rp_err(st, 182, ds, ds + need); return 0; };
+        st_set(st, 96, ds + need);
         st_set(st, 94, v);
         return 1;
     };
-    if is_digit_b(b) != 0 { st_set(st, 72, 1); return 0; };
-    if is_upper_ascii(b) != 0 || is_lower_ascii(b) != 0 { st_set(st, 72, 1); return 0; };
+    if b == 112 || b == 80 {
+        let neg: i32 = 0;
+        if b == 80 { neg = 1; };
+        if pos >= n { rp_err(st, 195, esc_s, n); return 0; };
+        let ns: u64 = 0;
+        let nl: u64 = 0;
+        let esc_e: u64 = 0;
+        if AT_BYTE(rp_ptr(st), pos) == 123 {
+            let j: u64 = pos + 1;
+            while j < n && AT_BYTE(rp_ptr(st), j) != 125 { j = j + 1; }
+            if j >= n { rp_err(st, 175, esc_s, n); return 0; };
+            ns = pos + 1;
+            nl = j - pos - 1;
+            esc_e = j + 1;
+        };
+        if AT_BYTE(rp_ptr(st), pos) != 123 {
+            decode_cp(st, rp_ptr(st), n, pos);
+            let cp: u64 = st_get(st, 91);
+            if AT_BYTE(rp_ptr(st), pos) >= 128 && st_get(st, 92) == 1 {
+                st_set(st, 150, 1);
+                st_set(st, 72, 1);
+                return 0;
+            };
+            if cp >= 128 || (is_upper_ascii(cp) == 0 && is_lower_ascii(cp) == 0) {
+                rp_err(st, 195, esc_s, esc_s + 2);
+                return 0;
+            };
+            ns = pos;
+            nl = 1;
+            esc_e = pos + 1;
+        };
+        if rp_flag(st, 32) == 0 { rp_err(st, 194, esc_s, esc_e); return 0; };
+        if rp_prop_lookup(st, ns, nl, esc_s, esc_e) == 0 { return 0; };
+        st_set(st, 93, 1);
+        st_set(st, 96, esc_e);
+        if in_class != 0 {
+            class_add_unicode(st, st_get(st, 95), st_get(st, 151), st_get(st, 152) as i64, st_get(st, 153) as i64, neg);
+            return 1;
+        };
+        let id: u64 = class_new(st, neg as u64, rp_flag(st, 1) as u64);
+        class_add_unicode(st, id, st_get(st, 151), st_get(st, 152) as i64, st_get(st, 153) as i64, 0);
+        st_set(st, 95, id);
+        return 1;
+    };
+    if b >= 128 {
+        decode_cp(st, rp_ptr(st), n, pos - 1);
+        let cp: u64 = st_get(st, 91);
+        let clen: u64 = st_get(st, 92);
+        if clen == 1 {
+            st_set(st, 150, 1);
+            st_set(st, 72, 1);
+            return 0;
+        };
+        let alp: ptr = lit(197);
+        let aidx: i64 = prop_find(alp, 10);
+        let alpha: i32 = 0;
+        let ai: i64 = 0;
+        while ai < prop_count(aidx) {
+            if cp >= (prop_lo(aidx, ai) as u64) && cp <= (prop_hi(aidx, ai) as u64) { alpha = 1; };
+            ai = ai + 1;
+        }
+        if alpha != 0 { rp_err(st, 161, esc_s, pos - 1 + clen); return 0; };
+        st_set(st, 96, pos - 1 + clen);
+        st_set(st, 94, cp);
+        return 1;
+    };
+    if is_digit_b(b) != 0 { rp_err(st, 161, esc_s, pos); return 0; };
+    if is_upper_ascii(b) != 0 || is_lower_ascii(b) != 0 { rp_err(st, 161, esc_s, pos); return 0; };
+    st_set(st, 96, pos);
     st_set(st, 94, b);
     return 1;
 }
@@ -700,6 +963,11 @@ fn rp_class_char(st: ptr) -> i32 {
         return 1;
     };
     decode_cp(st, rp_ptr(st), st_get(st, 97), st_get(st, 96));
+    if b >= 128 && st_get(st, 92) == 1 {
+        st_set(st, 150, 1);
+        st_set(st, 72, 1);
+        return 0;
+    };
     st_set(st, 94, st_get(st, 91));
     st_set(st, 96, st_get(st, 96) + st_get(st, 92));
     return 1;
@@ -707,7 +975,9 @@ fn rp_class_char(st: ptr) -> i32 {
 
 // Parse [...] starting at '['. Returns class id or 0 with err set.
 fn rp_class(st: ptr) -> u64 {
-    st_set(st, 96, st_get(st, 96) + 1);
+    let cs: u64 = st_get(st, 96);
+    let n: u64 = st_get(st, 97);
+    st_set(st, 96, cs + 1);
     let negated: u64 = 0;
     if rp_peek(st) == 94 { negated = 1; st_set(st, 96, st_get(st, 96) + 1); };
     let id: u64 = class_new(st, negated, rp_flag(st, 1) as u64);
@@ -715,7 +985,7 @@ fn rp_class(st: ptr) -> u64 {
     let first: i32 = 1;
     let done: i32 = 0;
     while done == 0 {
-        if st_get(st, 96) >= st_get(st, 97) { st_set(st, 72, 1); return 0; };
+        if st_get(st, 96) >= n { rp_err(st, 160, cs, n); return 0; };
         let b: u64 = rp_peek(st);
         if b == 93 && first == 0 {
             st_set(st, 96, st_get(st, 96) + 1);
@@ -724,18 +994,32 @@ fn rp_class(st: ptr) -> u64 {
         };
         first = 0;
         if b == 91 && rp_peek2(st) == 58 {
-            // POSIX [:name:]
+            // POSIX [:name:] or [:^name:]
             let save: u64 = st_get(st, 96);
             let j: u64 = save + 2;
             let found: i32 = 0;
-            while j + 1 < st_get(st, 97) {
+            while j + 1 < n {
                 if AT_BYTE(rp_ptr(st), j) == 58 && AT_BYTE(rp_ptr(st), j + 1) == 93 { found = 1; break; };
                 j = j + 1;
             }
             if found != 0 {
-                let name_ptr: ptr = OFFSET_PTR(rp_ptr(st), save + 2);
-                let name_len: u64 = j - save - 2;
-                if class_add_posix(st, id, name_ptr, name_len) == 0 { st_set(st, 72, 1); return 0; };
+                let ns: u64 = save + 2;
+                let pneg: i32 = 0;
+                if AT_BYTE(rp_ptr(st), ns) == 94 { pneg = 1; ns = ns + 1; };
+                let name_ptr: ptr = OFFSET_PTR(rp_ptr(st), ns);
+                let name_len: u64 = j - ns;
+                if pneg == 0 {
+                    if class_add_posix(st, id, name_ptr, name_len) == 0 { rp_err(st, 184, save, j + 2); return 0; };
+                };
+                if pneg != 0 {
+                    st_set(st, 154, 0);
+                    st_set(st, 155, 1);
+                    let pok: i32 = class_add_posix(st, id, name_ptr, name_len);
+                    st_set(st, 155, 0);
+                    if pok == 0 { rp_err(st, 184, save, j + 2); return 0; };
+                    class_add_complement(st, id);
+                };
+                st_set(st, 95, id);
                 st_set(st, 96, j + 2);
                 continue;
             };
@@ -745,11 +1029,25 @@ fn rp_class(st: ptr) -> u64 {
         if r == 2 { continue; };
         let lo: u64 = st_get(st, 94);
         if rp_peek(st) == 45 && rp_peek2(st) != 93 && rp_peek2(st) != 0 {
-            st_set(st, 96, st_get(st, 96) + 1);
+            let dash: u64 = st_get(st, 96);
+            st_set(st, 96, dash + 1);
+            if rp_peek(st) == 91 && rp_peek2(st) == 58 {
+                let save2: u64 = st_get(st, 96);
+                let j: u64 = save2 + 2;
+                let found: i32 = 0;
+                while j + 1 < n {
+                    if AT_BYTE(rp_ptr(st), j) == 58 && AT_BYTE(rp_ptr(st), j + 1) == 93 { found = 1; break; };
+                    j = j + 1;
+                }
+                if found != 0 { rp_err(st, 164, dash, j + 2); return 0; };
+                rp_err(st, 164, dash, n);
+                return 0;
+            };
             let r2: i32 = rp_class_char(st);
-            if r2 != 1 { st_set(st, 72, 1); return 0; };
+            if r2 == 0 { return 0; };
+            if r2 == 2 { rp_err(st, 164, dash, st_get(st, 96)); return 0; };
             let hi: u64 = st_get(st, 94);
-            if hi < lo { st_set(st, 72, 1); return 0; };
+            if hi < lo { rp_err(st, 164, dash, st_get(st, 96)); return 0; };
             class_add_range(st, id, lo, hi);
             continue;
         };
@@ -788,22 +1086,205 @@ fn rp_atom(st: ptr) -> u64 {
         st_set(st, 96, st_get(st, 96) + 1);
         if rp_escape(st, 0) == 0 { return 0; };
         let kind: u64 = st_get(st, 93);
-        if kind == 0 { return ast_new(st, 0, st_get(st, 94), rp_flag(st, 1) as u64, 0); };
+        if kind == 0 { return ast_new(st, 0, st_get(st, 94), rp_fold_flavor(st), 0); };
         if kind == 1 { return ast_new(st, 2, st_get(st, 95), 0, 0); };
         if kind == 2 { return ast_new(st, 11, 4, 0, 0); };
         if kind == 3 { return ast_new(st, 11, 5, 0, 0); };
         if kind == 4 { return ast_new(st, 11, 0, 0, 0); };
         return ast_new(st, 11, 1, 0, 0);
     };
-    if b == 42 || b == 43 || b == 63 { st_set(st, 72, 1); return 0; };
+    if b == 42 || b == 43 || b == 63 {
+        let p0: u64 = st_get(st, 96);
+        rp_err(st, 165, p0, p0 + 1);
+        return 0;
+    };
+    if b == 123 {
+        let p0: u64 = st_get(st, 96);
+        rp_err(st, 166, p0, p0 + 1);
+        return 0;
+    };
     decode_cp(st, rp_ptr(st), st_get(st, 97), st_get(st, 96));
     let cp: u64 = st_get(st, 91);
     st_set(st, 96, st_get(st, 96) + st_get(st, 92));
-    return ast_new(st, 0, cp, rp_flag(st, 1) as u64, 0);
+    return ast_new(st, 0, cp, rp_fold_flavor(st), 0);
+}
+
+// Byte offset just after the ')' matching the '(' at gstart, or the
+// pattern length when there is none. Skips escapes and classes.
+fn rp_scan_group_end(st: ptr, gstart: u64) -> u64 {
+    let n: u64 = st_get(st, 97);
+    let i: u64 = gstart;
+    let depth: u64 = 0;
+    while i < n {
+        let c: u64 = AT_BYTE(rp_ptr(st), i);
+        if c == 92 { i = i + 2; continue; };
+        if c == 91 {
+            i = i + 1;
+            if i < n && AT_BYTE(rp_ptr(st), i) == 94 { i = i + 1; };
+            if i < n && AT_BYTE(rp_ptr(st), i) == 93 { i = i + 1; };
+            while i < n && AT_BYTE(rp_ptr(st), i) != 93 {
+                if AT_BYTE(rp_ptr(st), i) == 92 { i = i + 1; };
+                i = i + 1;
+            }
+            i = i + 1;
+            continue;
+        };
+        if c == 40 { depth = depth + 1; };
+        if c == 41 {
+            depth = depth - 1;
+            if depth == 0 { return i + 1; };
+        };
+        i = i + 1;
+    }
+    return n;
+}
+
+// 1 when the '(' at gstart has a matching ')'.
+fn rp_group_closed(st: ptr, gstart: u64) -> i32 {
+    let n: u64 = st_get(st, 97);
+    let i: u64 = gstart;
+    let depth: u64 = 0;
+    while i < n {
+        let c: u64 = AT_BYTE(rp_ptr(st), i);
+        if c == 92 { i = i + 2; continue; };
+        if c == 91 {
+            i = i + 1;
+            if i < n && AT_BYTE(rp_ptr(st), i) == 94 { i = i + 1; };
+            if i < n && AT_BYTE(rp_ptr(st), i) == 93 { i = i + 1; };
+            while i < n && AT_BYTE(rp_ptr(st), i) != 93 {
+                if AT_BYTE(rp_ptr(st), i) == 92 { i = i + 1; };
+                i = i + 1;
+            }
+            i = i + 1;
+            continue;
+        };
+        if c == 40 { depth = depth + 1; };
+        if c == 41 {
+            depth = depth - 1;
+            if depth == 0 { return 1; };
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+
+// Assertion-shape error: an unclosed group reports 162, a closed
+// group with a bad assertion body reports 176.
+fn rp_assert_err(st: ptr, gstart: u64) -> i32 {
+    if rp_group_closed(st, gstart) == 0 { rp_err(st, 162, gstart, st_get(st, 97)); return 0; };
+    rp_err(st, 176, gstart, rp_scan_group_end(st, gstart));
+    return 0;
+}
+
+// Parse the one symbol of a (?!X) assertion. Returns its class id.
+fn rp_assertion_symbol(st: ptr, gstart: u64) -> u64 {
+    let n: u64 = st_get(st, 97);
+    let b: u64 = rp_peek(st);
+    if b == 0 { rp_err(st, 162, gstart, n); return 0; };
+    if b == 91 {
+        let id: u64 = rp_class(st);
+        if st_get(st, 72) != 0 { return 0; };
+        return id;
+    };
+    if b == 46 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        if rp_flag(st, 2) != 0 {
+            let id: u64 = class_new(st, 0, 0);
+            class_add_range(st, id, 0, 1114111);
+            return id;
+        };
+        let id: u64 = class_new(st, 1, 0);
+        class_add_range(st, id, 10, 10);
+        return id;
+    };
+    if b == 92 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        if rp_escape(st, 0) == 0 { return 0; };
+        if st_get(st, 93) == 1 { return st_get(st, 95); };
+        if st_get(st, 93) == 0 {
+            let id: u64 = class_new(st, 0, rp_flag(st, 1) as u64);
+            class_add_range(st, id, st_get(st, 94), st_get(st, 94));
+            return id;
+        };
+        rp_assert_err(st, gstart);
+        return 0;
+    };
+    if b == 40 {
+        let p0: u64 = st_get(st, 96);
+        if rp_peek2(st) == 63 && p0 + 2 < n && AT_BYTE(rp_ptr(st), p0 + 2) == 58 {
+            st_set(st, 96, p0 + 3);
+            let id: u64 = rp_assertion_symbol(st, gstart);
+            if st_get(st, 72) != 0 { return 0; };
+            if rp_peek(st) == 0 { rp_err(st, 162, gstart, n); return 0; };
+            if rp_peek(st) != 41 { rp_assert_err(st, gstart); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            return id;
+        };
+        rp_assert_err(st, gstart);
+        return 0;
+    };
+    if b == 94 || b == 36 || b == 42 || b == 43 || b == 63 || b == 123 || b == 124 || b == 41 {
+        rp_assert_err(st, gstart);
+        return 0;
+    };
+    decode_cp(st, rp_ptr(st), n, st_get(st, 96));
+    if b >= 128 && st_get(st, 92) == 1 {
+        st_set(st, 150, 1);
+        st_set(st, 72, 1);
+        return 0;
+    };
+    let cp: u64 = st_get(st, 91);
+    st_set(st, 96, st_get(st, 96) + st_get(st, 92));
+    let id: u64 = class_new(st, 0, rp_flag(st, 1) as u64);
+    class_add_range(st, id, cp, cp);
+    return id;
+}
+
+// Parse a capture group name up to '>'. Pos starts at the name.
+fn rp_group_name(st: ptr, gstart: u64) -> i32 {
+    let n: u64 = st_get(st, 97);
+    let ns: u64 = st_get(st, 96);
+    let j: u64 = ns;
+    while j < n && AT_BYTE(rp_ptr(st), j) != 62 { j = j + 1; }
+    if j >= n { rp_err(st, 189, gstart, n); return 0; };
+    let nl: u64 = j - ns;
+    if nl == 0 { rp_err(st, 187, gstart, j + 1); return 0; };
+    let b0: u64 = AT_BYTE(rp_ptr(st), ns);
+    if is_upper_ascii(b0) == 0 && is_lower_ascii(b0) == 0 && b0 != 95 { rp_err(st, 188, ns, j); return 0; };
+    let i: u64 = 1;
+    while i < nl {
+        let bi: u64 = AT_BYTE(rp_ptr(st), ns + i);
+        if is_upper_ascii(bi) == 0 && is_lower_ascii(bi) == 0 && is_digit_b(bi) == 0 && bi != 95 { rp_err(st, 188, ns, j); return 0; };
+        i = i + 1;
+    }
+    let cnt: u64 = st_get(st, 147);
+    let k: u64 = 0;
+    while k < cnt {
+        let s0: u64 = ld64(tmp_buf(st), 4000 + k * 2);
+        let l0: u64 = ld64(tmp_buf(st), 4000 + k * 2 + 1);
+        if l0 == nl {
+            let same: i32 = 1;
+            let m: u64 = 0;
+            while m < nl {
+                if AT_BYTE(rp_ptr(st), s0 + m) != AT_BYTE(rp_ptr(st), ns + m) { same = 0; };
+                m = m + 1;
+            }
+            if same != 0 { rp_err(st, 190, ns, j); return 0; };
+        };
+        k = k + 1;
+    }
+    if cnt >= 500 { st_set(st, 72, 1); return 0; };
+    sd64(tmp_buf(st), 4000 + cnt * 2, ns);
+    sd64(tmp_buf(st), 4000 + cnt * 2 + 1, nl);
+    st_set(st, 147, cnt + 1);
+    st_set(st, 96, j + 1);
+    return 1;
 }
 
 fn rp_group(st: ptr) -> u64 {
-    st_set(st, 96, st_get(st, 96) + 1);
+    let gstart: u64 = st_get(st, 96);
+    let n: u64 = st_get(st, 97);
+    st_set(st, 96, gstart + 1);
     let saved_flags: u64 = st_get(st, 99);
     if rp_peek(st) == 63 {
         st_set(st, 96, st_get(st, 96) + 1);
@@ -812,173 +1293,533 @@ fn rp_group(st: ptr) -> u64 {
             st_set(st, 96, st_get(st, 96) + 1);
             let inner: u64 = rp_alt(st);
             if st_get(st, 72) != 0 { return 0; };
-            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            if rp_peek(st) != 41 { rp_err(st, 162, gstart, n); return 0; };
             st_set(st, 96, st_get(st, 96) + 1);
             st_set(st, 99, saved_flags);
             return inner;
         };
         if c == 33 {
-            // (?!X) one-symbol negative lookahead
             st_set(st, 96, st_get(st, 96) + 1);
-            let id: u64 = 0;
-            let b2: u64 = rp_peek(st);
-            if b2 == 91 {
-                id = rp_class(st);
-                if st_get(st, 72) != 0 { return 0; };
-            };
-            if b2 == 46 {
-                st_set(st, 96, st_get(st, 96) + 1);
-                id = class_new(st, 1, 0);
-                class_add_range(st, id, 10, 10);
-            };
-            if b2 == 92 {
-                st_set(st, 96, st_get(st, 96) + 1);
-                if rp_escape(st, 0) == 0 { return 0; };
-                if st_get(st, 93) == 1 { id = st_get(st, 95); };
-                if st_get(st, 93) == 0 {
-                    id = class_new(st, 0, rp_flag(st, 1) as u64);
-                    class_add_range(st, id, st_get(st, 94), st_get(st, 94));
-                };
-                if st_get(st, 93) > 1 { st_set(st, 72, 1); return 0; };
-            };
-            if b2 != 91 && b2 != 46 && b2 != 92 {
-                decode_cp(st, rp_ptr(st), st_get(st, 97), st_get(st, 96));
-                let cp: u64 = st_get(st, 91);
-                st_set(st, 96, st_get(st, 96) + st_get(st, 92));
-                id = class_new(st, 0, rp_flag(st, 1) as u64);
-                class_add_range(st, id, cp, cp);
-            };
-            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            let id: u64 = rp_assertion_symbol(st, gstart);
+            if st_get(st, 72) != 0 { return 0; };
+            if rp_peek(st) == 0 { rp_err(st, 162, gstart, n); return 0; };
+            if rp_peek(st) != 41 { rp_assert_err(st, gstart); return 0; };
             st_set(st, 96, st_get(st, 96) + 1);
             st_set(st, 99, saved_flags);
             return ast_new(st, 12, id, 0, 0);
         };
-        if c == 61 || c == 60 {
-            if c == 60 {
-                // (?<name>...) capture or (?<= / (?<! lookbehind (refused)
-                let c2: u64 = rp_peek2(st);
-                if c2 == 61 || c2 == 33 { st_set(st, 72, 1); return 0; };
-                st_set(st, 96, st_get(st, 96) + 1);
-                while rp_peek(st) != 62 {
-                    if rp_peek(st) == 0 { st_set(st, 72, 1); return 0; };
-                    st_set(st, 96, st_get(st, 96) + 1);
-                }
-                st_set(st, 96, st_get(st, 96) + 1);
-                let inner: u64 = rp_alt(st);
-                if st_get(st, 72) != 0 { return 0; };
-                if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
-                st_set(st, 96, st_get(st, 96) + 1);
-                st_set(st, 99, saved_flags);
-                return inner;
-            };
-            st_set(st, 72, 1);
-            return 0;
-        };
-        if c == 80 {
-            // (?P<name>...)
+        if c == 61 { rp_err(st, 170, gstart, gstart + 3); return 0; };
+        if c == 60 {
+            let c2: u64 = rp_peek2(st);
+            if c2 == 61 || c2 == 33 { rp_err(st, 171, gstart, gstart + 4); return 0; };
             st_set(st, 96, st_get(st, 96) + 1);
-            if rp_peek(st) != 60 { st_set(st, 72, 1); return 0; };
-            st_set(st, 96, st_get(st, 96) + 1);
-            while rp_peek(st) != 62 {
-                if rp_peek(st) == 0 { st_set(st, 72, 1); return 0; };
-                st_set(st, 96, st_get(st, 96) + 1);
-            }
-            st_set(st, 96, st_get(st, 96) + 1);
+            if rp_group_name(st, gstart) == 0 { return 0; };
             let inner: u64 = rp_alt(st);
             if st_get(st, 72) != 0 { return 0; };
-            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+            if rp_peek(st) != 41 { rp_err(st, 162, gstart, n); return 0; };
             st_set(st, 96, st_get(st, 96) + 1);
             st_set(st, 99, saved_flags);
-            return inner;
+            return ast_new(st, 13, inner, 0, 0);
         };
-        // flag group (?flags) or (?flags:...)
+        if c == 80 {
+            st_set(st, 96, st_get(st, 96) + 1);
+            if rp_peek(st) != 60 {
+                let e: u64 = st_get(st, 96) + 1;
+                if e > n { e = n; };
+                rp_err(st, 174, gstart, e);
+                return 0;
+            };
+            st_set(st, 96, st_get(st, 96) + 1);
+            if rp_group_name(st, gstart) == 0 { return 0; };
+            let inner: u64 = rp_alt(st);
+            if st_get(st, 72) != 0 { return 0; };
+            if rp_peek(st) != 41 { rp_err(st, 162, gstart, n); return 0; };
+            st_set(st, 96, st_get(st, 96) + 1);
+            st_set(st, 99, saved_flags);
+            return ast_new(st, 13, inner, 0, 0);
+        };
+        if c == 0 { rp_err(st, 173, gstart, n); return 0; };
+        if c != 105 && c != 109 && c != 115 && c != 117 && c != 120 && c != 85 && c != 45 {
+            let e: u64 = gstart + 3;
+            if e > n { e = n; };
+            rp_err(st, 173, gstart, e);
+            return 0;
+        };
         let negate: i32 = 0;
-        let scoped: i32 = 0;
+        let neg_seen: i32 = 0;
+        let neg_pos: u64 = 0;
+        let after_neg: u64 = 0;
         let done: i32 = 0;
         while done == 0 {
             let f: u64 = rp_peek(st);
-            if f == 105 { rp_set_flag(st, 1, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 115 { rp_set_flag(st, 2, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 109 { rp_set_flag(st, 4, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 120 { rp_set_flag(st, 8, 1 - negate); st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 117 { st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 82 { st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 45 { negate = 1; st_set(st, 96, st_get(st, 96) + 1); continue; };
-            if f == 58 { scoped = 1; st_set(st, 96, st_get(st, 96) + 1); done = 1; break; };
-            if f == 41 { st_set(st, 96, st_get(st, 96) + 1); done = 1; break; };
-            st_set(st, 72, 1);
+            if f == 0 { rp_err(st, 172, n, n); return 0; };
+            let bit: u64 = 0;
+            if f == 105 { bit = 1; };
+            if f == 115 { bit = 2; };
+            if f == 109 { bit = 4; };
+            if f == 120 { bit = 8; };
+            if f == 85 { bit = 16; };
+            if f == 117 { bit = 32; };
+            if bit != 0 {
+                rp_set_flag(st, bit, 1 - negate);
+                if bit == 1 && negate == 0 { rp_set_flag(st, 64, 0); };
+                st_set(st, 96, st_get(st, 96) + 1);
+                if negate != 0 { after_neg = after_neg + 1; };
+                continue;
+            };
+            if f == 45 {
+                if neg_seen != 0 { rp_err(st, 196, st_get(st, 96), st_get(st, 96) + 1); return 0; };
+                neg_seen = 1;
+                negate = 1;
+                neg_pos = st_get(st, 96);
+                st_set(st, 96, st_get(st, 96) + 1);
+                continue;
+            };
+            if f == 58 || f == 41 {
+                if neg_seen != 0 && after_neg == 0 { rp_err(st, 186, neg_pos, neg_pos + 1); return 0; };
+                if f == 58 {
+                    st_set(st, 96, st_get(st, 96) + 1);
+                    let inner: u64 = rp_alt(st);
+                    if st_get(st, 72) != 0 { return 0; };
+                    if rp_peek(st) != 41 { rp_err(st, 162, gstart, n); return 0; };
+                    st_set(st, 96, st_get(st, 96) + 1);
+                    st_set(st, 99, saved_flags);
+                    return inner;
+                };
+                st_set(st, 96, st_get(st, 96) + 1);
+                done = 1;
+                break;
+            };
+            rp_err(st, 172, st_get(st, 96), st_get(st, 96) + 1);
             return 0;
         }
-        if scoped != 0 {
-            let inner: u64 = rp_alt(st);
-            if st_get(st, 72) != 0 { return 0; };
-            if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
-            st_set(st, 96, st_get(st, 96) + 1);
-            st_set(st, 99, saved_flags);
-            return inner;
-        };
         return ast_new(st, 10, 0, 0, 0);
     };
     let inner: u64 = rp_alt(st);
     if st_get(st, 72) != 0 { return 0; };
-    if rp_peek(st) != 41 { st_set(st, 72, 1); return 0; };
+    if rp_peek(st) != 41 { rp_err(st, 162, gstart, n); return 0; };
     st_set(st, 96, st_get(st, 96) + 1);
     st_set(st, 99, saved_flags);
-    return inner;
+    return ast_new(st, 13, inner, 0, 0);
+}
+
+// Plain AST node count of a subtree (saturating).
+fn ast_size_plain(st: ptr, node: u64) -> u64 {
+    let kind: u64 = ast_get(st, node, 0);
+    if kind == 3 || kind == 4 {
+        let v: u64 = 1 + ast_size_plain(st, ast_get(st, node, 1)) + ast_size_plain(st, ast_get(st, node, 2));
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    if kind >= 5 && kind <= 9 {
+        let v: u64 = 1 + ast_size_plain(st, ast_get(st, node, 1));
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    if kind == 13 {
+        let v: u64 = 1 + ast_size_plain(st, ast_get(st, node, 1));
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    return 1;
+}
+
+// Node count after unrolling bounded repetitions (saturating).
+fn ast_size_unrolled(st: ptr, node: u64) -> u64 {
+    let kind: u64 = ast_get(st, node, 0);
+    if kind == 3 {
+        let v: u64 = 1 + ast_size_unrolled(st, ast_get(st, node, 1)) + ast_size_unrolled(st, ast_get(st, node, 2));
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    if kind == 4 {
+        let v: u64 = 1 + (1 + ast_size_unrolled(st, ast_get(st, node, 1))) + (1 + ast_size_unrolled(st, ast_get(st, node, 2)));
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    if kind >= 5 && kind <= 7 {
+        let v: u64 = 1 + ast_size_unrolled(st, ast_get(st, node, 1));
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    if kind == 8 || kind == 9 {
+        let child: u64 = ast_size_unrolled(st, ast_get(st, node, 1));
+        let copies: u64 = ast_get(st, node, 3);
+        if copies == 1000000 { copies = ast_get(st, node, 2) + 1; };
+        if copies == 0 { return 1; };
+        if child > 0 && copies > 100000 / child { return 100000; };
+        let v: u64 = copies * child + copies - 1;
+        if v > 100000 { return 100000; };
+        return v;
+    };
+    return 1;
+}
+
+// Expanded NFA state count (saturating): capture saves and splits
+// count as states, alternation flattens to one split.
+fn ast_states_alt(st: ptr, node: u64) -> u64 {
+    if ast_get(st, node, 0) == 4 {
+        let v: u64 = ast_states_alt(st, ast_get(st, node, 1)) + ast_states(st, ast_get(st, node, 2));
+        if v > 200000 { return 200000; };
+        return v;
+    };
+    return ast_states(st, node);
+}
+
+fn ast_states(st: ptr, node: u64) -> u64 {
+    let kind: u64 = ast_get(st, node, 0);
+    if kind == 10 { return 0; };
+    if kind == 3 {
+        let v: u64 = ast_states(st, ast_get(st, node, 1)) + ast_states(st, ast_get(st, node, 2));
+        if v > 200000 { return 200000; };
+        return v;
+    };
+    if kind == 4 {
+        let v: u64 = 1 + ast_states_alt(st, node);
+        if v > 200000 { return 200000; };
+        return v;
+    };
+    if kind >= 5 && kind <= 7 {
+        let v: u64 = 1 + ast_states(st, ast_get(st, node, 1));
+        if v > 200000 { return 200000; };
+        return v;
+    };
+    if kind == 13 {
+        let v: u64 = 2 + ast_states(st, ast_get(st, node, 1));
+        if v > 200000 { return 200000; };
+        return v;
+    };
+    if kind == 8 || kind == 9 {
+        let child: u64 = ast_states(st, ast_get(st, node, 1));
+        let minv: u64 = ast_get(st, node, 2);
+        let maxv: u64 = ast_get(st, node, 3);
+        if child > 0 && minv > 200000 / child { return 200000; };
+        let v: u64 = minv * child;
+        if maxv == 1000000 { v = v + child + 1; };
+        if maxv != 1000000 {
+            let span: u64 = maxv - minv;
+            if span > 0 && child + 1 > 0 && span > 200000 / (child + 1) { return 200000; };
+            v = v + span * (child + 1);
+        };
+        if v > 200000 { return 200000; };
+        return v;
+    };
+    return 1;
+}
+
+// Compile-work cost C: expanded states without capture saves;
+// a bounded-repetition optional copy costs child+2, plus 1 per
+// range repetition with a nonzero span.
+fn ast_cost_alt(st: ptr, node: u64) -> u64 {
+    if ast_get(st, node, 0) == 4 {
+        let v: u64 = ast_cost_alt(st, ast_get(st, node, 1)) + ast_cost(st, ast_get(st, node, 2));
+        if v > 1000000 { return 1000000; };
+        return v;
+    };
+    return ast_cost(st, node);
+}
+
+fn ast_cost(st: ptr, node: u64) -> u64 {
+    let kind: u64 = ast_get(st, node, 0);
+    if kind == 10 { return 0; };
+    if kind == 3 {
+        let v: u64 = ast_cost(st, ast_get(st, node, 1)) + ast_cost(st, ast_get(st, node, 2));
+        if v > 1000000 { return 1000000; };
+        return v;
+    };
+    if kind == 4 {
+        let v: u64 = 1 + ast_cost_alt(st, node);
+        if v > 1000000 { return 1000000; };
+        return v;
+    };
+    if kind >= 5 && kind <= 7 {
+        let v: u64 = 1 + ast_cost(st, ast_get(st, node, 1));
+        if v > 1000000 { return 1000000; };
+        return v;
+    };
+    if kind == 13 { return ast_cost(st, ast_get(st, node, 1)); };
+    if kind == 8 || kind == 9 {
+        let child: u64 = ast_cost(st, ast_get(st, node, 1));
+        let minv: u64 = ast_get(st, node, 2);
+        let maxv: u64 = ast_get(st, node, 3);
+        if child > 0 && minv > 1000000 / child { return 1000000; };
+        let v: u64 = minv * child;
+        if maxv == 1000000 { v = v + child + 1; };
+        if maxv != 1000000 {
+            let span: u64 = maxv - minv;
+            if span > 0 {
+                if span > 1000000 / (child + 2) { return 1000000; };
+                v = v + span * (child + 2) + 1;
+            };
+        };
+        if v > 1000000 { return 1000000; };
+        return v;
+    };
+    return 1;
+}
+
+// Compile-work weight H-1: distinct literal codepoints (bitmap in
+// cps_buf, one bit per cp incl. invalid-byte sentinels), classes
+// and word-boundary assertions weigh 1, alternation adds
+// branches-2, anchors and dot weigh 0.
+fn lit_seen(st: ptr, cp: u64) -> i32 {
+    let bytei: u64 = cp / 8;
+    let word: u64 = ld64(cps_buf(st), bytei / 8);
+    let bit: u64 = 1;
+    let sh: u64 = cp % 64;
+    let mask: u64 = bit;
+    let i: u64 = 0;
+    while i < sh { mask = mask * 2; i = i + 1; }
+    if (word / mask) % 2 == 1 { return 1; };
+    sd64(cps_buf(st), bytei / 8, word + mask);
+    return 0;
+}
+
+// Distinct-class weight for compile work: 1 when this class range
+// set (fold-expanded, merged, negation applied) has not been seen
+// in this pattern, else 0. Signature table lives in the ranges_buf
+// scratch half: u64 stream at index 65536, entries of
+// [npairs, lo, hi, ...]; slot 158 = signature count, slot 159 =
+// stream length. Raw ranges scratch at pair 57344, merged at 49152.
+fn class_sig_weight(st: ptr, id: u64) -> u64 {
+    let start: u64 = ld64(classes_buf(st), id * 3);
+    let count: u64 = ld64(classes_buf(st), id * 3 + 1);
+    let flags: u64 = ld64(classes_buf(st), id * 3 + 2);
+    if count > 4000 { return 1; };
+    let rn: u64 = 0;
+    let i: u64 = 0;
+    while i < count {
+        sd64(ranges_buf(st), (57344 + rn) * 2, ld64(ranges_buf(st), (start + i) * 2));
+        sd64(ranges_buf(st), (57344 + rn) * 2 + 1, ld64(ranges_buf(st), (start + i) * 2 + 1));
+        rn = rn + 1;
+        i = i + 1;
+    }
+    if flags / 2 % 2 != 0 {
+        let base: u64 = rn;
+        let j: u64 = 0;
+        while j < base {
+            let lo: u64 = ld64(ranges_buf(st), (57344 + j) * 2);
+            let hi: u64 = ld64(ranges_buf(st), (57344 + j) * 2 + 1);
+            if hi >= 65 && lo <= 90 {
+                let flo: u64 = lo;
+                if flo < 65 { flo = 65; };
+                let fhi: u64 = hi;
+                if fhi > 90 { fhi = 90; };
+                sd64(ranges_buf(st), (57344 + rn) * 2, flo + 32);
+                sd64(ranges_buf(st), (57344 + rn) * 2 + 1, fhi + 32);
+                rn = rn + 1;
+            };
+            if hi >= 97 && lo <= 122 {
+                let flo: u64 = lo;
+                if flo < 97 { flo = 97; };
+                let fhi: u64 = hi;
+                if fhi > 122 { fhi = 122; };
+                sd64(ranges_buf(st), (57344 + rn) * 2, flo - 32);
+                sd64(ranges_buf(st), (57344 + rn) * 2 + 1, fhi - 32);
+                rn = rn + 1;
+            };
+            j = j + 1;
+        }
+    };
+    // insertion sort raw ranges by lo
+    let a: u64 = 1;
+    while a < rn {
+        let lo: u64 = ld64(ranges_buf(st), (57344 + a) * 2);
+        let hi: u64 = ld64(ranges_buf(st), (57344 + a) * 2 + 1);
+        let b: u64 = a;
+        while b > 0 && ld64(ranges_buf(st), (57344 + b - 1) * 2) > lo {
+            sd64(ranges_buf(st), (57344 + b) * 2, ld64(ranges_buf(st), (57344 + b - 1) * 2));
+            sd64(ranges_buf(st), (57344 + b) * 2 + 1, ld64(ranges_buf(st), (57344 + b - 1) * 2 + 1));
+            b = b - 1;
+        }
+        sd64(ranges_buf(st), (57344 + b) * 2, lo);
+        sd64(ranges_buf(st), (57344 + b) * 2 + 1, hi);
+        a = a + 1;
+    }
+    // merge into 49152 scratch
+    let mn: u64 = 0;
+    let k: u64 = 0;
+    while k < rn {
+        let lo: u64 = ld64(ranges_buf(st), (57344 + k) * 2);
+        let hi: u64 = ld64(ranges_buf(st), (57344 + k) * 2 + 1);
+        if mn > 0 && lo <= ld64(ranges_buf(st), (49152 + mn - 1) * 2 + 1) + 1 {
+            if hi > ld64(ranges_buf(st), (49152 + mn - 1) * 2 + 1) {
+                sd64(ranges_buf(st), (49152 + mn - 1) * 2 + 1, hi);
+            };
+        };
+        if mn == 0 || lo > ld64(ranges_buf(st), (49152 + mn - 1) * 2 + 1) + 1 {
+            sd64(ranges_buf(st), (49152 + mn) * 2, lo);
+            sd64(ranges_buf(st), (49152 + mn) * 2 + 1, hi);
+            mn = mn + 1;
+        };
+        k = k + 1;
+    }
+    // negation: complement merged back into raw scratch
+    if flags % 2 != 0 {
+        let cn: u64 = 0;
+        let prev: u64 = 0;
+        let m: u64 = 0;
+        while m < mn {
+            let lo: u64 = ld64(ranges_buf(st), (49152 + m) * 2);
+            let hi: u64 = ld64(ranges_buf(st), (49152 + m) * 2 + 1);
+            if lo > prev {
+                sd64(ranges_buf(st), (57344 + cn) * 2, prev);
+                sd64(ranges_buf(st), (57344 + cn) * 2 + 1, lo - 1);
+                cn = cn + 1;
+            };
+            if hi + 1 > prev { prev = hi + 1; };
+            m = m + 1;
+        }
+        if prev <= 1114111 {
+            sd64(ranges_buf(st), (57344 + cn) * 2, prev);
+            sd64(ranges_buf(st), (57344 + cn) * 2 + 1, 1114111);
+            cn = cn + 1;
+        };
+        let q: u64 = 0;
+        while q < cn {
+            sd64(ranges_buf(st), (49152 + q) * 2, ld64(ranges_buf(st), (57344 + q) * 2));
+            sd64(ranges_buf(st), (49152 + q) * 2 + 1, ld64(ranges_buf(st), (57344 + q) * 2 + 1));
+            q = q + 1;
+        }
+        mn = cn;
+    };
+    // compare against signature table
+    let nsig: u64 = st_get(st, 158);
+    let off: u64 = 0;
+    let si: u64 = 0;
+    while si < nsig {
+        let np: u64 = ld64(ranges_buf(st), 65536 + off);
+        if np == mn {
+            let same: i32 = 1;
+            let t: u64 = 0;
+            while t < mn {
+                if ld64(ranges_buf(st), 65536 + off + 1 + t * 2) != ld64(ranges_buf(st), (49152 + t) * 2) { same = 0; };
+                if ld64(ranges_buf(st), 65536 + off + 2 + t * 2) != ld64(ranges_buf(st), (49152 + t) * 2 + 1) { same = 0; };
+                t = t + 1;
+            }
+            if same != 0 { return 0; };
+        };
+        off = off + 1 + np * 2;
+        si = si + 1;
+    }
+    let woff: u64 = st_get(st, 159);
+    if woff + 1 + mn * 2 > 32768 { return 1; };
+    sd64(ranges_buf(st), 65536 + woff, mn);
+    let t2: u64 = 0;
+    while t2 < mn {
+        sd64(ranges_buf(st), 65536 + woff + 1 + t2 * 2, ld64(ranges_buf(st), (49152 + t2) * 2));
+        sd64(ranges_buf(st), 65536 + woff + 2 + t2 * 2, ld64(ranges_buf(st), (49152 + t2) * 2 + 1));
+        t2 = t2 + 1;
+    }
+    st_set(st, 159, woff + 1 + mn * 2);
+    st_set(st, 158, nsig + 1);
+    return 1;
+}
+
+fn ast_hsum_alt(st: ptr, node: u64) -> u64 {
+    if ast_get(st, node, 0) == 4 {
+        return ast_hsum_alt(st, ast_get(st, node, 1)) + ast_hsum(st, ast_get(st, node, 2)) + 1;
+    };
+    let v: u64 = ast_hsum(st, node);
+    if v == 0 { return 0; };
+    return v - 1;
+}
+
+fn ast_hsum(st: ptr, node: u64) -> u64 {
+    let kind: u64 = ast_get(st, node, 0);
+    if kind == 0 {
+        if lit_seen(st, ast_get(st, node, 1)) != 0 { return 0; };
+        return 1;
+    };
+    if kind == 1 { return 0; };
+    if kind == 2 { return class_sig_weight(st, ast_get(st, node, 1)); };
+    if kind == 11 {
+        if ast_get(st, node, 1) >= 4 { return 1; };
+        return 0;
+    };
+    if kind == 12 { return 0; };
+    if kind == 10 { return 0; };
+    if kind == 3 {
+        return ast_hsum(st, ast_get(st, node, 1)) + ast_hsum(st, ast_get(st, node, 2));
+    };
+    if kind == 4 { return ast_hsum_alt(st, node); };
+    return ast_hsum(st, ast_get(st, node, 1));
+}
+
+fn rp_parse_bound_num(st: ptr) -> u64 {
+    let v: u64 = 0;
+    while is_digit_b(rp_peek(st)) != 0 {
+        if v < 1000000 { v = v * 10 + (rp_peek(st) - 48); };
+        if v > 1000000 { v = 1000000; };
+        st_set(st, 96, st_get(st, 96) + 1);
+    }
+    return v;
 }
 
 fn rp_repeat(st: ptr) -> u64 {
     let node: u64 = rp_atom(st);
     if st_get(st, 72) != 0 { return 0; };
-    let done: i32 = 0;
-    while done == 0 {
+    rp_skip_verbose(st);
+    let b: u64 = rp_peek(st);
+    if b == 42 || b == 43 || b == 63 {
+        st_set(st, 96, st_get(st, 96) + 1);
+        let greedy: u64 = 1;
+        if rp_flag(st, 16) != 0 { greedy = 0; };
+        let suffixed: i32 = 0;
+        if rp_peek(st) == 63 { greedy = 1 - greedy; suffixed = 1; st_set(st, 96, st_get(st, 96) + 1); };
+        if suffixed == 0 && rp_peek(st) == 43 { greedy = 1; st_set(st, 96, st_get(st, 96) + 1); };
+        let kind: u64 = 5;
+        if b == 43 { kind = 6; };
+        if b == 63 { kind = 7; };
+        node = ast_new(st, kind, node, greedy, 0);
         rp_skip_verbose(st);
-        let b: u64 = rp_peek(st);
-        if b == 42 || b == 43 || b == 63 {
+        let b2: u64 = rp_peek(st);
+        if b2 == 42 || b2 == 43 || b2 == 63 { rp_err(st, 165, st_get(st, 96), st_get(st, 96) + 1); return 0; };
+        if b2 == 123 { rp_err(st, 166, st_get(st, 96), st_get(st, 96) + 1); return 0; };
+        return node;
+    };
+    if b == 123 {
+        let brace: u64 = st_get(st, 96);
+        st_set(st, 96, brace + 1);
+        if rp_peek(st) == 125 { rp_err(st, 169, brace, st_get(st, 96) + 1); return 0; };
+        if rp_peek(st) == 44 { rp_err(st, 169, brace, st_get(st, 96) + 1); return 0; };
+        if is_digit_b(rp_peek(st)) == 0 { rp_err(st, 168, brace, st_get(st, 96)); return 0; };
+        let minv: u64 = rp_parse_bound_num(st);
+        let maxv: u64 = minv;
+        let inf: i32 = 0;
+        if rp_peek(st) == 44 {
             st_set(st, 96, st_get(st, 96) + 1);
-            let greedy: u64 = 1;
-            if rp_peek(st) == 63 { greedy = 0; st_set(st, 96, st_get(st, 96) + 1); };
-            let kind: u64 = 5;
-            if b == 43 { kind = 6; };
-            if b == 63 { kind = 7; };
-            node = ast_new(st, kind, node, greedy, 0);
-            continue;
+            let had_max: i32 = 0;
+            if is_digit_b(rp_peek(st)) != 0 { maxv = rp_parse_bound_num(st); had_max = 1; };
+            if had_max == 0 && rp_peek(st) == 125 { inf = 1; };
+            if had_max == 0 && rp_peek(st) != 125 { rp_err(st, 168, brace, st_get(st, 96)); return 0; };
         };
-        if b == 123 && is_digit_b(rp_peek2(st)) != 0 {
-            st_set(st, 96, st_get(st, 96) + 1);
-            let minv: u64 = 0;
-            while is_digit_b(rp_peek(st)) != 0 {
-                minv = minv * 10 + (rp_peek(st) - 48);
-                if minv > 4096 { st_set(st, 72, 1); return 0; };
-                st_set(st, 96, st_get(st, 96) + 1);
-            }
-            let maxv: u64 = minv;
-            let inf: i32 = 0;
-            if rp_peek(st) == 44 {
-                st_set(st, 96, st_get(st, 96) + 1);
-                if is_digit_b(rp_peek(st)) != 0 {
-                    maxv = 0;
-                    while is_digit_b(rp_peek(st)) != 0 {
-                        maxv = maxv * 10 + (rp_peek(st) - 48);
-                        if maxv > 4096 { st_set(st, 72, 1); return 0; };
-                        st_set(st, 96, st_get(st, 96) + 1);
-                    }
-                };
-                if is_digit_b(rp_peek(st)) == 0 && rp_peek(st) == 125 { inf = 1; };
-            };
-            if rp_peek(st) != 125 { st_set(st, 72, 1); return 0; };
-            st_set(st, 96, st_get(st, 96) + 1);
-            if inf == 0 && maxv < minv { st_set(st, 72, 1); return 0; };
-            let greedy: u64 = 1;
-            if rp_peek(st) == 63 { greedy = 0; st_set(st, 96, st_get(st, 96) + 1); };
-            if inf != 0 { maxv = 1000000; };
-            let kind: u64 = 8;
-            if greedy == 0 { kind = 9; };
-            node = ast_new(st, kind, node, minv, maxv);
-            continue;
-        };
-        done = 1;
-    }
+        if rp_peek(st) != 125 { rp_err(st, 168, brace, st_get(st, 96)); return 0; };
+        st_set(st, 96, st_get(st, 96) + 1);
+        let bend: u64 = st_get(st, 96);
+        if inf == 0 && maxv < minv { rp_err(st, 167, brace, bend); return 0; };
+        if minv > 4096 { rp_err(st, 177, brace, bend); return 0; };
+        if inf == 0 && maxv - minv > 4096 { rp_err(st, 177, brace, bend); return 0; };
+        let greedy: u64 = 1;
+        if rp_flag(st, 16) != 0 { greedy = 0; };
+        let suffixed: i32 = 0;
+        if rp_peek(st) == 63 { greedy = 1 - greedy; suffixed = 1; st_set(st, 96, st_get(st, 96) + 1); };
+        if suffixed == 0 && rp_peek(st) == 43 { greedy = 1; st_set(st, 96, st_get(st, 96) + 1); };
+        let copies: u64 = maxv;
+        if inf != 0 { copies = minv + 1; };
+        let work: u64 = st_get(st, 148) + copies * ast_size_plain(st, node);
+        if work > 1000000 { work = 1000000; };
+        st_set(st, 148, work);
+        let kind: u64 = 8;
+        if greedy == 0 { kind = 9; };
+        if inf != 0 { maxv = 1000000; };
+        node = ast_new(st, kind, node, minv, maxv);
+        rp_skip_verbose(st);
+        let b2: u64 = rp_peek(st);
+        if b2 == 42 || b2 == 43 || b2 == 63 { rp_err(st, 165, st_get(st, 96), st_get(st, 96) + 1); return 0; };
+        if b2 == 123 { rp_err(st, 166, st_get(st, 96), st_get(st, 96) + 1); return 0; };
+        return node;
+    };
     return node;
 }
 
@@ -1012,7 +1853,7 @@ fn rp_alt(st: ptr) -> u64 {
 
 fn emit_insn(st: ptr, op: u64, a: u64, b: u64) -> u64 {
     let pc: u64 = st_get(st, 47);
-    if pc >= 65536 { st_set(st, 72, 1); return 0; };
+    if pc >= 65536 { rp_err(st, 192, 0, st_get(st, 97)); return 0; };
     sd64(prog_buf(st), pc * 3, op);
     sd64(prog_buf(st), pc * 3 + 1, a);
     sd64(prog_buf(st), pc * 3 + 2, b);
@@ -1026,8 +1867,10 @@ fn emit_node(st: ptr, node: u64, cont: u64) -> u64 {
     let b: u64 = ast_get(st, node, 2);
     let c: u64 = ast_get(st, node, 3);
     if kind == 10 { return cont; };
+    if kind == 13 { return emit_node(st, a, cont); };
     if kind == 0 {
-        if b != 0 { return emit_insn(st, 1, fold_cp(a), cont); };
+        if b == 1 { return emit_insn(st, 1, fold_uni(a), cont); };
+        if b == 2 { return emit_insn(st, 9, fold_cp(a), cont); };
         return emit_insn(st, 0, a, cont);
     };
     if kind == 1 { return emit_insn(st, 2, a, cont); };
@@ -1111,23 +1954,53 @@ fn regex_compile(st: ptr, p: ptr, n: u64, fold: i32) -> i32 {
     st_set(st, 98, p as u64);
     st_set(st, 97, n);
     st_set(st, 96, 0);
-    st_set(st, 99, 0);
-    if fold != 0 { st_set(st, 99, 1); };
+    st_set(st, 99, 32);
+    if fold != 0 { st_set(st, 99, 97); };
     st_set(st, 72, 0);
+    st_set(st, 144, 0);
+    st_set(st, 145, 0);
+    st_set(st, 146, 0);
+    st_set(st, 147, 0);
+    st_set(st, 148, 0);
+    st_set(st, 150, 0);
+    st_set(st, 154, 0);
+    st_set(st, 155, 0);
     let ast_start: u64 = st_get(st, 100);
     let root: u64 = rp_alt(st);
     if st_get(st, 72) != 0 { return 0; };
     rp_skip_verbose(st);
-    if st_get(st, 96) < n { return 0; };
+    if st_get(st, 96) < n {
+        if rp_peek(st) == 41 { rp_err(st, 163, st_get(st, 96), st_get(st, 96) + 1); };
+        return 0;
+    };
+    if ast_states(st, root) > 16384 { rp_err(st, 191, 0, n); return 0; };
     let prog_off: u64 = st_get(st, 47);
     let match_pc: u64 = emit_insn(st, 8, 0, 0);
     let start: u64 = emit_node(st, root, match_pc);
     if st_get(st, 72) != 0 { return 0; };
+    if st_get(st, 47) - prog_off > 16384 { rp_err(st, 192, 0, n); return 0; };
+    let zi: u64 = 0;
+    while zi < 17412 { sd64(cps_buf(st), zi, 0); zi = zi + 1; }
+    st_set(st, 158, 0);
+    st_set(st, 159, 0);
+    let hweight: u64 = 1 + ast_hsum(st, root);
+    let ccost: u64 = ast_cost(st, root);
+    let work: u64 = 1000000;
+    if ccost == 0 || hweight <= 1000000 / ccost { work = ccost * hweight; };
+    if work >= 32765 { rp_err(st, 193, 0, n); return 0; };
     st_set(st, 70, prog_off);
     st_set(st, 71, st_get(st, 47) - prog_off);
     st_set(st, 93, start);
     st_set(st, 100, ast_start);
     return 1;
+}
+
+// Codepoint containing byte offset pos in the decoded text.
+fn cp_at_byte(st: ptr, pos: u64) -> u64 {
+    let cnt: u64 = st_get(st, 90);
+    let idx: u64 = 0;
+    while idx + 1 < cnt && ld64(cpbyte_buf(st), idx + 1) <= pos { idx = idx + 1; }
+    return ld64(cps_buf(st), idx);
 }
 
 fn assert_holds(st: ptr, kind: u64, pos: u64, count: u64) -> i32 {
@@ -1141,18 +2014,18 @@ fn assert_holds(st: ptr, kind: u64, pos: u64, count: u64) -> i32 {
     };
     if kind == 2 {
         if pos == 0 { return 1; };
-        if ld64(cps_buf(st), pos - 1) == 10 { return 1; };
+        if AT_BYTE(st_get(st, 156) as ptr, pos - 1) == 10 { return 1; };
         return 0;
     };
     if kind == 3 {
         if pos == count { return 1; };
-        if ld64(cps_buf(st), pos) == 10 { return 1; };
+        if AT_BYTE(st_get(st, 156) as ptr, pos) == 10 { return 1; };
         return 0;
     };
     let before: i32 = 0;
     let after: i32 = 0;
-    if pos > 0 { before = is_word_cp(ld64(cps_buf(st), pos - 1)); };
-    if pos < count { after = is_word_cp(ld64(cps_buf(st), pos)); };
+    if pos > 0 { before = is_word_cp(cp_at_byte(st, pos - 1)); };
+    if pos < count { after = is_word_cp(cp_at_byte(st, pos)); };
     if kind == 4 {
         if before != after { return 1; };
         return 0;
@@ -1187,7 +2060,10 @@ fn nfa_add(st: ptr, list_sel: u64, pc: u64, pos: u64, start: u64, count: u64) ->
     };
     if op == 7 {
         let pass: i32 = 1;
-        if pos < count && class_matches(st, a, ld64(cps_buf(st), pos)) != 0 { pass = 0; };
+        if pos < count {
+            decode_cp(st, st_get(st, 156) as ptr, count, pos);
+            if class_matches(st, a, st_get(st, 91)) != 0 { pass = 0; };
+        };
         if pass != 0 { return nfa_add(st, list_sel, b, pos, start, count); };
         return 0;
     };
@@ -1196,11 +2072,36 @@ fn nfa_add(st: ptr, list_sel: u64, pc: u64, pos: u64, start: u64, count: u64) ->
         sd64(clist_buf(st), len, pc);
         sd64(cstart_buf(st), len, start);
     };
-    if list_sel == 1 {
-        sd64(nlist_buf(st), len, pc);
-        sd64(nstart_buf(st), len, start);
+    if list_sel >= 1 {
+        let seg: u64 = list_sel - 1;
+        sd64(nlist_buf(st), seg * 16384 + len, pc);
+        sd64(nstart_buf(st), seg * 16384 + len, start);
     };
     st_set(st, 111, len + 1);
+    return 0;
+}
+
+// 1 when byte b occurs in the UTF-8 encoding of cp.
+fn cp_contains_byte(cp: u64, b: u64) -> i32 {
+    if cp < 128 {
+        if cp == b { return 1; };
+        return 0;
+    };
+    if cp < 2048 {
+        if 192 + cp / 64 == b { return 1; };
+        if 128 + cp % 64 == b { return 1; };
+        return 0;
+    };
+    if cp < 65536 {
+        if 224 + cp / 4096 == b { return 1; };
+        if 128 + (cp / 64) % 64 == b { return 1; };
+        if 128 + cp % 64 == b { return 1; };
+        return 0;
+    };
+    if 240 + cp / 262144 == b { return 1; };
+    if 128 + (cp / 4096) % 64 == b { return 1; };
+    if 128 + (cp / 64) % 64 == b { return 1; };
+    if 128 + cp % 64 == b { return 1; };
     return 0;
 }
 
@@ -1212,6 +2113,10 @@ fn insn_matches_cp(st: ptr, pc: u64, cp: u64) -> i32 {
         return 0;
     };
     if op == 1 {
+        if fold_uni(cp) == a { return 1; };
+        return 0;
+    };
+    if op == 9 {
         if fold_cp(cp) == a { return 1; };
         return 0;
     };
@@ -1227,26 +2132,42 @@ fn insn_matches_cp(st: ptr, pc: u64, cp: u64) -> i32 {
 // Pike VM search. Text already decoded by decode_text (slot 90 = cp
 // count). On match returns 1 and byte span in slots 65/66.
 fn regex_search(st: ptr, start_pc: u64) -> i32 {
-    let count: u64 = st_get(st, 90);
+    let count: u64 = st_get(st, 157);
+    let text: ptr = st_get(st, 156) as ptr;
     let matched: i32 = 0;
     let mstart: u64 = 0;
     let mend: u64 = 0;
-    st_set(st, 89, st_get(st, 89) + 1);
-    st_set(st, 111, 0);
+    let genbase: u64 = st_get(st, 89) + 1;
+    st_set(st, 89, genbase + count + 2);
+    st_set(st, 160, 0);
+    st_set(st, 161, 0);
+    st_set(st, 162, 0);
+    st_set(st, 163, 0);
     let pos: u64 = 0;
-    let clen: u64 = 0;
     let done: i32 = 0;
     while done == 0 {
-        // inject start thread at pos (lowest priority), only while
-        // no match has been recorded yet
+        let seg: u64 = pos % 4;
+        let clen: u64 = st_get(st, 160 + seg);
+        let j: u64 = 0;
+        while j < clen {
+            sd64(clist_buf(st), j, ld64(nlist_buf(st), seg * 16384 + j));
+            sd64(cstart_buf(st), j, ld64(nstart_buf(st), seg * 16384 + j));
+            j = j + 1;
+        }
+        st_set(st, 160 + seg, 0);
+        st_set(st, 89, genbase + pos);
         if matched == 0 {
             st_set(st, 111, clen);
             nfa_add(st, 0, start_pc, pos, pos, count);
             clen = st_get(st, 111);
         };
-        // scan clist: record matches, build nlist for pos+1
-        st_set(st, 89, st_get(st, 89) + 1);
-        st_set(st, 111, 0);
+        let cp: u64 = 0;
+        let w: u64 = 1;
+        if pos < count {
+            decode_cp(st, text, count, pos);
+            cp = st_get(st, 91);
+            w = st_get(st, 92);
+        };
         let i: u64 = 0;
         let cut: i32 = 0;
         while i < clen && cut == 0 {
@@ -1260,33 +2181,31 @@ fn regex_search(st: ptr, start_pc: u64) -> i32 {
                 cut = 1;
                 break;
             };
-            if pos < count && insn_matches_cp(st, pc, ld64(cps_buf(st), pos)) != 0 {
-                nfa_add(st, 1, ld64(prog_buf(st), pc * 3 + 2), pos + 1, tstart, count);
+            if pos < count {
+                let a: u64 = ld64(prog_buf(st), pc * 3 + 1);
+                let adv: u64 = 0;
+                if (op == 0 || op == 1 || op == 9) && a > 1114111 {
+                    if AT_BYTE(text, pos) == a - 1114112 { adv = 1; };
+                };
+                if adv == 0 && insn_matches_cp(st, pc, cp) != 0 { adv = w; };
+                if adv > 0 {
+                    let pos2: u64 = pos + adv;
+                    let seg2: u64 = pos2 % 4;
+                    st_set(st, 89, genbase + pos2);
+                    st_set(st, 111, st_get(st, 160 + seg2));
+                    nfa_add(st, 1 + seg2, ld64(prog_buf(st), pc * 3 + 2), pos2, tstart, count);
+                    st_set(st, 160 + seg2, st_get(st, 111));
+                };
             };
             i = i + 1;
         }
-        let nlen: u64 = st_get(st, 111);
-        // move nlist to clist
-        let j: u64 = 0;
-        while j < nlen {
-            sd64(clist_buf(st), j, ld64(nlist_buf(st), j));
-            sd64(cstart_buf(st), j, ld64(nstart_buf(st), j));
-            j = j + 1;
-        }
-        clen = nlen;
-        st_set(st, 89, st_get(st, 89) + 1);
-        let mj: u64 = 0;
-        while mj < clen {
-            sd64(visited_buf(st), ld64(clist_buf(st), mj), st_get(st, 89));
-            mj = mj + 1;
-        }
         if pos >= count { done = 1; break; };
-        if clen == 0 && matched != 0 { done = 1; break; };
+        if matched != 0 && clen == 0 && st_get(st, 160) == 0 && st_get(st, 161) == 0 && st_get(st, 162) == 0 && st_get(st, 163) == 0 { done = 1; break; };
         pos = pos + 1;
     }
     if matched != 0 {
-        st_set(st, 65, ld64(cpbyte_buf(st), mstart));
-        st_set(st, 66, ld64(cpbyte_buf(st), mend));
+        st_set(st, 65, mstart);
+        st_set(st, 66, mend);
         st_set(st, 67, 1);
         return 1;
     };
@@ -1297,12 +2216,87 @@ fn regex_search(st: ptr, start_pc: u64) -> i32 {
 // ---- Glob matching (byte based) ----
 // Segment glob: * ? [class] with \ escapes; ASCII fold when fold=1.
 
+// POSIX class membership for one byte. -1 when the name is unknown
+// (including negated [:^name:] forms, which glob rejects).
+fn posix_byte_match(st: ptr, p: ptr, n: u64, byte: u64) -> i32 {
+    if n > 0 && AT_BYTE(p, 0) == 94 { return -1; };
+    if span_eq_word(p, n, 470121606241, 5) != 0 {
+        if byte >= 48 && byte <= 57 { return 1; };
+        if byte >= 65 && byte <= 90 { return 1; };
+        if byte >= 97 && byte <= 122 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 418364025953, 5) != 0 {
+        if byte >= 65 && byte <= 90 { return 1; };
+        if byte >= 97 && byte <= 122 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 452739691361, 5) != 0 {
+        if byte <= 127 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 461413379170, 5) != 0 {
+        if byte == 9 || byte == 32 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 465776701027, 5) != 0 {
+        if byte <= 31 || byte == 127 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 499984591204, 5) != 0 {
+        if byte >= 48 && byte <= 57 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 448562033255, 5) != 0 {
+        if byte >= 33 && byte <= 126 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 491328597868, 5) != 0 {
+        if byte >= 97 && byte <= 122 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 500068610672, 5) != 0 {
+        if byte >= 32 && byte <= 126 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 499884389744, 5) != 0 {
+        if byte >= 33 && byte <= 47 { return 1; };
+        if byte >= 58 && byte <= 64 { return 1; };
+        if byte >= 91 && byte <= 96 { return 1; };
+        if byte >= 123 && byte <= 126 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 435459027059, 5) != 0 {
+        if byte >= 9 && byte <= 13 { return 1; };
+        if byte == 32 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 491328139381, 5) != 0 {
+        if byte >= 65 && byte <= 90 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 1685221239, 4) != 0 {
+        if byte >= 48 && byte <= 57 { return 1; };
+        if byte >= 65 && byte <= 90 { return 1; };
+        if byte == 95 { return 1; };
+        if byte >= 97 && byte <= 122 { return 1; };
+        return 0;
+    };
+    if span_eq_word(p, n, 127996055348344, 6) != 0 {
+        if byte >= 48 && byte <= 57 { return 1; };
+        if byte >= 65 && byte <= 70 { return 1; };
+        if byte >= 97 && byte <= 102 { return 1; };
+        return 0;
+    };
+    return -1;
+}
+
 fn glob_class_match(st: ptr, p: ptr, plen: u64, ppos: u64, byte: u64, fold: i32) -> i64 {
     // ppos at '['. Returns position after ']' on match, -1 no match,
     // -2 malformed.
     let i: u64 = ppos + 1;
     let negated: i32 = 0;
-    if i < plen && AT_BYTE(p, i) == 33 { negated = 1; i = i + 1; };
+    if i < plen && (AT_BYTE(p, i) == 33 || AT_BYTE(p, i) == 94) { negated = 1; i = i + 1; };
     let hit: i32 = 0;
     let first: i32 = 1;
     let done: i32 = 0;
@@ -1315,6 +2309,24 @@ fn glob_class_match(st: ptr, p: ptr, plen: u64, ppos: u64, byte: u64, fold: i32)
             break;
         };
         first = 0;
+        if b == 91 && i + 1 < plen && AT_BYTE(p, i + 1) == 58 {
+            let j: u64 = i + 2;
+            let found: i32 = 0;
+            while j + 1 < plen {
+                if AT_BYTE(p, j) == 58 && AT_BYTE(p, j + 1) == 93 { found = 1; break; };
+                j = j + 1;
+            }
+            if found == 0 { return -2; };
+            let m: i32 = posix_byte_match(st, OFFSET_PTR(p, i + 2), j - i - 2, byte);
+            if m < 0 { return -2; };
+            if m != 0 { hit = 1; };
+            if fold != 0 {
+                if posix_byte_match(st, OFFSET_PTR(p, i + 2), j - i - 2, fold_byte(byte)) != 0 { hit = 1; };
+                if posix_byte_match(st, OFFSET_PTR(p, i + 2), j - i - 2, raise_cp(byte)) != 0 { hit = 1; };
+            };
+            i = j + 2;
+            continue;
+        };
         let lo: u64 = b;
         if b == 92 {
             if i + 1 >= plen { return -2; };
@@ -1324,6 +2336,7 @@ fn glob_class_match(st: ptr, p: ptr, plen: u64, ppos: u64, byte: u64, fold: i32)
         i = i + 1;
         if i < plen && AT_BYTE(p, i) == 45 && i + 1 < plen && AT_BYTE(p, i + 1) != 93 {
             i = i + 1;
+            if AT_BYTE(p, i) == 91 && i + 1 < plen && AT_BYTE(p, i + 1) == 58 { return -2; };
             let hi: u64 = AT_BYTE(p, i);
             if hi == 92 {
                 if i + 1 >= plen { return -2; };
@@ -1331,6 +2344,7 @@ fn glob_class_match(st: ptr, p: ptr, plen: u64, ppos: u64, byte: u64, fold: i32)
                 i = i + 1;
             };
             i = i + 1;
+            if hi < lo { return -2; };
             if byte >= lo && byte <= hi { hit = 1; };
             if fold != 0 {
                 let f: u64 = fold_byte(byte);
@@ -1390,7 +2404,12 @@ fn seg_glob_rec(st: ptr, p: ptr, plen: u64, ppos: u64, s: ptr, slen: u64, spos: 
             };
             if computed == 0 && b == 91 {
                 let r: i64 = glob_class_match(st, p, plen, ppos, AT_BYTE(s, spos), fold);
-                if r == -2 { st_set(st, 124, 1); result = 0; computed = 1; };
+                if r == -2 {
+                    if AT_BYTE(s, spos) == 91 {
+                        result = seg_glob_rec(st, p, plen, ppos + 1, s, slen, spos + 1, fold);
+                    };
+                    computed = 1;
+                };
                 if r >= 0 {
                     result = seg_glob_rec(st, p, plen, r as u64, s, slen, spos + 1, fold);
                     computed = 1;
@@ -1565,7 +2584,19 @@ fn glob_expand_rec(st: ptr, p: ptr, plen: u64, depth: u64) -> i32 {
         if b == 44 && nest == 1 { commas = commas + 1; };
         j = j + 1;
     }
-    if has_close == 0 { return 0; };
+    if has_close == 0 {
+        let off: u64 = strs_push(st, p, plen);
+        let idx: u64 = st_get(st, 82);
+        if idx >= 64 { return 0; };
+        sd64(patrec_buf(st), idx * 6, 2);
+        sd64(patrec_buf(st), idx * 6 + 1, off);
+        sd64(patrec_buf(st), idx * 6 + 2, plen);
+        sd64(patrec_buf(st), idx * 6 + 3, st_get(st, 94));
+        sd64(patrec_buf(st), idx * 6 + 4, 0);
+        sd64(patrec_buf(st), idx * 6 + 5, 0);
+        st_set(st, 82, idx + 1);
+        return 1;
+    };
     if commas == 0 {
         // literal braces: treat as plain pattern
         let off: u64 = strs_push(st, p, plen);
@@ -1616,27 +2647,16 @@ fn glob_expand_rec(st: ptr, p: ptr, plen: u64, depth: u64) -> i32 {
 
 // Validate glob pattern classes/escapes quickly.
 fn glob_validate(st: ptr, p: ptr, plen: u64) -> i32 {
+    // Glob patterns never fail to parse, but must be valid UTF-8.
+    st_set(st, 150, 0);
     let i: u64 = 0;
     while i < plen {
-        let b: u64 = AT_BYTE(p, i);
-        if b == 92 {
-            if i + 1 >= plen { return 0; };
-            i = i + 2;
-            continue;
+        decode_cp(st, p, plen, i);
+        if AT_BYTE(p, i) >= 128 && st_get(st, 92) == 1 {
+            st_set(st, 150, 1);
+            return 0;
         };
-        if b == 91 {
-            i = i + 1;
-            if i < plen && AT_BYTE(p, i) == 33 { i = i + 1; };
-            if i < plen && AT_BYTE(p, i) == 93 { i = i + 1; };
-            let closed: i32 = 0;
-            while i < plen {
-                if AT_BYTE(p, i) == 92 { i = i + 1; };
-                if i < plen && AT_BYTE(p, i) == 93 { closed = 1; break; };
-                i = i + 1;
-            }
-            if closed == 0 { return 0; };
-        };
-        i = i + 1;
+        i = i + st_get(st, 92);
     }
     return 1;
 }
@@ -1715,7 +2735,7 @@ fn fixed_match(st: ptr, pat: ptr, plen: u64, text: ptr, tlen: u64, fold: i32) ->
             let pc: u64 = ld64(pcps_buf(st), j);
             let eq: i32 = 0;
             if tc == pc { eq = 1; };
-            if fold != 0 && fold_cp(tc) == fold_cp(pc) { eq = 1; };
+            if fold != 0 && fold_uni(tc) == fold_uni(pc) { eq = 1; };
             if eq == 0 { ok = 0; break; };
             j = j + 1;
         }
@@ -5275,8 +6295,20 @@ fn compile_all_patterns(st: ptr) -> i32 {
     if st_get(st, 109) != 0 { mlen = st_get(st, 28); };
     if compile_pattern(st, mp, mlen) == 0 {
         err_lit(2);
-        if st_get(st, 2) == 2 { err_lit(7); };
-        if st_get(st, 2) != 2 { err_lit(6); };
+        if st_get(st, 150) != 0 { err_lit(154); };
+        if st_get(st, 150) == 0 && st_get(st, 2) == 2 { err_lit(7); };
+        if st_get(st, 150) == 0 && st_get(st, 2) != 2 {
+            if st_get(st, 144) != 0 {
+                err_lit(150);
+                err_lit(st_get(st, 144) as i32);
+                err_lit(151);
+                err_u64(st, st_get(st, 145));
+                err_lit(152);
+                err_u64(st, st_get(st, 146));
+                err_lit(153);
+            };
+            if st_get(st, 144) == 0 { err_lit(6); };
+        };
         return 2;
     };
     set_pattern_group(st, 0, st_get(st, 93), st_get(st, 94));
@@ -5286,8 +6318,20 @@ fn compile_all_patterns(st: ptr) -> i32 {
         let len: u64 = ld64(patrec_buf(st), (100 + g) * 6 + 1);
         if compile_pattern(st, OFFSET_PTR(strs_buf(st), off), len) == 0 {
             err_lit(2);
-            if st_get(st, 2) == 2 { err_lit(7); };
-            if st_get(st, 2) != 2 { err_lit(6); };
+            if st_get(st, 150) != 0 { err_lit(154); };
+            if st_get(st, 150) == 0 && st_get(st, 2) == 2 { err_lit(7); };
+            if st_get(st, 150) == 0 && st_get(st, 2) != 2 {
+                if st_get(st, 144) != 0 {
+                    err_lit(150);
+                    err_lit(st_get(st, 144) as i32);
+                    err_lit(151);
+                    err_u64(st, st_get(st, 145));
+                    err_lit(152);
+                    err_u64(st, st_get(st, 146));
+                    err_lit(153);
+                };
+                if st_get(st, 144) == 0 { err_lit(6); };
+            };
             return 2;
         };
         set_pattern_group(st, g + 1, st_get(st, 93), st_get(st, 94));

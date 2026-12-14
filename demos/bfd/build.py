@@ -29,7 +29,7 @@ def main(argv):
     backend = argv[1]
     scratch = Path(tempfile.mkdtemp(prefix='safd-build.', dir='/tmp'))
     try:
-        for name in ('safd.sla', 'platform.sai', 'platform.c', 'asm-prepare.py'):
+        for name in ('safd.sla', 'platform.sai', 'platform.c', 'unicode_tables.c', 'asm-prepare.py'):
             shutil.copy(ROOT / name, scratch / name)
         env = dict(os.environ)
         env['SA_PLUGIN_DEV'] = '1'
@@ -48,14 +48,14 @@ def main(argv):
             run([BACKEND, 'build-obj', 'safd.sa', '--dce', 'full',
                  '--no-incremental', '--release-fast', '-o', 'safd.o'], scratch, env)
             run([CC, '-pthread', '-O2', '-Wall', '-Wextra',
-                 'platform.c', 'safd.o', '-o', 'safd'], scratch, env)
+                 'platform.c', 'unicode_tables.c', 'safd.o', '-o', 'safd'], scratch, env)
             shutil.move(scratch / 'safd', ROOT / 'safd')
         else:
             run([sys.executable, 'asm-prepare.py'], scratch, env)
             run([BACKEND, 'build-asm', 'safd.sa', '--lib', '--asm-opt=off',
                  '-o', 'safd.s'], scratch, env)
             run([CC, '-pthread', '-DSAFD_ASM', '-O2', '-Wall', '-Wextra',
-                 '-no-pie', '-Wl,-z,noexecstack', 'platform.c', 'safd.s',
+                 '-no-pie', '-Wl,-z,noexecstack', 'platform.c', 'unicode_tables.c', 'safd.s',
                  '-o', 'safd-asm'], scratch, env)
             shutil.move(scratch / 'safd-asm', ROOT / 'safd-asm')
     finally:
