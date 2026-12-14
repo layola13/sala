@@ -29,7 +29,7 @@ patch 1e68080 + bench harness ae6ac6e (pushed, ls-remote verified).
   survival, ignore negation, symlink eff_dir, hidden-before-store,
   cap mid-directory, -t e/ext/exact-depth/min-depth/changed
   full-chain prune gates, abs-path spans, descent gates.
-- Evidence: verify-out/diff-summary.txt, seg2-run2.log,
+- Evidence: verify-out/diff-summary.txt, seg2-run3.log (fresh rerun 22/22 both backends, S21 gt_lines=6; seg2-run2.log S21 vacuous gt=0 superseded),
   /root/kit-relay-xiaohuoji/seg2-gate.log (bench).
 
 ## Bench (large corpus 40800 files, /media/vdb/xiaohuoji-work/safd-bench-corpus)
