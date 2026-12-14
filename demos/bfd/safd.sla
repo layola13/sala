@@ -2794,17 +2794,40 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
     };
     let rules_dir: i32 = lstat_dir;
     if flag(st, 8) != 0 { rules_dir = eff_dir; };
+    // segment-2 verdict cache (slot 3: bit0 skip, bit1 emit-chain
+    // verdict, bit2 computed; muse 52999 minimum-structure ruling).
+    // Phase 1 non-dirs never emit or descend: return before any
+    // buffer work. Phase 1 dirs with a computed skip verdict also
+    // return here; computed non-skip dirs reuse the cached emit
+    // verdict for prune below and skip ignore/exclude/pattern/chain.
+    let cache: u64 = 0;
+    if phase == 1 {
+        if eff_dir == 0 { return 0; };
+        cache = ld64(entries_buf(st), eidx * 16 + 3);
+        if cache % 8 >= 4 && cache % 2 >= 1 { return 0; };
+    };
     // extend buffers
     let npath: u64 = buf_join(path_buf(st), path_len, name, nm_len);
     let nrel: u64 = buf_join(rel_buf(st), rel_len, name, nm_len);
     let nabs: u64 = buf_join(abs_buf(st), abs_len, name, nm_len);
-    // ignore / exclude
+    // ignore / exclude (phase-1 computed cache already proved
+    // not-skip above; uncomputed falls back to full computation)
     let skip: i32 = 0;
-    if ignore_verdict(st, abs_buf(st), nabs, rules_dir) == 1 { skip = 1; };
-    if skip == 0 && exclude_matches(st, rel_buf(st), nrel, rules_dir) != 0 { skip = 1; };
+    if cache % 8 < 4 {
+        if ignore_verdict(st, abs_buf(st), nabs, rules_dir) == 1 { skip = 1; };
+        if skip == 0 && exclude_matches(st, rel_buf(st), nrel, rules_dir) != 0 { skip = 1; };
+    };
+    if phase == 0 && skip != 0 { sd64(entries_buf(st), eidx * 16 + 3, 5); };
     if skip == 0 {
+        let plen: u64 = 0;
+        let emit: i32 = 0;
+        if cache % 8 >= 4 {
+            // cached phase-1 dir: emit verdict from phase 0 chain
+            if cache % 4 >= 2 { emit = 1; };
+        };
+        if cache % 8 < 4 {
         // pattern match (needed for emit and prune)
-        let plen: u64 = build_print_path(st, rel_buf(st), nrel);
+        plen = build_print_path(st, rel_buf(st), nrel);
         st_set(st, 93, plen);
         let pat_ok: i32 = 1;
         st_set(st, 67, 0);
@@ -2858,7 +2881,7 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
         // must falsify the old pat+type rule, 293 cells no regression).
         // Phase 1 without --prune
         // skips the chain entirely (muse 52810 perf).
-        let emit: i32 = pat_ok;
+        emit = pat_ok;
         if phase == 1 && flag(st, 256) == 0 { emit = 0; };
         if emit != 0 && depth < st_get(st, 8) { emit = 0; };
         if emit != 0 {
@@ -2889,6 +2912,12 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
                 mns = ld64(entries_buf(st), eidx * 16 + 14);
             };
             if changed_matches(st, ms, mns) == 0 { emit = 0; };
+        };
+        };
+        if phase == 0 {
+            let cv: u64 = 4;
+            if emit != 0 { cv = 6; };
+            sd64(entries_buf(st), eidx * 16 + 3, cv);
         };
         if emit != 0 && phase == 0 {
             st_set(st, 93, plen);
@@ -2999,6 +3028,7 @@ fn walk_dir(st: ptr, depth: u64, path_len: u64, rel_len: u64, abs_len: u64) -> i
         sd64(entries_buf(st), eidx * 16 + 1, nlen);
         sd64(entries_buf(st), eidx * 16 + 2, ld64(stat2_buf(st), 0));
         sd64(entries_buf(st), eidx * 16 + 10, 0);
+        sd64(entries_buf(st), eidx * 16 + 3, 0);
         count = count + 1;
     }
     dir_close(dh);
