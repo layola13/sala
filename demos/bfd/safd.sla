@@ -3031,8 +3031,6 @@ fn run_task(st: ptr, ctx: ptr, tid: u64) -> i32 {
     SET_BYTE(path_buf(st), plen, 0);
     memcpy(rel_buf(st), OFFSET_PTR(strs, roff), rlen);
     SET_BYTE(rel_buf(st), rlen, 0);
-    memcpy(abs_buf(st), OFFSET_PTR(strs, aoff), alen);
-    SET_BYTE(abs_buf(st), alen, 0);
     memcpy(anc_buf(st), OFFSET_PTR(strs, ancoff), anc_n * 16);
     let rpoff: u64 = cx_get(ctx, 19);
     let rplen: u64 = cx_get(ctx, 20);
@@ -3040,8 +3038,12 @@ fn run_task(st: ptr, ctx: ptr, tid: u64) -> i32 {
     let ralen: u64 = cx_get(ctx, 22);
     memcpy(tmp_buf(st), OFFSET_PTR(strs, rpoff), rplen);
     SET_BYTE(tmp_buf(st), rplen, 0);
-    memcpy(tmp2_buf(st), OFFSET_PTR(strs, raoff), ralen);
-    SET_BYTE(tmp2_buf(st), ralen, 0);
+    // Root abs lives in abs_buf across load_ancestors: load_dir_groups
+    // and detect_git scratch tmp_buf/tmp2_buf (global_ignore_path
+    // getenvs into tmp2_buf), so tmp2_buf must not hold it. The task
+    // abs is rebuilt by the component joins below.
+    memcpy(abs_buf(st), OFFSET_PTR(strs, raoff), ralen);
+    SET_BYTE(abs_buf(st), ralen, 0);
     mutex_unlock(cx_get(ctx, 0) as ptr);
     st_set(st, 61, cx_get(ctx, 17));
     st_set(st, 16, cx_get(ctx, 23));
@@ -3053,11 +3055,11 @@ fn run_task(st: ptr, ctx: ptr, tid: u64) -> i32 {
     st_set(st, 46, 0);
     st_set(st, 120, 0);
     st_set(st, 54, 0);
-    load_ancestors(st, tmp2_buf(st), ralen);
+    load_ancestors(st, abs_buf(st), ralen);
     sd64(anc_buf(st), 0, cx_get(ctx, 17));
     sd64(anc_buf(st), 1, cx_get(ctx, 18));
     st_set(st, 54, 1);
-    let cur_abs: u64 = buf_set(abs_buf(st), tmp2_buf(st), ralen);
+    let cur_abs: u64 = ralen;
     let comp_idx: u64 = 0;
     let pos: u64 = 0;
     while pos < rlen {
