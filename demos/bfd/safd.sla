@@ -2850,9 +2850,13 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
                 };
             };
         };
-        // filters for emit (phase 1 never emits: skip filter work)
+        // emit-criteria chain: pattern + depth + type + ext + size +
+        // changed. Phase 0 emits on it; phase 1 with --prune prunes on
+        // it (bfd/fd prune only dirs passing full criteria, verified
+        // against bfd 0.1.2 + fd 2026-12-14). Phase 1 without --prune
+        // skips the chain entirely (muse 52810 perf).
         let emit: i32 = pat_ok;
-        if phase == 1 { emit = 0; };
+        if phase == 1 && flag(st, 256) == 0 { emit = 0; };
         if emit != 0 && depth < st_get(st, 8) { emit = 0; };
         if emit != 0 {
             st_set(st, 93, path_len);
@@ -2915,14 +2919,9 @@ fn process_entry(st: ptr, eidx: u64, depth: u64, path_len: u64, rel_len: u64, ab
             }
         };
         if descend != 0 && flag(st, 256) != 0 {
-            // prune: pattern + type match
-            let prune_hit: i32 = pat_ok;
-            if prune_hit != 0 {
-                st_set(st, 93, path_len);
-                if type_matches(st, eidx) == 0 { prune_hit = 0; };
-                st_set(st, 93, plen);
-            };
-            if prune_hit != 0 { descend = 0; };
+            // prune: dir passes the full emit-criteria chain above
+            // (emit still holds the chain verdict in phase 1 here)
+            if emit != 0 { descend = 0; };
         };
         if descend != 0 && results_cap_reached(st) == 0 {
             // save group/repo state
