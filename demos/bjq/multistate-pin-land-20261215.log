@@ -1,0 +1,12 @@
+reduce-update-multi {'jq': [0, '200'], 'bjq': [0, '200'], 'pre-llvm': [0, '3\n101\n102\n200'], 'envcap-llvm': [0, '3\n101\n102\n200'], 'envcap-asm': [0, '3\n101\n102\n200']}
+reduce-init-multi {'jq': [5, '3'], 'bjq': [0, '3\n13'], 'pre-llvm': [0, '3\n13'], 'envcap-llvm': [0, '3\n13'], 'envcap-asm': [0, '3\n13']}
+reduce-init-update-multi {'jq': [5, '200'], 'bjq': [0, '200\n210'], 'pre-llvm': [0, '3\n101\n102\n200\n13\n111\n112\n210'], 'envcap-llvm': [0, '3\n101\n102\n200\n13\n111\n112\n210'], 'envcap-asm': [0, '3\n101\n102\n200\n13\n111\n112\n210']}
+reduce-update-empty {'jq': [0, 'null'], 'bjq': [0, 'null'], 'pre-llvm': [0, ''], 'envcap-llvm': [0, ''], 'envcap-asm': [0, '']}
+reduce-update-empty-mid {'jq': [0, '3'], 'bjq': [0, '3'], 'pre-llvm': [0, ''], 'envcap-llvm': [0, ''], 'envcap-asm': [0, '']}
+reduce-init-empty {'jq': [0, ''], 'bjq': [0, ''], 'pre-llvm': [0, ''], 'envcap-llvm': [0, ''], 'envcap-asm': [0, '']}
+foreach-update-multi {'jq': [0, '[1,100,102,200]'], 'bjq': [0, '[1,100,102,200]'], 'pre-llvm': [0, '[1,100,3,101,102,200]'], 'envcap-llvm': [0, '[1,100,3,101,102,200]'], 'envcap-asm': [0, '[1,100,3,101,102,200]']}
+foreach-init-multi {'jq': [5, ''], 'bjq': [0, '[1,3,11,13]'], 'pre-llvm': [0, '[1,11,3,13]'], 'envcap-llvm': [0, '[1,11,3,13]'], 'envcap-asm': [0, '[1,11,3,13]']}
+foreach-extract-multi {'jq': [0, '[1,1001,3,1003]'], 'bjq': [0, '[1,1001,3,1003]'], 'pre-llvm': [0, '[1,1001,3,1003]'], 'envcap-llvm': [0, '[1,1001,3,1003]'], 'envcap-asm': [0, '[1,1001,3,1003]']}
+reduce-gen-multi {'jq': [0, '13'], 'bjq': [0, '13'], 'pre-llvm': [0, '13'], 'envcap-llvm': [0, '13'], 'envcap-asm': [0, '13']}
+reduce-update-3out {'jq': [0, '200'], 'bjq': [0, '200'], 'pre-llvm': [0, '3\n11\n101\n12\n20\n110\n102\n110\n200'], 'envcap-llvm': [0, '3\n11\n101\n12\n20\n110\n102\n110\n200'], 'envcap-asm': [0, '3\n11\n101\n12\n20\n110\n102\n110\n200']}
+foreach-update-empty-mid {'jq': [0, '[1,3]'], 'bjq': [0, '[1,3]'], 'pre-llvm': [0, '[1]'], 'envcap-llvm': [0, '[1]'], 'envcap-asm': [0, '[1]']}

@@ -4807,9 +4807,12 @@ fn eval_call_params(st: ptr, ast: u64, idx: u64, caller_head: u64, body_head: u6
     let pslot: u64 = ld64(astpairs_buf(st), (pstart + idx) * 4 + 3);
     let arg: u64 = ld64(astpairs_buf(st), (ast_get(st, ast, 2) + idx) * 4 + 3);
     if pdollar == 0 {
+        let save_cnt0: u64 = 0; LOAD64_AT(save_cnt0, OFFSET_PTR(st, 60 * 8));
         let nh: u64 = env_push(st, pslot, arg, caller_head + 1, body_head);
-        if st_get(st, 34) != 0 { return 0; };
-        return eval_call_params(st, ast, idx + 1, caller_head, nh, val, outsel);
+        if st_get(st, 34) != 0 { st_set(st, 60, save_cnt0); return 0; };
+        let rp0: i32 = eval_call_params(st, ast, idx + 1, caller_head, nh, val, outsel);
+        st_set(st, 60, save_cnt0);
+        return rp0;
     };
     st_set(st, 59, caller_head);
     let mark: u64 = list_len(st, 2);
@@ -4827,12 +4830,15 @@ fn eval_call_params(st: ptr, ast: u64, idx: u64, caller_head: u64, body_head: u6
     let i: u64 = mark;
     let r: i32 = 1;
     while i < end && r != 0 {
+        let save_cnt2: u64 = 0; LOAD64_AT(save_cnt2, OFFSET_PTR(st, 60 * 8));
         let nh2: u64 = env_push(st, pslot, list_get(st, 2, i), 0, body_head);
         if st_get(st, 34) != 0 {
+            st_set(st, 60, save_cnt2);
             r = 0;
             continue;
         };
         r = eval_call_params(st, ast, idx + 1, caller_head, nh2, val, outsel);
+        st_set(st, 60, save_cnt2);
         i = i + 1;
     }
     list2_compact(st, mark, end);
@@ -4843,9 +4849,11 @@ fn eval_defcall(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     if st_get(st, 65) >= 5000 { return runtime_err_msg(st, 64, 0, 0); };
     st_set(st, 65, st_get(st, 65) + 1);
     let caller_head: u64 = 0; LOAD64_AT(caller_head, OFFSET_PTR(st, 59 * 8));
+    let caller_cnt: u64 = 0; LOAD64_AT(caller_cnt, OFFSET_PTR(st, 60 * 8));
     let body_head: u64 = ld64(defs_buf(st), ast_get(st, ast, 1) * 8 + 6);
     let r: i32 = eval_call_params(st, ast, 0, caller_head, body_head, val, outsel);
     st_set(st, 59, caller_head);
+    st_set(st, 60, caller_cnt);
     st_set(st, 65, st_get(st, 65) - 1);
     return r;
 }
@@ -5506,9 +5514,11 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
             while j < send && rerr == 0 {
                 let stv: u64 = list_get(st, 1, j);
                 let save_head: u64 = 0; LOAD64_AT(save_head, OFFSET_PTR(st, 59 * 8));
+                let save_cnt_r: u64 = 0; LOAD64_AT(save_cnt_r, OFFSET_PTR(st, 60 * 8));
                 if bind_pattern(st, pat, gv) == 0 {
                     rerr = st_get(st, 34);
                     st_set(st, 59, save_head);
+                    st_set(st, 60, save_cnt_r);
                     continue;
                 };
                 let umark: u64 = list_len(st, 2);
@@ -5521,6 +5531,7 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
                     err_collect(st);
                     list2_compact(st, umark, uend);
                     st_set(st, 59, save_head);
+                    st_set(st, 60, save_cnt_r);
                     rerr = uerr;
                     continue;
                 };
@@ -5539,6 +5550,7 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
                 }
                 list2_compact(st, umark, uend);
                 st_set(st, 59, save_head);
+                st_set(st, 60, save_cnt_r);
                 j = j + 1;
             }
             let ncount: u64 = list_len(st, 1) - nstart;
@@ -5633,9 +5645,11 @@ fn eval_reduce(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         while j < send && rerr == 0 {
             let stv: u64 = list_get(st, 1, j);
             let save_head: u64 = 0; LOAD64_AT(save_head, OFFSET_PTR(st, 59 * 8));
+            let save_cnt_r: u64 = 0; LOAD64_AT(save_cnt_r, OFFSET_PTR(st, 60 * 8));
             if bind_pattern(st, pat, gv) == 0 {
                 rerr = st_get(st, 34);
                 st_set(st, 59, save_head);
+                st_set(st, 60, save_cnt_r);
                 continue;
             };
             let umark: u64 = list_len(st, 2);
@@ -5648,6 +5662,7 @@ fn eval_reduce(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
                 err_collect(st);
                 list2_compact(st, umark, uend);
                 st_set(st, 59, save_head);
+                st_set(st, 60, save_cnt_r);
                 rerr = uerr;
                 continue;
             };
@@ -5666,6 +5681,7 @@ fn eval_reduce(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
             }
             list2_compact(st, umark, uend);
             st_set(st, 59, save_head);
+            st_set(st, 60, save_cnt_r);
             j = j + 1;
         }
         let ncount: u64 = list_len(st, 1) - nstart;
@@ -9209,14 +9225,17 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         let i39: u64 = mark39;
         while i39 < end39 {
             let save_head39: u64 = 0; LOAD64_AT(save_head39, OFFSET_PTR(st, 59 * 8));
+            let save_cnt39: u64 = 0; LOAD64_AT(save_cnt39, OFFSET_PTR(st, 60 * 8));
             if bind_pattern(st, ast_get(st, ast, 2), list_get(st, 2, i39)) == 0 {
                 rerr39 = st_get(st, 34);
                 st_set(st, 59, save_head39);
+                st_set(st, 60, save_cnt39);
                 i39 = end39;
                 continue;
             };
             eval(st, ast_get(st, ast, 3), val, outsel);
             st_set(st, 59, save_head39);
+            st_set(st, 60, save_cnt39);
             if st_get(st, 34) != 0 {
                 rerr39 = st_get(st, 34);
                 i39 = end39;
