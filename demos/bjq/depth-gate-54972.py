@@ -149,7 +149,7 @@ def main():
         cell("eq-%d" % n, ["-c", "[%s,%s]|.[0]==.[1]" % (build(n), build(n))], "null", "guard")
         cell("lt-%d" % n, ["-c", "[%s,%s]|.[0]<.[1]" % (build(n), build(n))], "null", "guard")
         cell("contains-%d" % n, ["-c", "%s as $v|$v|contains($v)" % build(n)], "null", "guard")
-    cell("eq-obj-9000", ["-c", "[%s,%s]|.[0]==.[1]" % (buildobj(9000), buildobj(9000))], "null", "guard")
+    cell("eq-obj-9000", ["-c", "[%s,%s]|.[0]==.[1]" % (buildobj(9000), buildobj(9000))], "null", "match")  # muse 55515 equal explicit-stack: GT accepts (isolated 347.4s MATCH), sajq succeeds
     cell("contains-obj-9000", ["-c", "%s as $v|$v|contains($v)" % buildobj(9000)], "null", "guard")
     cell("sort-deep-9000", ["-c", "[%s,%s]|sort|length" % (build(9000), build(9001))], "null", "guard")
     cell("unique-deep-9000", ["-c", "[%s,%s]|unique|length" % (build(9000), build(9000))], "null", "guard")
@@ -201,7 +201,7 @@ def main():
     # nested contexts (worst-frame probes): no crash allowed
     cell("nest-def-tojson", ["-c", "def g: %s|tojson|length; 50|g" % build(500)], "null", "match")
     cell("nest-def-tojson-deep", ["-c", "def g: %s|tojson|length; 50|g" % build(9000)], "null", "match")
-    cell("nest-def-eq-deep", ["-c", "def g: [%s,%s]|.[0]==.[1]; 50|g" % (build(9000), build(9000))], "null", "guard")
+    cell("nest-def-eq-deep", ["-c", "def g: [%s,%s]|.[0]==.[1]; 50|g" % (build(9000), build(9000))], "null", "match")  # muse 55515: MATCH in gate
     cell("nest-try-walk-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
     cell("nest-def-walk", ["-c", "def g: %s|walk(.)|tojson|length; 30|g" % build(5000)], "null", "match")
     cell("nest-def-pathchain", ["-c", "def g: %s; 30|g" % (build(5000) + "|" + (".[0]" * 5000))], "null", "match")
