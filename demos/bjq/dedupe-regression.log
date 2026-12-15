@@ -1,0 +1,61 @@
+=== op-probes.py
+cells=249 backends=2 bjq_fails=0 jq_fails=22
+RC=0
+=== verify.py
+  File "/usr/lib/python3.12/subprocess.py", line 1955, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: 'bjq'
+RC=0
+=== seg3-date-accept.py
+cells=168 diff=0 match=168
+RC=0
+=== giantnum-pin-probe.py
+DIFF leadzero-007 {"bjq": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "BIN: parse error: invalid JSON\n"}, "llvm": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "sajq: parse error: invalid JSON\n"}, "asm": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "sajq: parse error: invalid JSON\n"}}
+DIFF nul-tonumber-err {"bjq": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "BIN: error: a string that is not a number\n"}, "llvm": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "sajq: error: a string that is not a number\n"}, "asm": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "sajq: error: a string that is not a number\n"}}
+DIFF nul-fromdate-err {"bjq": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "BIN: error: date \"\u0000\" does not match \"%Y-%m-%dT%H:%M:%SZ\"\n"}, "llvm": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "sajq: error: date \"\u0000\" does not match \"%Y-%m-%dT%H:%M:%SZ\"\n"}, "asm": {"rc": 5, "out_len": 0, "out_sha": "e3b0c44298fc", "err": "sajq: error: date \"\u0000\" does not match \"%Y-%m-%dT%H
+RC=0
+=== land-envcap-scope-probe.py
+first-reduce500k llvm (0, '61977750000', '') asm (0, '61977750000', '') bjq (0, '61977750000', '')
+limit-reduce500k llvm (0, '3', '') asm (0, '3', '') bjq (0, '3', '')
+nested-reduce llvm (0, '1200000', '') asm (0, '1200000', '') bjq (0, '1200000', '')
+RC=0
+=== land-envcap-counter-probe.py
+shadow-scale llvm OK rc=0 bjq_rc=0 out=b'24792300000\n'
+shadow-scale asm OK rc=0 bjq_rc=0 out=b'24792300000\n'
+cells=58 fails=0
+RC=0
+=== multistate-fix-probe.py
+foreach-init-3chains llvm OK rc=0 bjq_rc=0 out=b'[1,3,11,13,101,103]\n' bjq=b'[1,3,11,13,101,103]\n'
+foreach-init-3chains asm OK rc=0 bjq_rc=0 out=b'[1,3,11,13,101,103]\n' bjq=b'[1,3,11,13,101,103]\n'
+cells=116 fails=0
+RC=0
+=== seg2-genctrl-probes.py
+STDERR-DIFF x4-comma-pipe-lhs-err llvm: sajq=b'sajq: error: null\n' bjq=b'bjq: error: null\n'
+STDERR-DIFF x4-comma-pipe-lhs-err asm: sajq=b'sajq: error: null\n' bjq=b'bjq: error: null\n'
+cells=392 fails=0 stderr_diffs=234
+RC=0
+=== seg2-varsdefs-probes.py
+./sajq cells 90 vs-bjq-diff 0
+./sajq-asm cells 90 vs-bjq-diff 0
+RC=0
+=== step4-recurse-probes.py
+SUMMARY {"MATCH": 118, "MISSING": 0, "DIFF": 0, "BDIV": 0, "GTDIV": 11} cells 118
+RC=0
+=== seg2-assign-probes.py
+cells=309 fails=0 stderr_diffs=184
+RC=0
+=== dedupe-gtprobes.py
+MATCH scale-samekey-val [llvm] rc=0 out_sha=1880a4e62eb4
+MATCH scale-samekey-val [asm] rc=0 out_sha=1880a4e62eb4
+TOTAL cells=46 runs=92 fails=0
+RC=0
+=== dedupe-seg-probes.py
+MATCH nul-scale ./sajq
+MATCH nul-scale ./sajq-asm
+TOTAL cells=40 fails=0
+RC=0
+=== rc5-capacity-pin.py
+PASS str-esc-40000000-./sajq-asm rc=0 cls=ok out=b'40000000\n' err=''
+PASS str-esc-40000000-bjq rc=0 cls=ok
+fails=0
+RC=0
