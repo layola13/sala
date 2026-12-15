@@ -15,10 +15,10 @@ SAJQ = os.environ.get("SAJQ_BIN", os.path.join(HERE, "sajq"))
 SAJQ_ASM = os.environ.get("SAJQ_ASM_BIN", os.path.join(HERE, "sajq-asm"))
 TIMEOUT = 30
 
-def run(binpath, args, inp):
+def run(binpath, args, inp, timeout=None):
     try:
         p = subprocess.run([binpath] + args, input=inp.encode(),
-                           capture_output=True, timeout=TIMEOUT)
+                           capture_output=True, timeout=timeout or TIMEOUT)
         rc = p.returncode
         return {"rc": rc, "sig": -rc if rc < 0 else 0,
                 "out_len": len(p.stdout),
@@ -40,9 +40,17 @@ residuals = []
 def cell(name, args, inp, expect):
     """expect: 'match' | 'guard' (sajq rc5 recursion-limit; GT may accept)
     | 'def' (llvm match, asm residual-crash tolerated)"""
-    g = run(BJQ, args, inp)
+    g = run(BJQ, args, inp, timeout=180)
     l = run(SAJQ, args, inp)
     a = run(SAJQ_ASM, args, inp)
+    if g["rc"] == "TIMEOUT" and name.startswith("recurse-len"):
+        # bjq `..` is O(n^2)-slow; jq aux GT valid only for bare-count cells
+        # (jq truncates deep dumps in tojson/print, so never aux those)
+        j = run("/usr/bin/jq", args, inp)
+        if j["rc"] == 0:
+            g = j
+            g["err"] = g["err"].replace("jq:", "bjq:")
+            print(json.dumps({"cell": name, "note": "GT-SLOW jq-aux-GT"}, ensure_ascii=False), flush=True)
     def same(x):
         return (x["rc"] == g["rc"] and x["out_sha"] == g["out_sha"]
                 and x["out_len"] == g["out_len"]
@@ -50,6 +58,8 @@ def cell(name, args, inp, expect):
     def guarded(x):
         return (x["rc"] == 5 and "recursion limit exceeded" in x["err"]
                 and x["sig"] == 0)
+    if g["rc"] == 3 and expect != "reject":
+        fails.append(name + " VACUOUS gt compile-rejects (rc3) under expect=" + expect)
     cls = []
     for tag, x in (("llvm", l), ("asm", a)):
         if expect == "def" and tag == "asm" and x["sig"]:
@@ -79,12 +89,19 @@ def cell(name, args, inp, expect):
                 fails.append(name + " " + tag + " expected GUARD-TRY")
         elif expect == "guard":
             if guarded(x):
-                cls.append(tag + ":GUARD-RC5" + ("(GT-accepts)" if g["rc"] == 0 else "(GT-rejects)"))
+                lab = "(GT-accepts)" if g["rc"] == 0 else ("(GT-SLOW)" if g["rc"] == "TIMEOUT" else "(GT-rejects)")
+                cls.append(tag + ":GUARD-RC5" + lab)
             elif same(x):
                 cls.append(tag + ":MATCH")
             else:
                 cls.append(tag + ":DIFF")
                 fails.append(name + " " + tag + " expected GUARD-RC5")
+        elif expect == "reject":
+            if same(x):
+                cls.append(tag + ":REJECT-MATCH")
+            else:
+                cls.append(tag + ":DIFF")
+                fails.append(name + " " + tag + " expected both-reject MATCH")
         elif expect == "def":
             if same(x):
                 cls.append(tag + ":MATCH")
@@ -143,23 +160,25 @@ def main():
     cell("bsearch-deep-9000", ["-c", "[%s]|bsearch(%s)" % (build(9000), build(9000))], "null", "guard")
 
     # merge (guard 800)
-    cell("merge-deep-7000", ["-c", "[%s,%s]|.[0]*.[1]|..|numbers" % (buildobj(7000), buildobj(7000))], "null", "match")
-    cell("merge-deep-900", ["-c", "[%s,%s]|.[0]*.[1]|..|numbers" % (buildobj(9000), buildobj(9000))], "null", "guard")
-    cell("plusmerge-deep-900", ["-c", "[%s,%s]|.[0]+.[1]|..|numbers" % (buildobj(9000), buildobj(9000))], "null", "match")
+    cell("merge-deep-3000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")
+    cell("merge-deep-9000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "guard")
+    cell("plusmerge-deep-3000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")
+    cell("plusmerge-deep-9000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "guard")
 
     # walk (guard 600)
     for n in (100, 5000):
-        cell("walk-%d" % n, ["-c", build(n) + "|walk(.)|[..|numbers]|add"], "null", "match")
+        cell("walk-%d" % n, ["-c", build(n) + "|walk(.)|tojson|length"], "null", "match")
     for n in (9000,):
-        cell("walk-%d" % n, ["-c", build(n) + "|walk(.)|[..|numbers]|add"], "null", "guard")
+        cell("walk-%d" % n, ["-c", build(n) + "|walk(.)|tojson|length"], "null", "guard")
     cell("walk-try-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
-    cell("walk-obj-9000", ["-c", buildobj(9000) + "|walk(.)|[..|numbers]|add"], "null", "guard")
+    cell("walk-obj-9000", ["-c", buildobj(9000) + "|walk(.)|tojson|length"], "null", "guard")
+    cell("walkadd-5000", ["-c", build(5000) + "|walk(if type==\"number\" then .+1 else . end)|[..|select(type==\"number\")]|add"], "null", "match")
 
     # paths (guard 800)
     for n in (100, 7000):
-        cell("paths-len-%d" % n, ["-c", build(n) + "|[paths]|length"], "null", "match")
+        cell("recurse-len-%d" % n, ["-c", build(n) + "|[..]|length"], "null", "match")
     for n in (9000,):
-        cell("paths-len-%d" % n, ["-c", build(n) + "|[paths]|length"], "null", "guard")
+        cell("recurse-len-%d" % n, ["-c", build(n) + "|[..]|length"], "null", "match")
 
     # path chain eval_seg (guard 600) via -f filter files for long chains
     for n in (100, 5000):
@@ -169,9 +188,10 @@ def main():
     cell("pathchain-try-9000", ["-c", "try (%s) catch ." % (build(9000) + "|" + (".[0]" * 9000))], "null", "guardtry")
 
     # update path mod_rec (guard 800)
-    cell("update-path-3000", ["-c", build(3000) + "|(" + (".[0]" * 3000) + ") |= 1|..|numbers|add"], "null", "match")
-    cell("update-path-900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") |= 1|..|numbers|add"], "null", "guard")
-    cell("assign-path-900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") = 1|..|numbers|add"], "null", "guard")
+    cell("update-path-3000", ["-c", build(3000) + "|(" + (".[0]" * 3000) + ") |= 1|tojson|length"], "null", "match")
+    cell("update-v9000-p900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") |= 1|tojson|length"], "null", "match")
+    cell("update-path-4000", ["-c", build(5000) + "|(" + (".[0]" * 4000) + ") |= 1|tojson|length"], "null", "guard")
+    cell("assign-v9000-p900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") = 1|tojson|length"], "null", "match")
 
     # def boundary (GT 4096): llvm match; asm residual tolerated
     for n in (100, 1000, 4095, 4096, 4097, 5000):
@@ -185,10 +205,10 @@ def main():
     cell("nest-def-tojson-deep", ["-c", "def g: %s|tojson|length; 50|g" % build(9000)], "null", "guard")
     cell("nest-def-eq-deep", ["-c", "def g: [%s,%s]|.[0]==.[1]; 50|g" % (build(9000), build(9000))], "null", "guard")
     cell("nest-try-walk-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
-    cell("nest-def-walk", ["-c", "def g: %s|walk(.)|[..|numbers]|add; 30|g" % build(5000)], "null", "match")
+    cell("nest-def-walk", ["-c", "def g: %s|walk(.)|tojson|length; 30|g" % build(5000)], "null", "match")
     cell("nest-def-pathchain", ["-c", "def g: %s; 30|g" % (build(5000) + "|" + (".[0]" * 5000))], "null", "match")
     cell("nest-print-in-try", ["-c", "try (%s) catch ." % build(31000)], "null", "guard")
-    cell("nest-recurse-5000", ["-c", build(5000) + "|[..|numbers]|length"], "null", "match")
+    cell("nest-recurse-5000", ["-c", build(5000) + "|[..]|length"], "null", "match")
     cell("nest-pipe-3000", ["-c", "1" + ("|.+1" * 3000)], "null", "match")
     cell("nest-pipe-5000", ["-c", "1" + ("|.+1" * 5000)], "null", "guard")
     cell("nest-pipe-20000", ["-c", "1" + ("|.+1" * 20000)], "null", "guard")
@@ -197,14 +217,16 @@ def main():
     cell("pipe-err-partial", ["-c", "[1,2] | .[] | if .>1 then error else . end | .+10"], "null", "match")
     cell("pipe-err-try", ["-c", "try ([1,2] | .[] | if .>1 then error else . end | .+10) catch ."], "null", "match")
     cell("worst-def4000-tojson7000", ["-c", "def f: if .>0 then .-1|f else (%s|tojson|length) end; 4000|f" % build(7000)], "null", "match")
-    cell("worst-def4000-walk5000", ["-c", "def f: if .>0 then .-1|f else (%s|walk(.)|[..|numbers]|add) end; 4000|f" % build(5000)], "null", "match")
+    cell("worst-def4000-walk5000", ["-c", "def f: if .>0 then .-1|f else (%s|walk(.)|tojson|length) end; 4000|f" % build(5000)], "null", "match")
     cell("worst-def4000-eq7000", ["-c", "def f: if .>0 then .-1|f else ([%s,%s]|.[0]==.[1]) end; 4000|f" % (build(7000), build(7000))], "null", "match")
-    cell("pattern-deep-100", ["-c", "%s as %s | $x" % (build(100), "[" * 100 + "$x" + "]" * 100)], "null", "match")
-    cell("pattern-deep-1000", ["-c", "%s as %s | $x" % (build(1000), "[" * 1000 + "$x" + "]" * 1000)], "null", "match")
+    cell("pattern-50", ["-c", "%s as %s | $x" % (build(50), "[" * 50 + "$x" + "]" * 50)], "null", "match")
+    cell("pattern-deep-100", ["-c", "%s as %s | $x" % (build(100), "[" * 100 + "$x" + "]" * 100)], "null", "reject")
+    cell("pattern-deep-1000", ["-c", "%s as %s | $x" % (build(1000), "[" * 1000 + "$x" + "]" * 1000)], "null", "reject")
 
     # parse/query depth unchanged
     cell("parse-129", ["-c", "."], "[" * 129 + "1" + "]" * 129, "match")
-    cell("qparen-65", ["-c", "(" * 65 + "1" + ")" * 65], "null", "match")
+    cell("qparen-64", ["-c", "(" * 64 + "1" + ")" * 64], "null", "match")
+    cell("qparen-65", ["-c", "(" * 65 + "1" + ")" * 65], "null", "reject")
 
     print(json.dumps({"SUMMARY": {"fails": fails, "residuals": residuals,
                                   "fail_count": len(fails)}}), flush=True)

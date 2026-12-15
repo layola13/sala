@@ -38,7 +38,7 @@ CELLS += [
  ("fmt-floor-inf",["floor"],"1e999"), ("floor-pipe",[".x | floor"],'{"x":2.9}'),
  ("floor-in-arr",["[floor, ceil]"],"3.5"), ("floor-bracket",["floor[0]"],"3.7"),
  ("sqrt-reject",["sqrt"],"16"), ("pow-reject",["pow(2; 10)"],"null"), ("log-reject",["log"],"10"),
- ("exp-reject",["exp"],"1"), ("fabs-reject",["fabs"],"-2.5"), ("trunc-reject",["trunc"],"3.7"),
+ ("exp-reject",["exp"],"1"), ("trunc-reject",["trunc"],"3.7"),
  ("sin-reject",["sin"],"0"), ("log10-reject",["log10"],"100"),
  ("tostring-num",["tostring"],"3.5"), ("tostring-arr",["tostring"],'[1,"a"]'),
  ("tostring-big",["tostring"],"1e21"), ("tostring-small",["tostring"],"1e-7"),
@@ -212,6 +212,46 @@ for name, args, inp in CELLS:
             stderr_diffs += 1
     if sl != sa:
         fails.append((name, "backend-divergence", args, inp, sl, sa))
+
+# fabs (kind124, landed 54551): jq-surface builtin that bjq GT rejects as
+# non-builtin -- intentional divergence, pinned to jq-1.7 instead (muse 55102
+# folds this probe update into the de-recursion pricing segment).
+# Numeric cells must match jq rc+stdout on both backends. Error cells:
+# sajq wording ("a string has no absolute value") vs jq ("string (\"a\")
+# number required") is a recorded wording residual, not a fail; backend
+# divergence is a fail. bjq rejection is asserted as the documented state.
+JQ = "/usr/bin/jq"
+FABS_NUM = [("fabs-neg",["fabs"],"-2.5"),("fabs-zero",["fabs"],"0"),
+ ("fabs-negzero",["fabs"],"-0"),("fabs-big",["fabs"],"1e21"),
+ ("fabs-small",["fabs"],"-1e-7"),("fabs-type",["fabs|type"],"-3"),
+ ("fabs-map",["[1,-2.5,0]|map(fabs)"],"null"),
+ ("fabs-inf",["[1e308*10,-1e308*10]|map(fabs)"],"null")]
+FABS_ERR = [("fabs-err-str",'"a"'),("fabs-err-null","null"),
+ ("fabs-err-bool","true"),("fabs-err-arr","[1]"),("fabs-err-obj","{}")]
+fabs_fails = []
+for name, args, inp in FABS_NUM:
+    j = run([JQ]+args, inp)
+    for tag, b in (("llvm", SAJQ_L), ("asm", SAJQ_A)):
+        s = run([b]+args, inp)
+        if s[0] != j[0] or s[1] != j[1]:
+            fabs_fails.append((name, tag, j, s))
+for name, inp in FABS_ERR:
+    j = run([JQ, "try fabs catch ."], inp)
+    sl = run([SAJQ_L, "try fabs catch ."], inp)
+    sa = run([SAJQ_A, "try fabs catch ."], inp)
+    if sl != sa:
+        fabs_fails.append((name, "backend-divergence", sl, sa))
+    if sl[0] != 0 or b"has no absolute value" not in sl[1]:
+        fabs_fails.append((name, "sajq-wording-changed", j, sl))
+    print(f"FABS-WORDING-RESIDUAL {name}: jq={j[1]!r} sajq={sl[1]!r}")
+b = run([BJQ, "fabs"], "-2.5")
+if b[0] == 0:
+    fabs_fails.append(("fabs-bjq-now-accepts", "gt-changed", b, b))
+print(f"fabs cells={len(FABS_NUM)+len(FABS_ERR)} fails={len(fabs_fails)}")
+for name, tag, j, s in fabs_fails:
+    print(f"FABS-FAIL {name} [{tag}] ref={j!r} sajq={s!r}")
+fails.extend(fabs_fails)
+
 print(f"cells={len(CELLS)} fails={len(fails)} stderr_diffs={stderr_diffs}")
 for name, tag, args, inp, b, s in fails[:40]:
     print(f"FAIL {name} [{tag}] args={args} in={inp!r}")
