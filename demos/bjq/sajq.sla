@@ -739,36 +739,88 @@ fn match_word(st: ptr, word: u64, wlen: u64) -> i32 {
 
 // Compact pairs[start..start+count) in place: keep first key position,
 // last value wins (jq object semantics). Returns the new count.
-fn dedupe_pairs(st: ptr, start: u64, count: u64) -> u64 {
+// Small counts use the quadratic scan; larger counts use an open-addressing
+// hash table in the pairs tail (start+count .. start+count+tsize slots),
+// falling back to the quadratic scan when the tail does not fit the cap.
+fn dedupe_pairs_quad(st: ptr, start: u64, count: u64) -> u64 {
+    let pb: ptr = pairs_buf(st);
+    let sb: ptr = strs_buf(st);
     let w: u64 = 0;
     let i: u64 = 0;
     while i < count {
-        let _t26: u64 = 0; LOAD64_AT(_t26, OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + i) * 3) * 8));
-        let koff: u64 = _t26;
-        let _t27: u64 = 0; LOAD64_AT(_t27, OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + i) * 3 + 1) * 8));
-        let klen: u64 = _t27;
-        let kp: ptr = OFFSET_PTR(OFFSET_PTR(st, 603983872), koff);
+        let koff: u64 = ld64(pb, (start + i) * 3);
+        let klen: u64 = ld64(pb, (start + i) * 3 + 1);
+        let val: u64 = ld64(pb, (start + i) * 3 + 2);
+        let kp: ptr = OFFSET_PTR(sb, koff);
         let dup: i32 = 0;
         let j: u64 = 0;
         while j < w {
-            let _t28: u64 = 0; LOAD64_AT(_t28, OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + j) * 3) * 8));
-            let wkoff: u64 = _t28;
-            let _t29: u64 = 0; LOAD64_AT(_t29, OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + j) * 3 + 1) * 8));
-            let wklen: u64 = _t29;
-            if wklen == klen && bytes_eq(OFFSET_PTR(OFFSET_PTR(st, 603983872), wkoff), kp, klen) != 0 {
-                let _t30: u64 = 0; LOAD64_AT(_t30, OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + i) * 3 + 2) * 8));
-                STORE64_AT(OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + j) * 3 + 2) * 8), _t30);
+            if ld64(pb, (start + j) * 3 + 1) == klen && bytes_eq(OFFSET_PTR(sb, ld64(pb, (start + j) * 3)), kp, klen) != 0 {
+                sd64(pb, (start + j) * 3 + 2, val);
                 dup = 1;
+                break;
             };
             j = j + 1;
         }
         if dup == 0 {
-            STORE64_AT(OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + w) * 3) * 8), koff);
-            STORE64_AT(OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + w) * 3 + 1) * 8), klen);
-            let _t31: u64 = 0; LOAD64_AT(_t31, OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + i) * 3 + 2) * 8));
-            STORE64_AT(OFFSET_PTR(OFFSET_PTR(st, 402657280), ((start + w) * 3 + 2) * 8), _t31);
+            sd64(pb, (start + w) * 3, koff);
+            sd64(pb, (start + w) * 3 + 1, klen);
+            sd64(pb, (start + w) * 3 + 2, val);
             w = w + 1;
         };
+        i = i + 1;
+    }
+    return w;
+}
+
+fn dedupe_pairs(st: ptr, start: u64, count: u64) -> u64 {
+    if count <= 96 { return dedupe_pairs_quad(st, start, count); };
+    let tsize: u64 = 256;
+    while tsize < count * 2 { tsize = tsize * 2; }
+    if start + count + tsize > 8388608 { return dedupe_pairs_quad(st, start, count); };
+    let pb: ptr = pairs_buf(st);
+    let sb: ptr = strs_buf(st);
+    let tbase: u64 = (start + count) * 3;
+    let z: u64 = 0;
+    while z < tsize {
+        sd64(pb, tbase + z, 0);
+        z = z + 1;
+    }
+    let mask: u64 = tsize - 1;
+    let w: u64 = 0;
+    let i: u64 = 0;
+    while i < count {
+        let koff: u64 = ld64(pb, (start + i) * 3);
+        let klen: u64 = ld64(pb, (start + i) * 3 + 1);
+        let val: u64 = ld64(pb, (start + i) * 3 + 2);
+        let kp: ptr = OFFSET_PTR(sb, koff);
+        let h: u64 = 1469598103934665603;
+        let b: u64 = 0;
+        while b < klen {
+            h = (h ^ AT_BYTE(kp, b)) * 1099511628211;
+            b = b + 1;
+        }
+        let idx: u64 = h & mask;
+        let placed: i32 = 0;
+        while placed == 0 {
+            let slot: u64 = ld64(pb, tbase + idx);
+            if slot == 0 {
+                sd64(pb, tbase + idx, w + 1);
+                sd64(pb, (start + w) * 3, koff);
+                sd64(pb, (start + w) * 3 + 1, klen);
+                sd64(pb, (start + w) * 3 + 2, val);
+                w = w + 1;
+                placed = 1;
+            } else {
+                let j: u64 = slot - 1;
+                if ld64(pb, (start + j) * 3 + 1) == klen && bytes_eq(OFFSET_PTR(sb, ld64(pb, (start + j) * 3)), kp, klen) != 0 {
+                    sd64(pb, (start + j) * 3 + 2, val);
+                    placed = 1;
+                } else {
+                    idx = (idx + 1) & mask;
+                };
+            };
+        }
         i = i + 1;
     }
     return w;
@@ -1000,6 +1052,7 @@ fn parse_object(st: ptr) -> u64 {
     let _t94: u64 = 0; LOAD64_AT(_t94, OFFSET_PTR(st, 36 * 8));
     STORE64_AT(OFFSET_PTR(st, 36 * 8), _t94 - 1);
     let uniq: u64 = dedupe_pairs(st, start, count);
+    STORE64_AT(OFFSET_PTR(st, 11 * 8), start + uniq);
     return node_new(st, 6, start, uniq, 0);
 }
 
@@ -4045,6 +4098,7 @@ fn build_obj(st: ptr, pair_start: u64, pair_idx: u64, pair_count: u64, val: u64,
         }
         st_set(st, 11, start + pair_count);
         let uniq: u64 = dedupe_pairs(st, start, pair_count);
+        st_set(st, 11, start + uniq);
         let obj: u64 = node_new(st, 6, start, uniq, 0);
         return list_push(st, outsel, obj);
     };
@@ -8068,6 +8122,7 @@ fn eval_from_entries(st: ptr, val: u64, outsel: u64) -> i32 {
         i = i + 1;
     }
     let dw: u64 = dedupe_pairs(st, pstart, w);
+    st_set(st, 11, pstart + dw);
     let obj: u64 = node_new(st, 6, pstart, dw, 0);
     if st_get(st, 34) != 0 { return 0; };
     return list_push(st, outsel, obj);
