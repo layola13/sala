@@ -4,11 +4,38 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <sys/resource.h>
 
 extern int sla__sajq_run(int argc, char **argv);
 
+/* Deep constructed values recurse natively in sajq (print/ser/eval);
+ * raise our own soft stack limit toward 256MB so the depth guards in
+ * sajq.sla, not the kernel default 8MB, decide the boundary. Failure
+ * is ignored: sajq.sla tiers its guard thresholds by stack_soft_bytes. */
+static void raise_stack_limit(void)
+{
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_STACK, &rl) != 0) return;
+    rlim_t want = (rlim_t)256 * 1024 * 1024;
+    if (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < want)
+        want = rl.rlim_max;
+    if (rl.rlim_cur < want) {
+        rl.rlim_cur = want;
+        (void)setrlimit(RLIMIT_STACK, &rl);
+    }
+}
+
+unsigned long stack_soft_bytes(void)
+{
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_STACK, &rl) != 0) return 8388608UL;
+    if (rl.rlim_cur == RLIM_INFINITY) return 268435456UL;
+    return (unsigned long)rl.rlim_cur;
+}
+
 int main(int argc, char **argv)
 {
+    raise_stack_limit();
     return sla__sajq_run(argc, argv);
 }
 

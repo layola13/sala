@@ -81,6 +81,16 @@
 // mark, 69 budget count, 70 budget stop flag. List3 (arena tail) is
 // the limit-family stream buffer: budget counts its pushes so limit,
 // first, nth and isempty stop infinite generators early.
+// 96 ser depth, 97 eq/cmp depth, 98 contains depth, 99 seg depth,
+// 100 merge depth, 101 paths_of depth (stop-bleed guards, 54972).
+// 102 eval depth, 103 stack budget KB, 104 print limit, 105 ser
+// limit, 106 eq/cmp limit, 107 contains limit, 108 seg limit,
+// 109 merge limit, 110 paths_of limit, 111 walk limit, 112 paths
+// sdepth limit, 113 mod limit, 114 eval budget, 115 pipe depth,
+// 116 pipe limit, 117 print abort flag (set only by the print
+// depth guard so a pending eval error never truncates partial
+// output printing). Limits tier by stack_soft_bytes in
+// reset_value_arenas.
 
 fn st_get(st: ptr, slot: u64) -> u64 {
     let p: ptr = OFFSET_PTR(st, slot * 8);
@@ -3143,6 +3153,15 @@ fn slice_apply(st: ptr, val: u64, lo: u64, hi: u64) -> u64 {
 // Apply one path segment to val, appending results to outsel, then recurse
 // into the next segment when present.
 fn eval_seg(st: ptr, seg: u64, val: u64, outsel: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 99) >= st_get(st, 108) { return runtime_err_msg(st, 64, 0, 0); };
+    st_set(st, 99, st_get(st, 99) + 1);
+    let r: i32 = eval_seg_rec(st, seg, val, outsel);
+    st_set(st, 99, st_get(st, 99) - 1);
+    return r;
+}
+
+fn eval_seg_rec(st: ptr, seg: u64, val: u64, outsel: u64) -> i32 {
     let kind: u64 = 0; LOAD64_AT(kind, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (seg * 4 + 0) * 8));
     let opt: i32 = 0;
     if kind >= 32 {
@@ -3420,6 +3439,15 @@ fn type_rank(t: u64) -> u64 {
 
 // Compare two values with jq ordering. Returns -1, 0, 1 as i64.
 fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 97) >= st_get(st, 106) { runtime_err_msg(st, 64, 0, 0); return 0; };
+    st_set(st, 97, st_get(st, 97) + 1);
+    let r: i64 = cmp_values_rec(st, x, y);
+    st_set(st, 97, st_get(st, 97) - 1);
+    return r;
+}
+
+fn cmp_values_rec(st: ptr, x: u64, y: u64) -> i64 {
     let tx: u64 = 0; LOAD64_AT(tx, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 0) * 8));
     let ty: u64 = 0; LOAD64_AT(ty, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 0) * 8));
     if tx != ty {
@@ -3518,6 +3546,15 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
 // everything including itself (bjq/jq agree), while ordering cmp places
 // NaN below all numbers with NaN~NaN at the same position (bjq).
 fn values_equal(st: ptr, x: u64, y: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 97) >= st_get(st, 106) { runtime_err_msg(st, 64, 0, 0); return 0; };
+    st_set(st, 97, st_get(st, 97) + 1);
+    let r: i32 = values_equal_rec(st, x, y);
+    st_set(st, 97, st_get(st, 97) - 1);
+    return r;
+}
+
+fn values_equal_rec(st: ptr, x: u64, y: u64) -> i32 {
     let tx: u64 = 0; LOAD64_AT(tx, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 0) * 8));
     let ty: u64 = 0; LOAD64_AT(ty, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 0) * 8));
     if tx != ty { return 0; };
@@ -3675,6 +3712,15 @@ fn bool_node(st: ptr, b: i32) -> u64 {
 // Object merge for + (deep = 0) and * (deep = 1, recursive). Result pairs
 // accumulate on the scratch stack as (koff, klen, val) triples.
 fn merge_obj(st: ptr, x: u64, y: u64, deep: i32) -> u64 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 100) >= st_get(st, 109) { runtime_err_msg(st, 64, 0, 0); return 0; };
+    st_set(st, 100, st_get(st, 100) + 1);
+    let r: u64 = merge_obj_rec(st, x, y, deep);
+    st_set(st, 100, st_get(st, 100) - 1);
+    return r;
+}
+
+fn merge_obj_rec(st: ptr, x: u64, y: u64, deep: i32) -> u64 {
     let mark: u64 = 0; LOAD64_AT(mark, OFFSET_PTR(st, 17 * 8));
     let xs: u64 = 0; LOAD64_AT(xs, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 1) * 8));
     let xc: u64 = 0; LOAD64_AT(xc, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 2) * 8));
@@ -3865,6 +3911,7 @@ fn combine_binop(st: ptr, op: u64, x: u64, y: u64, outsel: u64) -> i32 {
                 let j2: u64 = 0;
                 while j2 < yc2 {
                     if values_equal(st, xe, ld64(childs_buf(st), node_get(st, y, 1) + j2)) != 0 { keep = 0; };
+                    if st_get(st, 34) != 0 { return 0; };
                     j2 = j2 + 1;
                 }
                 if keep != 0 {
@@ -4559,6 +4606,15 @@ fn ser_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
 }
 
 fn ser_value(st: ptr, v: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 96) >= st_get(st, 105) { return runtime_err_msg(st, 64, 0, 0); };
+    st_set(st, 96, st_get(st, 96) + 1);
+    let r: i32 = ser_value_rec(st, v);
+    st_set(st, 96, st_get(st, 96) - 1);
+    return r;
+}
+
+fn ser_value_rec(st: ptr, v: u64) -> i32 {
     let nodes: ptr = nodes_buf(st);
     let t: u64 = ld64(nodes, v * 4);
     if t == 0 {
@@ -4931,7 +4987,7 @@ fn eval_call_params(st: ptr, ast: u64, idx: u64, caller_head: u64, body_head: u6
 }
 
 fn eval_defcall(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
-    if st_get(st, 65) >= 5000 { return runtime_err_msg(st, 64, 0, 0); };
+    if st_get(st, 65) >= 4096 { return runtime_err_msg(st, 64, 0, 0); };
     st_set(st, 65, st_get(st, 65) + 1);
     let caller_head: u64 = 0; LOAD64_AT(caller_head, OFFSET_PTR(st, 59 * 8));
     let caller_cnt: u64 = 0; LOAD64_AT(caller_cnt, OFFSET_PTR(st, 60 * 8));
@@ -5485,7 +5541,14 @@ fn eval_pipe_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         st_set(st, 69, remaining);
         st_set(st, 70, 0);
         st_set(st, 72, skip);
-        eval(st, ast_get(st, ast, 1), val, 3);
+        let lk5: u64 = 0; LOAD64_AT(lk5, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast_get(st, ast, 1) * 4 + 0) * 8));
+        let deep5: u64 = 0;
+        if lk5 == 5 && st_get(st, 116) != 0 && st_get(st, 115) >= st_get(st, 116) { runtime_err_msg(st, 64, 0, 0); deep5 = 1; };
+        if deep5 == 0 {
+            if lk5 == 5 { st_set(st, 115, st_get(st, 115) + 1); };
+            eval(st, ast_get(st, ast, 1), val, 3);
+            if lk5 == 5 { st_set(st, 115, st_get(st, 115) - 1); };
+        };
         let lerr: u64 = 0; LOAD64_AT(lerr, OFFSET_PTR(st, 34 * 8));
         st_set(st, 34, 0);
         st_set(st, 53, 0);
@@ -7525,6 +7588,15 @@ fn has_one(st: ptr, val: u64, arg: u64) -> u64 {
 // Recursive containment; type mismatches below the top level are false
 // (the top level errors instead, per bjq).
 fn contains_rec(st: ptr, x: u64, y: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 98) >= st_get(st, 107) { runtime_err_msg(st, 64, 0, 0); return 0; };
+    st_set(st, 98, st_get(st, 98) + 1);
+    let r: i32 = contains_rec_inner(st, x, y);
+    st_set(st, 98, st_get(st, 98) - 1);
+    return r;
+}
+
+fn contains_rec_inner(st: ptr, x: u64, y: u64) -> i32 {
     let tx: u64 = 0; LOAD64_AT(tx, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 0) * 8));
     let ty: u64 = 0; LOAD64_AT(ty, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 0) * 8));
     if tx != ty { return 0; };
@@ -8165,7 +8237,7 @@ fn eval_from_entries(st: ptr, val: u64, outsel: u64) -> i32 {
 
 fn eval_walk(st: ptr, f: u64, val: u64, outsel: u64) -> i32 {
     let d: u64 = st_get(st, 71) + 1;
-    if d > 4096 { return runtime_err(st); };
+    if d > st_get(st, 111) { return runtime_err_msg(st, 64, 0, 0); };
     st_set(st, 71, d);
     let r: i32 = eval_walk_inner(st, f, val, outsel);
     st_set(st, 71, d - 1);
@@ -8297,7 +8369,7 @@ fn path_child_idx(st: ptr, val: u64, idxbits: u64) -> u64 {
 }
 
 fn paths_seg(st: ptr, seg: u64, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64, first: u64) -> i32 {
-    if sdepth >= 100000 { return runtime_err(st); };
+    if sdepth >= st_get(st, 112) { return runtime_err_msg(st, 64, 0, 0); };
     let kind: u64 = 0; LOAD64_AT(kind, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (seg * 4 + 0) * 8));
     let opt: i32 = 0;
     if kind >= 32 {
@@ -8589,7 +8661,7 @@ fn paths_seg(st: ptr, seg: u64, val: u64, outsel: u64, smark: u64, rmark: u64, s
 }
 
 fn paths_recurse(st: ptr, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64) -> i32 {
-    if sdepth >= 100000 { return runtime_err(st); };
+    if sdepth >= st_get(st, 112) { return runtime_err_msg(st, 64, 0, 0); };
     if bclen != 0 {
         let bi: u64 = 0;
         while bi < bclen * 3 {
@@ -8628,6 +8700,15 @@ fn paths_recurse(st: ptr, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth:
 }
 
 fn paths_of(st: ptr, ast: u64, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    if st_get(st, 101) >= st_get(st, 110) { return runtime_err_msg(st, 64, 0, 0); };
+    st_set(st, 101, st_get(st, 101) + 1);
+    let r: i32 = paths_of_rec(st, ast, val, outsel, smark, rmark, sdepth, orig, bcstart, bclen);
+    st_set(st, 101, st_get(st, 101) - 1);
+    return r;
+}
+
+fn paths_of_rec(st: ptr, ast: u64, val: u64, outsel: u64, smark: u64, rmark: u64, sdepth: u64, orig: u64, bcstart: u64, bclen: u64) -> i32 {
     let kind: u64 = 0; LOAD64_AT(kind, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast * 4 + 0) * 8));
     if kind == 0 { return path_emit(st, smark, sdepth, val); };
     if kind == 37 { return 1; };
@@ -8966,6 +9047,7 @@ fn mod_leaf(st: ptr, cur: u64, orig: u64, mode: u64, arg: u64, op: u64) -> u64 {
 }
 
 fn mod_rec(st: ptr, val: u64, orig: u64, rmark: u64, head: u64, depth: u64, mode: u64, arg: u64, op: u64) -> u64 {
+    if depth >= st_get(st, 113) { runtime_err_msg(st, 64, 0, 0); return 4294967297; };
     let imark: u64 = 0; LOAD64_AT(imark, OFFSET_PTR(st, 17 * 8));
     let icount: u64 = 0;
     let m: u64 = head;
@@ -9237,7 +9319,64 @@ fn eval_assignlike(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     return assign_finish(st, outsel, rmark, cmark, smark, resstart);
 }
 
+fn eval_pipe5(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    if st_get(st, 67) != 0 { return eval_pipe_chunked(st, ast, val, outsel); };
+    let mark: u64 = list_len(st, 2);
+    let lk5: u64 = 0; LOAD64_AT(lk5, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast_get(st, ast, 1) * 4 + 0) * 8));
+    let deep5: u64 = 0;
+    if lk5 == 5 && st_get(st, 116) != 0 && st_get(st, 115) >= st_get(st, 116) { runtime_err_msg(st, 64, 0, 0); deep5 = 1; };
+    if deep5 == 0 {
+        if lk5 == 5 { st_set(st, 115, st_get(st, 115) + 1); };
+        eval(st, ast_get(st, ast, 1), val, 2);
+        if lk5 == 5 { st_set(st, 115, st_get(st, 115) - 1); };
+    };
+    let end: u64 = list_len(st, 2);
+    let lerr5: u64 = 0; LOAD64_AT(lerr5, OFFSET_PTR(st, 34 * 8));
+    let lpstart: u64 = 0; LOAD64_AT(lpstart, OFFSET_PTR(st, 54 * 8));
+    st_set(st, 34, 0);
+    st_set(st, 53, 0);
+    let rerr5: u64 = 0;
+    let omark5: u64 = list_len(st, outsel);
+    let i: u64 = mark;
+    while i < end {
+        eval(st, ast_get(st, ast, 2), list_get(st, 2, i), outsel);
+        if st_get(st, 34) != 0 {
+            rerr5 = st_get(st, 34);
+            i = end;
+            continue;
+        };
+        i = i + 1;
+    }
+    if lerr5 != 0 {
+        let dstart5: u64 = omark5;
+        if outsel == 2 { dstart5 = mark; };
+        discard_set(st, outsel, dstart5);
+    };
+    list2_compact(st, mark, end);
+    if lerr5 != 0 {
+        list_set_len(st, 1, lpstart);
+        st_set(st, 54, lpstart);
+        st_set(st, 55, lpstart);
+        st_set(st, 53, 2);
+        st_set(st, 34, lerr5);
+        return 0;
+    };
+    if rerr5 != 0 {
+        st_set(st, 34, rerr5);
+        return 0;
+    };
+    return 1;
+}
+
 fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    if st_get(st, 114) != 0 && st_get(st, 102) >= st_get(st, 114) { return runtime_err_msg(st, 64, 0, 0); };
+    st_set(st, 102, st_get(st, 102) + 1);
+    let r: i32 = eval_rec(st, ast, val, outsel);
+    st_set(st, 102, st_get(st, 102) - 1);
+    return r;
+}
+
+fn eval_rec(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     if st_get(st, 34) != 0 { return 0; };
     if st_get(st, 70) != 0 { return 1; };
     let kind: u64 = 0; LOAD64_AT(kind, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast * 4 + 0) * 8));
@@ -9442,47 +9581,7 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         return eval(st, h33 - 1, ev33 - 1, outsel);
     };
     if kind == 1 { return eval_seg(st, ast_get(st, ast, 1), val, outsel); };
-    if kind == 5 {
-        if st_get(st, 67) != 0 { return eval_pipe_chunked(st, ast, val, outsel); };
-        let mark: u64 = list_len(st, 2);
-        eval(st, ast_get(st, ast, 1), val, 2);
-        let end: u64 = list_len(st, 2);
-        let lerr5: u64 = 0; LOAD64_AT(lerr5, OFFSET_PTR(st, 34 * 8));
-        let lpstart: u64 = 0; LOAD64_AT(lpstart, OFFSET_PTR(st, 54 * 8));
-        st_set(st, 34, 0);
-        st_set(st, 53, 0);
-        let rerr5: u64 = 0;
-        let omark5: u64 = list_len(st, outsel);
-        let i: u64 = mark;
-        while i < end {
-            eval(st, ast_get(st, ast, 2), list_get(st, 2, i), outsel);
-            if st_get(st, 34) != 0 {
-                rerr5 = st_get(st, 34);
-                i = end;
-                continue;
-            };
-            i = i + 1;
-        }
-        if lerr5 != 0 {
-            let dstart5: u64 = omark5;
-            if outsel == 2 { dstart5 = mark; };
-            discard_set(st, outsel, dstart5);
-        };
-        list2_compact(st, mark, end);
-        if lerr5 != 0 {
-            list_set_len(st, 1, lpstart);
-            st_set(st, 54, lpstart);
-            st_set(st, 55, lpstart);
-            st_set(st, 53, 2);
-            st_set(st, 34, lerr5);
-            return 0;
-        };
-        if rerr5 != 0 {
-            st_set(st, 34, rerr5);
-            return 0;
-        };
-        return 1;
-    };
+    if kind == 5 { return eval_pipe5(st, ast, val, outsel); };
     if kind == 6 {
         eval(st, ast_get(st, ast, 1), val, outsel);
         if st_get(st, 34) != 0 { return 0; };
@@ -10118,8 +10217,37 @@ fn key_cmp_pairs(st: ptr, pa: u64, pb: u64) -> i32 {
     return 0;
 }
 
+fn value_depth_over(st: ptr, v: u64, depth: u64) -> i32 {
+    let t: u64 = 0; LOAD64_AT(t, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 0) * 8));
+    if t == 5 {
+        if depth >= st_get(st, 104) { return 1; };
+        let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
+        let count: u64 = 0; LOAD64_AT(count, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
+        let i: u64 = 0;
+        while i < count {
+            if value_depth_over(st, ld64(childs_buf(st), start + i), depth + 1) != 0 { return 1; };
+            i = i + 1;
+        }
+        return 0;
+    };
+    if t == 6 {
+        if depth >= st_get(st, 104) { return 1; };
+        let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
+        let count: u64 = 0; LOAD64_AT(count, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
+        let i: u64 = 0;
+        while i < count {
+            if value_depth_over(st, ld64(pairs_buf(st), (start + i) * 3 + 2), depth + 1) != 0 { return 1; };
+            i = i + 1;
+        }
+        return 0;
+    };
+    return 0;
+}
+
 fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
     let t: u64 = 0; LOAD64_AT(t, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 0) * 8));
+    if depth == 0 { st_set(st, 117, 0); };
+    if depth >= st_get(st, 104) && (t == 5 || t == 6) { st_set(st, 117, 1); return runtime_err_msg(st, 64, 0, 0); };
     let compact: u64 = st_get(st, 33) & 1;
     if t == 0 {
         out_byte(st, 110);
@@ -10189,6 +10317,7 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
                 out_indent(st, depth + 1);
             };
             print_value(st, ld64(childs_buf(st), start + i), depth + 1);
+            if st_get(st, 117) != 0 { return 0; };
             i = i + 1;
         }
         if compact == 0 {
@@ -10249,6 +10378,7 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
             out_byte(st, 58);
             if compact == 0 { out_byte(st, 32); };
             print_value(st, ld64(pairs_buf(st), (start + pidx) * 3 + 2), depth + 1);
+            if st_get(st, 117) != 0 { st_set(st, 17, smark); return 0; };
             i = i + 1;
         }
         if compact == 0 {
@@ -10263,6 +10393,44 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
 }
 
 fn reset_value_arenas(st: ptr) -> i32 {
+    st_set(st, 96, 0);
+    st_set(st, 97, 0);
+    st_set(st, 98, 0);
+    st_set(st, 99, 0);
+    st_set(st, 100, 0);
+    st_set(st, 101, 0);
+    st_set(st, 102, 0);
+    st_set(st, 115, 0);
+    let sb: u64 = stack_soft_bytes();
+    st_set(st, 103, sb / 1024);
+    if sb >= 134217728 {
+        st_set(st, 104, 30000);
+        st_set(st, 105, 8000);
+        st_set(st, 106, 8000);
+        st_set(st, 107, 8000);
+        st_set(st, 108, 8000);
+        st_set(st, 109, 8000);
+        st_set(st, 110, 8000);
+        st_set(st, 111, 8000);
+        st_set(st, 112, 8000);
+        st_set(st, 113, 4000);
+        st_set(st, 114, 30000);
+        st_set(st, 116, 4000);
+    };
+    if sb < 134217728 {
+        st_set(st, 104, 1200);
+        st_set(st, 105, 800);
+        st_set(st, 106, 800);
+        st_set(st, 107, 800);
+        st_set(st, 108, 600);
+        st_set(st, 109, 800);
+        st_set(st, 110, 800);
+        st_set(st, 111, 600);
+        st_set(st, 112, 800);
+        st_set(st, 113, 800);
+        st_set(st, 114, 1200);
+        st_set(st, 116, 400);
+    };
     st_set(st, 5, 0);
     st_set(st, 8, 0);
     st_set(st, 11, 0);
@@ -10688,6 +10856,7 @@ fn build_env(st: ptr) -> i32 {
 fn print_result2(st: ptr, v: u64) -> i32 {
     let flags: u64 = 0; LOAD64_AT(flags, OFFSET_PTR(st, 74 * 8));
     let t: u64 = 0; LOAD64_AT(t, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 0) * 8));
+    if value_depth_over(st, v, 0) != 0 { runtime_err_msg(st, 64, 0, 0); return 1; };
     if flags % 16 >= 8 {
         if t == 4 {
             let off: u64 = 0; LOAD64_AT(off, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));

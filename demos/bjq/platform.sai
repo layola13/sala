@@ -4,6 +4,7 @@
 @extern standard_input() -> ptr
 @extern standard_output() -> ptr
 @extern standard_error() -> ptr
+@extern stack_soft_bytes() -> u64
 @extern open_input(path: ptr) -> ptr
 @extern read_all(file: ptr, &size: ptr) -> ptr
 @extern err_write(buf: ptr, len: u64) -> void
