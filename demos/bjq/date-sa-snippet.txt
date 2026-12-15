@@ -1,0 +1,167 @@
+// ---- Date builtins (muse 54353): fromdate/fromdateiso8601/todate/todateiso8601 ----
+// Model pinned vs bjq 0.1.1 (87-cell GT pin + 54 counterexamples = 141 cells):
+// fromdate strict "%Y-%m-%dT%H:%M:%SZ" shape, field ranges month 1-12,
+// day 1-31, hour 0-23, minute 0-59, second 0-60, then civil rollover via
+// days-from-civil arithmetic (Feb 31 -> Mar 3, second 60 -> next minute,
+// year 0000 accepted, no upper re-check). todate bounds-checks the raw
+// value against [-62135596800, 253402300799] (NaN and infinities reject),
+// truncates toward zero, formats UTC. Format errors embed the raw input
+// string unescaped.
+
+fn date_digit(sp: ptr, i: u64) -> i64 {
+    let b: u64 = AT_BYTE(sp, i);
+    if b >= 48 && b <= 57 { return (b - 48) as i64; };
+    return -1;
+}
+
+fn date_num2(sp: ptr, i: u64) -> i64 {
+    let a: i64 = date_digit(sp, i);
+    let b: i64 = date_digit(sp, i + 1);
+    if a < 0 || b < 0 { return -1; };
+    return a * 10 + b;
+}
+
+fn date_format_err(st: ptr, val: u64) -> i32 {
+    if st_get(st, 34) == 0 {
+        let start: u64 = st_get(st, 14);
+        let off: u64 = node_get(st, val, 1);
+        let n: u64 = node_get(st, val, 2);
+        if start + n + 64 <= 134217728 {
+            s5_append_word(st, 37522536423780, 6);
+            strs_span(st, OFFSET_PTR(strs_buf(st), off), n);
+            s5_append_word(st, 7935469422924537890, 8);
+            s5_append_word(st, 7521983764430353519, 8);
+            s5_append_word(st, 3273313380867580448, 8);
+            s5_append_word(st, 5558913396597089317, 8);
+            s5_append_word(st, 147544286522, 5);
+            st_set(st, 56, node_new(st, 4, start, st_get(st, 14) - start, 0) + 1);
+        };
+    };
+    return runtime_err(st);
+}
+
+fn date_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let ya: i64 = y;
+    if m <= 2 { ya = y - 1; };
+    let era: i64 = ya / 400;
+    if ya < 0 { era = (ya - 399) / 400; };
+    let yoe: i64 = ya - era * 400;
+    let mp: i64 = m + 9;
+    if mp >= 12 { mp = mp - 12; };
+    let doy: i64 = (153 * mp + 2) / 5 + d - 1;
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+fn date_civil_packed(z0: i64) -> i64 {
+    let z: i64 = z0 + 719468;
+    let era: i64 = z / 146097;
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y0: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = mp + 3;
+    if mp >= 10 { m = mp - 9; };
+    let y: i64 = y0;
+    if m <= 2 { y = y0 + 1; };
+    return y * 10000 + m * 100 + d;
+}
+
+fn date_from_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 4 {
+        runtime_err_msg(st, 66, t, 0);
+        return st_get(st, 35);
+    };
+    let off: u64 = node_get(st, val, 1);
+    let n: u64 = node_get(st, val, 2);
+    if n != 20 {
+        date_format_err(st, val);
+        return st_get(st, 35);
+    };
+    let sp: ptr = OFFSET_PTR(strs_buf(st), off);
+    let yhi: i64 = date_num2(sp, 0);
+    let ylo: i64 = date_num2(sp, 2);
+    let mo: i64 = date_num2(sp, 5);
+    let d: i64 = date_num2(sp, 8);
+    let h: i64 = date_num2(sp, 11);
+    let mi: i64 = date_num2(sp, 14);
+    let s: i64 = date_num2(sp, 17);
+    let ok: i32 = 1;
+    if yhi < 0 || ylo < 0 || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 60 { ok = 0; };
+    if AT_BYTE(sp, 4) != 45 || AT_BYTE(sp, 7) != 45 || AT_BYTE(sp, 10) != 84 || AT_BYTE(sp, 13) != 58 || AT_BYTE(sp, 16) != 58 || AT_BYTE(sp, 19) != 90 { ok = 0; };
+    if ok == 0 {
+        date_format_err(st, val);
+        return st_get(st, 35);
+    };
+    let y: i64 = yhi * 100 + ylo;
+    let days: i64 = date_days_from_civil(y, mo, d);
+    let secs: i64 = days * 86400 + h * 3600 + mi * 60 + s;
+    return make_computed(st, num_from_i64(secs));
+}
+
+fn date_pad2(st: ptr, v: i64) -> i32 {
+    strs_byte(st, (48 + v / 10) as u64);
+    strs_byte(st, (48 + (v - (v / 10) * 10)) as u64);
+    return 1;
+}
+
+fn date_pad4(st: ptr, v: i64) -> i32 {
+    date_pad2(st, v / 100);
+    date_pad2(st, v - (v / 100) * 100);
+    return 1;
+}
+
+fn date_to_node(st: ptr, val: u64) -> u64 {
+    let t: u64 = node_get(st, val, 0);
+    if t != 3 {
+        runtime_err_msg(st, 67, t, 0);
+        return st_get(st, 35);
+    };
+    let bits: u64 = num_bits_of(st, val);
+    if bits_is_nan(bits) != 0 {
+        runtime_err_msg(st, 68, 0, 0);
+        return st_get(st, 35);
+    };
+    if (num_cmp(bits, num_from_i64(0 - 62135596800)) as i64) < 0 {
+        runtime_err_msg(st, 68, 0, 0);
+        return st_get(st, 35);
+    };
+    if (num_cmp(bits, num_from_i64(253402300799)) as i64) > 0 {
+        runtime_err_msg(st, 68, 0, 0);
+        return st_get(st, 35);
+    };
+    let secs: i64 = num_to_i64(bits);
+    let days: i64 = secs / 86400;
+    let rem: i64 = secs - days * 86400;
+    if rem < 0 { days = days - 1; rem = rem + 86400; };
+    let packed: i64 = date_civil_packed(days);
+    let y: i64 = packed / 10000;
+    let mo: i64 = (packed - y * 10000) / 100;
+    let d: i64 = packed - (packed / 100) * 100;
+    let h: i64 = rem / 3600;
+    let mi: i64 = (rem - h * 3600) / 60;
+    let s: i64 = rem - h * 3600 - mi * 60;
+    let start: u64 = st_get(st, 14);
+    date_pad4(st, y);
+    strs_byte(st, 45);
+    date_pad2(st, mo);
+    strs_byte(st, 45);
+    date_pad2(st, d);
+    strs_byte(st, 84);
+    date_pad2(st, h);
+    strs_byte(st, 58);
+    date_pad2(st, mi);
+    strs_byte(st, 58);
+    date_pad2(st, s);
+    strs_byte(st, 90);
+    if st_get(st, 34) != 0 { return st_get(st, 35); };
+    return node_new(st, 4, start, 20, 0);
+}
+
+fn date_node(st: ptr, val: u64, mode: u64) -> u64 {
+    if mode == 0 { return date_from_node(st, val); };
+    return date_to_node(st, val);
+}

@@ -346,6 +346,13 @@ int fmt_err_msg(char *dst, int code, int t1, int t2)
     case 65:
         PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" has no absolute value");
         break;
+    case 66:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" is not a date string");
+        break;
+    case 67:
+        PUTS(err_type_article(t1)); PUTS(err_type_name(t1)); PUTS(" is not a number of seconds");
+        break;
+    case 68: PUTS("the date's seconds are out of range"); break;
     default: PUTS("sajq: capacity exceeded"); break;
     }
 #undef PUTS
