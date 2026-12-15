@@ -1,0 +1,2 @@
+[range(2200000)] | map(tostring + "abc") | .[2199999] llvm (0, b'"2199999abc"\n', b'', 15.67) asm (0, b'"2199999abc"\n', b'', 20.14) bjq (0, b'"2199999abc"\n', b'', 1.88)
+fromentries200k llvm (0, b'200000\n', b'', 81.63)

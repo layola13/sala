@@ -368,9 +368,15 @@ int fmt_abs_number(const char *src, unsigned long len, char *dst)
 {
     char buf[160];
     char tmp[64];
-    if (len >= sizeof(buf)) len = sizeof(buf) - 1;
-    memcpy(buf, src, len); buf[len] = '\0';
-    double x = strtod(buf, NULL);
+    char *big = NULL;
+    const char *tok = buf;
+    if (len >= sizeof(buf)) {
+        big = (char *)malloc(len + 1);
+        if (!big) return -1;
+        memcpy(big, src, len); big[len] = '\0'; tok = big;
+    } else { memcpy(buf, src, len); buf[len] = '\0'; }
+    double x = strtod(tok, NULL);
+    if (big) free(big);
     if (x < 0) x = -x;
     if (x == 0) { dst[0] = '0'; dst[1] = '\0'; return 1; }
     char digits[32];
@@ -561,9 +567,16 @@ static unsigned long double_to_bits(double x)
 unsigned long num_parse(const char *src, unsigned long len)
 {
     char buf[160];
-    if (len >= sizeof(buf)) len = sizeof(buf) - 1;
-    memcpy(buf, src, len); buf[len] = '\0';
-    return double_to_bits(strtod(buf, NULL));
+    if (len < sizeof(buf)) {
+        memcpy(buf, src, len); buf[len] = '\0';
+        return double_to_bits(strtod(buf, NULL));
+    }
+    char *big = (char *)malloc(len + 1);
+    if (!big) return double_to_bits(0.0);
+    memcpy(big, src, len); big[len] = '\0';
+    double v = strtod(big, NULL);
+    free(big);
+    return double_to_bits(v);
 }
 
 /* Format f64 bits as a jq-style JSON number into dst (>= 64 bytes).
