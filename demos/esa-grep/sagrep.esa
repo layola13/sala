@@ -1,0 +1,295 @@
+-module(sagrep).
+-export([main/0]).
+
+%% sagrep (esa frontend): literal search, grep conventions.
+%% Flags bitmask: r=1 n=2 i=4 c=8 l=16 files=32.
+%% Scan/process return code: 0 no match, 1 match, 2 error,
+%% 3 match+error. Pattern is a binary; a newline in the pattern
+%% is treated literally (GNU -F multi-pattern is out of scope).
+
+has(Flags, Bit) -> ((Flags div Bit) rem 2) == 1.
+
+set_bit(Flags, Bit) ->
+    case Bit == 0 of
+        true -> Flags;
+        false -> case has(Flags, Bit) of
+        true -> Flags;
+        false -> Flags + Bit
+        end
+    end.
+
+join_path(Dir, Name) ->
+    case byte_size(Dir) > 0 andalso binary:at(Dir, byte_size(Dir) - 1) == 47 of
+        true -> <<Dir/binary, Name/binary>>;
+        false -> <<Dir/binary, "/", Name/binary>>
+    end.
+
+prefix_int(Prefix) ->
+    case Prefix of
+        true -> 1;
+        false -> 0
+    end.
+
+scan_bin(Bin, Pat, Flags, Path, Prefix) ->
+    Binary = binary:match(Bin, <<0>>) >= 0,
+    Count = binary:scan_lines(Bin, Pat, Flags, Path, prefix_int(Prefix)),
+    case Count > 0 of
+        false ->
+            case has(Flags, 8) of
+                true ->
+                    case Prefix of
+                        true -> io:format("~s:", [Path]);
+                        false -> ok
+                    end,
+                    io:format("~p~n", [0]);
+                false -> ok
+            end,
+            0;
+        true ->
+            case has(Flags, 16) of
+                true -> io:format("~s~n", [Path]);
+                false ->
+                    case has(Flags, 8) of
+                        true ->
+                            case Prefix of
+                                true -> io:format("~s:", [Path]);
+                                false -> ok
+                            end,
+                            io:format("~p~n", [Count]);
+                        false ->
+                            case Binary of
+                                true ->
+                                    io:format(standard_error, "Binary file ~s matches~n", [Path]);
+                                false -> ok
+                            end
+                    end
+            end,
+            1
+    end.
+
+%% Binary normal mode must not print lines: scan_bin prints via
+%% binary:scan_lines before knowing binary. Guard: if binary and normal
+%% mode, count without printing by forcing -c bit internally.
+scan_bin_guarded(Bin, Pat, Flags, Path, Prefix) ->
+    Binary = binary:match(Bin, <<0>>) >= 0,
+    case Binary andalso not has(Flags, 8) andalso not has(Flags, 16) of
+        true ->
+            Count = binary:scan_lines(Bin, Pat, set_bit(Flags, 8), Path, prefix_int(Prefix)),
+            case Count > 0 of
+                true ->
+                    io:format(standard_error, "Binary file ~s matches~n", [Path]),
+                    1;
+                false -> 0
+            end;
+        false -> scan_bin(Bin, Pat, Flags, Path, Prefix)
+    end.
+
+err_msg(Path, Kind) ->
+    io:format(standard_error, "sagrep: ~s: ~s~n", [Path, Kind]),
+    2.
+
+process_file(Path, Pat, Flags, Prefix) ->
+    case Path == <<"-">> of
+        true ->
+            case file:read_file(<<"/dev/stdin">>) of
+                {ok, Bin} -> scan_bin_guarded(Bin, Pat, Flags, <<"(standard input)">>, Prefix);
+                {error, _} -> err_msg(<<"(standard input)">>, <<"cannot read">>)
+            end;
+        false ->
+            case file:read_file(Path) of
+                {ok, Bin} -> scan_bin_guarded(Bin, Pat, Flags, Path, Prefix);
+                {error, _} ->
+                    case file:list_dir(Path) of
+                        {ok, _} -> err_msg(Path, <<"Is a directory">>);
+                        {error, _} -> err_msg(Path, <<"No such file or directory">>)
+                    end
+            end
+    end.
+
+combine(A, B) ->
+    case A == 3 orelse B == 3 of
+        true -> 3;
+        false ->
+            case (A == 1 andalso B == 2) orelse (A == 2 andalso B == 1) of
+                true -> 3;
+                false ->
+                    case A > B of
+                        true -> A;
+                        false -> B
+                    end
+            end
+    end.
+
+walk_names(Dir, Names, I, Pat, Flags) ->
+    case I > length(Names) of
+        true -> 0;
+        false ->
+            Name = lists:nth(I, Names),
+            case Name == <<".">> orelse Name == <<"..">> of
+                true -> walk_names(Dir, Names, I + 1, Pat, Flags);
+                false ->
+                    Child = join_path(Dir, Name),
+                    R = process_operand(Child, Pat, Flags, true, false),
+                    combine(R, walk_names(Dir, Names, I + 1, Pat, Flags))
+            end
+    end.
+
+%% Top=true for command-line operands (symlinked dir roots are
+%% followed); nested symlinks are skipped in -r/--files walks.
+process_operand(Path, Pat, Flags, Prefix, Top) ->
+    case Top == false andalso has(Flags, 1) of
+        true ->
+            case file:read_link(Path) of
+                {ok, _} -> 0;
+                {error, _} -> process_operand_inner(Path, Pat, Flags, Prefix, Top)
+            end;
+        false -> process_operand_inner(Path, Pat, Flags, Prefix, Top)
+    end.
+
+process_operand_inner(Path, Pat, Flags, Prefix, Top) ->
+    case has(Flags, 32) of
+        true ->
+            case Top == false of
+                true ->
+                    case file:read_link(Path) of
+                        {ok, _} ->
+                            case file:list_dir(Path) of
+                                {ok, _} -> 0;
+                                {error, _} ->
+                                    io:format("~s~n", [Path]),
+                                    1
+                            end;
+                        {error, _} -> files_inner(Path, Pat, Flags)
+                    end;
+                false -> files_inner(Path, Pat, Flags)
+            end;
+        false ->
+            case has(Flags, 1) andalso Path /= <<"-">> of
+                true ->
+                    case file:list_dir(Path) of
+                        {ok, Names} -> walk_names(Path, Names, 1, Pat, Flags);
+                        {error, _} -> process_file(Path, Pat, Flags, Prefix)
+                    end;
+                false -> process_file(Path, Pat, Flags, Prefix)
+            end
+    end.
+
+files_inner(Path, Pat, Flags) ->
+    case file:list_dir(Path) of
+        {ok, Names} -> walk_names(Path, Names, 1, Pat, Flags);
+        {error, _} ->
+            case file:read_file(Path) of
+                {ok, _} ->
+                    io:format("~s~n", [Path]),
+                    1;
+                {error, _} -> err_msg(Path, <<"No such file or directory">>)
+            end
+    end.
+
+%% Nested -r symlink skip lives in walk via process_operand Top
+%% flag: walk_names passes Top=false; process_operand must check
+%% read_link for nested dirs. (Handled in process_operand_r.)
+process_operands(Args, I, Pat, Flags, Prefix) ->
+    case I > length(Args) of
+        true -> 0;
+        false ->
+            Path = lists:nth(I, Args),
+            combine(process_operand(Path, Pat, Flags, Prefix, true),
+                    process_operands(Args, I + 1, Pat, Flags, Prefix))
+    end.
+
+%% Parse short-flag cluster Arg[1..]; returns {ok, Flags} as
+%% Flags+1000, or -1 on unsupported (message printed).
+parse_cluster(Arg, J, Flags) ->
+    case J >= byte_size(Arg) of
+        true -> Flags + 1000;
+        false ->
+            C = binary:at(Arg, J),
+            Bit = case C of
+                114 -> 1;
+                110 -> 2;
+                105 -> 4;
+                99 -> 8;
+                108 -> 16;
+                70 -> 0;
+                _ -> -1
+            end,
+            case Bit < 0 of
+                true ->
+                    Ch = binary:part(Arg, J, 1),
+                    io:format(standard_error, "sagrep: unsupported option: -~s~n", [Ch]),
+                    -1;
+                false -> parse_cluster(Arg, J + 1, set_bit(Flags, Bit))
+            end
+    end.
+
+%% Main parse: walk args; state via recursion.
+%% Returns exit code directly (halt in main only, so parse
+%% returns {code} packed: we thread through run/5 result).
+run(Args, I, Flags, Pat, SeenDD) ->
+    case I > length(Args) of
+        true ->
+            case has(Flags, 32) of
+                true ->
+                    R = process_operand(<<".">>, <<>>, Flags, false, true),
+                    exit_code(R);
+                false ->
+                    case Pat == <<>> of
+                        true ->
+                            io:format(standard_error, "usage: sagrep [opts] PATTERN [FILE...]~n", []),
+                            2;
+                        false ->
+                            R = process_operand(<<"-">>, Pat, Flags, false, true),
+                            exit_code(R)
+                    end
+            end;
+        false ->
+            Arg = lists:nth(I, Args),
+            case Pat /= <<>> orelse has(Flags, 32) of
+                true ->
+                    case Arg == <<"--">> of
+                        true -> run(Args, I + 1, Flags, Pat, 1);
+                        false ->
+                            Prefix = has(Flags, 1) orelse (length(Args) - I + 1) > 1,
+                            R = process_operands(Args, I, Pat, Flags, Prefix),
+                            exit_code(R)
+                    end;
+                false ->
+                    case SeenDD == 0 andalso Arg == <<"--">> of
+                        true -> run(Args, I + 1, Flags, Pat, 1);
+                        false ->
+                            case SeenDD == 0 andalso Arg == <<"--files">> of
+                                true -> run(Args, I + 1, set_bit(Flags, 32), Pat, SeenDD);
+                                false ->
+                                    case SeenDD == 0 andalso byte_size(Arg) > 1
+                                         andalso binary:at(Arg, 0) == 45 of
+                                        true ->
+                                            F = parse_cluster(Arg, 1, Flags),
+                                            case F < 0 of
+                                                true -> 2;
+                                                false -> run(Args, I + 1, F - 1000, Pat, SeenDD)
+                                            end;
+                                        false ->
+                                            case byte_size(Arg) == 0 of
+                                                true ->
+                                                    io:format(standard_error, "sagrep: empty pattern~n", []),
+                                                    2;
+                                                false -> run(Args, I + 1, Flags, Arg, SeenDD)
+                                            end
+                                    end
+                            end
+                    end
+            end
+    end.
+
+exit_code(R) ->
+    case R of
+        0 -> 1;
+        1 -> 0;
+        _ -> 2
+    end.
+
+main() ->
+    Args = init:get_plain_arguments(),
+    Code = run(Args, 1, 0, <<>>, 0),
+    halt(Code).
