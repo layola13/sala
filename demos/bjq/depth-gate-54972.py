@@ -131,15 +131,14 @@ def main():
     cell("print-obj-2000", ["-c", buildobj(2000)], "null", "match")
     cell("print-obj-10000", ["-c", buildobj(10000)], "null", "match")
 
-    # ser / tojson / tostring (guard 800)
-    for n in (100, 7000):
+    # ser / tojson / tostring (explicit stack, muse 55372; capacity 1000000)
+    for n in (100, 7000, 9000, 50000, 200000):
         cell("tojson-len-%d" % n, ["-c", build(n) + "|tojson|length"], "null", "match")
-    for n in (9000, 50000):
-        cell("tojson-len-%d" % n, ["-c", build(n) + "|tojson|length"], "null", "guard")
-    cell("tostring-len-9000", ["-c", build(9000) + "|tostring|length"], "null", "guard")
-    cell("interp-9000", ["-c", build(9000) + "|\"\\(.)\"|length"], "null", "guard")
-    cell("tojson-try-9000", ["-c", "try (%s|tojson) catch ." % build(9000)], "null", "guardtry")
-    cell("tojson-obj-9000", ["-c", buildobj(9000) + "|tojson|length"], "null", "guard")
+    cell("tojson-len-1000001", ["-c", build(1000001) + "|tojson|length"], "null", "guard")
+    cell("tostring-len-9000", ["-c", build(9000) + "|tostring|length"], "null", "match")
+    cell("interp-9000", ["-c", build(9000) + "|\"\\(.)\"|length"], "null", "match")
+    cell("tojson-try-9000", ["-c", "try (%s|tojson) catch ." % build(9000)], "null", "match")
+    cell("tojson-obj-9000", ["-c", buildobj(9000) + "|tojson|length"], "null", "match")
 
     # eq / cmp / contains (guard 800)
     for n in (100, 7000):
@@ -162,7 +161,7 @@ def main():
     cell("merge-deep-3000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")
     cell("merge-deep-9000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "guard")
     cell("plusmerge-deep-3000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")
-    cell("plusmerge-deep-9000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "guard")
+    cell("plusmerge-deep-9000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "match")
 
     # walk (guard 600)
     for n in (100, 5000):
@@ -201,7 +200,7 @@ def main():
 
     # nested contexts (worst-frame probes): no crash allowed
     cell("nest-def-tojson", ["-c", "def g: %s|tojson|length; 50|g" % build(500)], "null", "match")
-    cell("nest-def-tojson-deep", ["-c", "def g: %s|tojson|length; 50|g" % build(9000)], "null", "guard")
+    cell("nest-def-tojson-deep", ["-c", "def g: %s|tojson|length; 50|g" % build(9000)], "null", "match")
     cell("nest-def-eq-deep", ["-c", "def g: [%s,%s]|.[0]==.[1]; 50|g" % (build(9000), build(9000))], "null", "guard")
     cell("nest-try-walk-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
     cell("nest-def-walk", ["-c", "def g: %s|walk(.)|tojson|length; 30|g" % build(5000)], "null", "match")
