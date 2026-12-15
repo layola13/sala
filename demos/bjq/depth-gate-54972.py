@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+# sajq stop-bleed depth-guard gate (muse 54972 segment 1).
+# Differential vs live bjq GT on both backends. Expectations:
+#  - no signal deaths anywhere except the documented asm def residual
+#    (asm def-call stack bound ~200 < GT 4096; de-recursion segment owns it)
+#  - below guard thresholds: MATCH (rc/stdout/stderr-normalized)
+#  - above thresholds: clean rc5 "recursion limit exceeded"; where GT
+#    accepts, that is an interim FALSE-REJECT owned by segment 2
+#  - def boundary: llvm MATCH at 4095/4096 vs GT
+import hashlib, json, os, subprocess, sys
+
+BJQ = os.environ.get("BJQ_BIN", "/media/vdb/xiaohuoji-work/bjq-50517/bin/bjq")
+HERE = os.path.dirname(os.path.abspath(__file__))
+SAJQ = os.environ.get("SAJQ_BIN", os.path.join(HERE, "sajq"))
+SAJQ_ASM = os.environ.get("SAJQ_ASM_BIN", os.path.join(HERE, "sajq-asm"))
+TIMEOUT = 30
+
+def run(binpath, args, inp):
+    try:
+        p = subprocess.run([binpath] + args, input=inp.encode(),
+                           capture_output=True, timeout=TIMEOUT)
+        rc = p.returncode
+        return {"rc": rc, "sig": -rc if rc < 0 else 0,
+                "out_len": len(p.stdout),
+                "out_sha": hashlib.sha256(p.stdout).hexdigest()[:16],
+                "out_head": p.stdout[:80].decode(errors="replace"),
+                "err": p.stderr.decode(errors="replace").strip()[:200]}
+    except subprocess.TimeoutExpired:
+        return {"rc": "TIMEOUT", "sig": 0, "out_len": -1, "out_sha": "-",
+                "out_head": "", "err": "timeout"}
+
+def norm_err(e):
+    for p in ("sajq:", "bjq:", "jq:"):
+        e = e.replace(p, "PROG:")
+    return e
+
+fails = []
+residuals = []
+
+def cell(name, args, inp, expect):
+    """expect: 'match' | 'guard' (sajq rc5 recursion-limit; GT may accept)
+    | 'def' (llvm match, asm residual-crash tolerated)"""
+    g = run(BJQ, args, inp)
+    l = run(SAJQ, args, inp)
+    a = run(SAJQ_ASM, args, inp)
+    def same(x):
+        return (x["rc"] == g["rc"] and x["out_sha"] == g["out_sha"]
+                and x["out_len"] == g["out_len"]
+                and norm_err(x["err"]) == norm_err(g["err"]))
+    def guarded(x):
+        return (x["rc"] == 5 and "recursion limit exceeded" in x["err"]
+                and x["sig"] == 0)
+    cls = []
+    for tag, x in (("llvm", l), ("asm", a)):
+        if expect == "def" and tag == "asm" and x["sig"]:
+            cls.append(tag + ":CRASH sig" + str(x["sig"]))
+            fails.append(name + " asm def crash after stack raise")
+            continue
+        if x["sig"]:
+            cls.append(tag + ":CRASH sig" + str(x["sig"]))
+            fails.append(name + " " + tag + " crash")
+        elif x["rc"] == "TIMEOUT":
+            cls.append(tag + ":TIMEOUT")
+            if g["rc"] != "TIMEOUT":
+                fails.append(name + " " + tag + " timeout")
+        elif expect == "match":
+            if same(x):
+                cls.append(tag + ":MATCH")
+            else:
+                cls.append(tag + ":DIFF")
+                fails.append(name + " " + tag + " expected MATCH")
+        elif expect == "guardtry":
+            if guarded(x) or (x["rc"] == 0 and x["out_head"].startswith('"recursion limit exceeded"')):
+                cls.append(tag + ":GUARD-TRY")
+            elif same(x):
+                cls.append(tag + ":MATCH")
+            else:
+                cls.append(tag + ":DIFF")
+                fails.append(name + " " + tag + " expected GUARD-TRY")
+        elif expect == "guard":
+            if guarded(x):
+                cls.append(tag + ":GUARD-RC5" + ("(GT-accepts)" if g["rc"] == 0 else "(GT-rejects)"))
+            elif same(x):
+                cls.append(tag + ":MATCH")
+            else:
+                cls.append(tag + ":DIFF")
+                fails.append(name + " " + tag + " expected GUARD-RC5")
+        elif expect == "def":
+            if same(x):
+                cls.append(tag + ":MATCH")
+            elif guarded(x) and g["rc"] == 5:
+                cls.append(tag + ":GUARD-RC5")
+            else:
+                cls.append(tag + ":DIFF")
+                fails.append(name + " " + tag + " expected def MATCH")
+    print(json.dumps({"cell": name, "expect": expect, "class": cls,
+                      "gt": g, "llvm": l, "asm": a}, ensure_ascii=False),
+          flush=True)
+
+def build(n):
+    return "reduce range(%d) as $i (0; [.])" % n
+
+def buildobj(n):
+    return "reduce range(%d) as $i (0; {a:.})" % n
+
+def main():
+    # print (guard 1200): below match, above guard
+    for n in (100, 1000, 20000, 30000):
+        cell("print-%d" % n, ["-c", build(n)], "null", "match")
+    for n in (30001, 50000):
+        cell("print-%d" % n, ["-c", build(n)], "null", "guard")
+    cell("print-pretty-1000", [build(1000)], "null", "match")
+    cell("print-pretty-2000", [build(2000)], "null", "match")
+    cell("print-obj-1000", ["-c", buildobj(1000)], "null", "match")
+    cell("print-obj-2000", ["-c", buildobj(2000)], "null", "match")
+    cell("print-obj-50000", ["-c", buildobj(50000)], "null", "guard")
+
+    # ser / tojson / tostring (guard 800)
+    for n in (100, 7000):
+        cell("tojson-len-%d" % n, ["-c", build(n) + "|tojson|length"], "null", "match")
+    for n in (9000, 50000):
+        cell("tojson-len-%d" % n, ["-c", build(n) + "|tojson|length"], "null", "guard")
+    cell("tostring-len-9000", ["-c", build(9000) + "|tostring|length"], "null", "guard")
+    cell("interp-9000", ["-c", build(9000) + "|\"\\(.)\"|length"], "null", "guard")
+    cell("tojson-try-9000", ["-c", "try (%s|tojson) catch ." % build(9000)], "null", "guardtry")
+    cell("tojson-obj-9000", ["-c", buildobj(9000) + "|tojson|length"], "null", "guard")
+
+    # eq / cmp / contains (guard 800)
+    for n in (100, 7000):
+        cell("eq-%d" % n, ["-c", "[%s,%s]|.[0]==.[1]" % (build(n), build(n))], "null", "match")
+        cell("lt-%d" % n, ["-c", "[%s,%s]|.[0]<.[1]" % (build(n), build(n))], "null", "match")
+        cell("contains-%d" % n, ["-c", "%s as $v|$v|contains($v)" % build(n)], "null", "match")
+    for n in (9000, 50000):
+        cell("eq-%d" % n, ["-c", "[%s,%s]|.[0]==.[1]" % (build(n), build(n))], "null", "guard")
+        cell("lt-%d" % n, ["-c", "[%s,%s]|.[0]<.[1]" % (build(n), build(n))], "null", "guard")
+        cell("contains-%d" % n, ["-c", "%s as $v|$v|contains($v)" % build(n)], "null", "guard")
+    cell("eq-obj-9000", ["-c", "[%s,%s]|.[0]==.[1]" % (buildobj(9000), buildobj(9000))], "null", "guard")
+    cell("contains-obj-9000", ["-c", "%s as $v|$v|contains($v)" % buildobj(9000)], "null", "guard")
+    cell("sort-deep-9000", ["-c", "[%s,%s]|sort|length" % (build(9000), build(9001))], "null", "guard")
+    cell("unique-deep-9000", ["-c", "[%s,%s]|unique|length" % (build(9000), build(9000))], "null", "guard")
+    cell("arrdiff-deep-9000", ["-c", "[%s]-[%s]|length" % (build(9000), build(9000))], "null", "guard")
+    cell("indices-deep-9000", ["-c", "[%s]|indices(%s)|length" % (build(9000), build(9000))], "null", "guard")
+    cell("bsearch-deep-9000", ["-c", "[%s]|bsearch(%s)" % (build(9000), build(9000))], "null", "guard")
+
+    # merge (guard 800)
+    cell("merge-deep-7000", ["-c", "[%s,%s]|.[0]*.[1]|..|numbers" % (buildobj(7000), buildobj(7000))], "null", "match")
+    cell("merge-deep-900", ["-c", "[%s,%s]|.[0]*.[1]|..|numbers" % (buildobj(9000), buildobj(9000))], "null", "guard")
+    cell("plusmerge-deep-900", ["-c", "[%s,%s]|.[0]+.[1]|..|numbers" % (buildobj(9000), buildobj(9000))], "null", "match")
+
+    # walk (guard 600)
+    for n in (100, 5000):
+        cell("walk-%d" % n, ["-c", build(n) + "|walk(.)|[..|numbers]|add"], "null", "match")
+    for n in (9000,):
+        cell("walk-%d" % n, ["-c", build(n) + "|walk(.)|[..|numbers]|add"], "null", "guard")
+    cell("walk-try-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
+    cell("walk-obj-9000", ["-c", buildobj(9000) + "|walk(.)|[..|numbers]|add"], "null", "guard")
+
+    # paths (guard 800)
+    for n in (100, 7000):
+        cell("paths-len-%d" % n, ["-c", build(n) + "|[paths]|length"], "null", "match")
+    for n in (9000,):
+        cell("paths-len-%d" % n, ["-c", build(n) + "|[paths]|length"], "null", "guard")
+
+    # path chain eval_seg (guard 600) via -f filter files for long chains
+    for n in (100, 5000):
+        cell("pathchain-%d" % n, ["-c", build(n) + "|" + (".[0]" * n)], "null", "match")
+    for n in (9000,):
+        cell("pathchain-%d" % n, ["-c", build(n) + "|" + (".[0]" * n)], "null", "guard")
+    cell("pathchain-try-9000", ["-c", "try (%s) catch ." % (build(9000) + "|" + (".[0]" * 9000))], "null", "guardtry")
+
+    # update path mod_rec (guard 800)
+    cell("update-path-3000", ["-c", build(3000) + "|(" + (".[0]" * 3000) + ") |= 1|..|numbers|add"], "null", "match")
+    cell("update-path-900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") |= 1|..|numbers|add"], "null", "guard")
+    cell("assign-path-900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") = 1|..|numbers|add"], "null", "guard")
+
+    # def boundary (GT 4096): llvm match; asm residual tolerated
+    for n in (100, 1000, 4095, 4096, 4097, 5000):
+        cell("deftail-%d" % n, ["-c", "def f: if .>0 then .-1|f else . end; %d|f" % n], "null", "def")
+    for n in (4095, 4096):
+        cell("defnontail-%d" % n, ["-c", "def f: if .>0 then (.-1|f)+1 else 0 end; %d|f" % n], "null", "def")
+    cell("def-try-5000", ["-c", "def f: if .>0 then .-1|f else . end; try (5000|f) catch ."], "null", "def")
+
+    # nested contexts (worst-frame probes): no crash allowed
+    cell("nest-def-tojson", ["-c", "def g: %s|tojson|length; 50|g" % build(500)], "null", "match")
+    cell("nest-def-tojson-deep", ["-c", "def g: %s|tojson|length; 50|g" % build(9000)], "null", "guard")
+    cell("nest-def-eq-deep", ["-c", "def g: [%s,%s]|.[0]==.[1]; 50|g" % (build(9000), build(9000))], "null", "guard")
+    cell("nest-try-walk-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
+    cell("nest-def-walk", ["-c", "def g: %s|walk(.)|[..|numbers]|add; 30|g" % build(5000)], "null", "match")
+    cell("nest-def-pathchain", ["-c", "def g: %s; 30|g" % (build(5000) + "|" + (".[0]" * 5000))], "null", "match")
+    cell("nest-print-in-try", ["-c", "try (%s) catch ." % build(31000)], "null", "guard")
+    cell("nest-recurse-5000", ["-c", build(5000) + "|[..|numbers]|length"], "null", "match")
+    cell("nest-pipe-3000", ["-c", "1" + ("|.+1" * 3000)], "null", "match")
+    cell("nest-pipe-5000", ["-c", "1" + ("|.+1" * 5000)], "null", "guard")
+    cell("nest-pipe-20000", ["-c", "1" + ("|.+1" * 20000)], "null", "guard")
+    cell("chunked-pipe-3000", ["-c", "limit(3; 1" + ("|.+1" * 3000) + ")"], "null", "match")
+    cell("chunked-pipe-5000", ["-c", "limit(3; 1" + ("|.+1" * 5000) + ")"], "null", "guard")
+    cell("pipe-err-partial", ["-c", "[1,2] | .[] | if .>1 then error else . end | .+10"], "null", "match")
+    cell("pipe-err-try", ["-c", "try ([1,2] | .[] | if .>1 then error else . end | .+10) catch ."], "null", "match")
+    cell("worst-def4000-tojson7000", ["-c", "def f: if .>0 then .-1|f else (%s|tojson|length) end; 4000|f" % build(7000)], "null", "match")
+    cell("worst-def4000-walk5000", ["-c", "def f: if .>0 then .-1|f else (%s|walk(.)|[..|numbers]|add) end; 4000|f" % build(5000)], "null", "match")
+    cell("worst-def4000-eq7000", ["-c", "def f: if .>0 then .-1|f else ([%s,%s]|.[0]==.[1]) end; 4000|f" % (build(7000), build(7000))], "null", "match")
+    cell("pattern-deep-100", ["-c", "%s as %s | $x" % (build(100), "[" * 100 + "$x" + "]" * 100)], "null", "match")
+    cell("pattern-deep-1000", ["-c", "%s as %s | $x" % (build(1000), "[" * 1000 + "$x" + "]" * 1000)], "null", "match")
+
+    # parse/query depth unchanged
+    cell("parse-129", ["-c", "."], "[" * 129 + "1" + "]" * 129, "match")
+    cell("qparen-65", ["-c", "(" * 65 + "1" + ")" * 65], "null", "match")
+
+    print(json.dumps({"SUMMARY": {"fails": fails, "residuals": residuals,
+                                  "fail_count": len(fails)}}), flush=True)
+    print("GATE_DONE fails=%d residuals=%d" % (len(fails), len(residuals)), flush=True)
+    return 1 if fails else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
