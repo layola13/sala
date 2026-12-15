@@ -110,7 +110,8 @@ void err_write(const char *buf, unsigned long len)
 
 /* Fixed diagnostics: 0 usage, 1 filter compile error, 2 JSON parse error,
  * 3 runtime error fallback, 4 input file error fallback, 5 raw-output0
- * NUL string. Wording mirrors bjq modulo the program name. */
+ * NUL string, 6 capacity exceeded (sajq arena limit, muse 54688).
+ * Wording mirrors bjq modulo the program name. */
 void err_msg(int kind)
 {
     const char *msg = "sajq: error\n";
@@ -120,16 +121,18 @@ void err_msg(int kind)
     if (kind == 3) msg = "sajq: error: runtime error\n";
     if (kind == 4) msg = "sajq: cannot read input file\n";
     if (kind == 5) msg = "sajq: error: Cannot dump a string containing NUL with --raw-output0 option\n";
+    if (kind == 6) msg = "sajq: error: capacity exceeded\n";
     fwrite(msg, 1, strlen(msg), stderr);
 }
 
 /* File diagnostics: kind 0 reports the captured errno, 1 invalid JSON
- * content, 2 content that is not UTF-8. */
+ * content, 2 content that is not UTF-8, 3 capacity exceeded. */
 void err_file_kind(const char *path, int kind)
 {
     const char *what = "invalid JSON";
     if (kind == 0) what = strerror(g_io_errno);
     if (kind == 2) what = "not UTF-8";
+    if (kind == 3) what = "capacity exceeded";
     fwrite("sajq: ", 1, 6, stderr);
     fwrite(path, 1, strlen(path), stderr);
     fwrite(": ", 1, 2, stderr);
@@ -185,6 +188,7 @@ void err_compile(int code)
     case 31: msg = "a computed key needs a colon after it"; break;
     case 32: msg = "slice needs at least one bound"; break;
     case 33: msg = "expected a variable name after a dollar sign"; break;
+    case 99: msg = "capacity exceeded"; break;
     default: break;
     }
     fwrite("sajq: compile error: ", 1, 21, stderr);

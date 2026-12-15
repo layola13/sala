@@ -6,7 +6,9 @@
 //
 // One arena allocation backs everything: st is the arena base, state slots
 // are u64s at offset 0, and each region sits at a fixed offset with a fixed
-// record capacity. Overflow sets error 5 instead of reallocating.
+// record capacity. Overflow sets capacity error 6 (slot 34) instead
+// of reallocating; slot 34 = 3 compile error, 5 runtime/parse error,
+// 6 capacity exceeded (muse 54688 segment A).
 //
 // Value node (32 bytes): [type, a, b, c]
 //   0 null, 1 false, 2 true, 3 number (a,b = span, c = 0 input / 1 filter /
@@ -157,12 +159,31 @@ fn out_file(st: ptr) -> ptr {
 }
 
 // Record push helpers return the new index, or 0 with err set on overflow
+// Capacity overflow (arena exhaustion): slot 34 = 6, distinct from
+// runtime error 5, so final reporting names capacity instead of
+// masquerading as invalid JSON or a generic runtime error (muse
+// 54688 segment A). First error wins: an earlier runtime or parse
+// error keeps its wording. Origin slots mirror runtime_err (list1
+// length is slot 29); capacity stays catchable by opt/try like a
+// runtime error, only the uncaught wording differs.
+fn cap_err(st: ptr) -> i32 {
+    if st_get(st, 34) == 0 {
+        let l1: u64 = 0; LOAD64_AT(l1, OFFSET_PTR(st, 29 * 8));
+        st_set(st, 53, 1);
+        st_set(st, 54, l1);
+        st_set(st, 55, l1);
+        st_set(st, 34, 6);
+    };
+    return 0;
+}
+
 // (index 0 is the preallocated null node / first ast slot, callers check err).
 fn node_new(st: ptr, typ: u64, a: u64, b: u64, c: u64) -> u64 {
     let _t1: u64 = 0; LOAD64_AT(_t1, OFFSET_PTR(st, 5 * 8));
     let len: u64 = _t1;
     if len >= 8388480 {
-        STORE64_AT(OFFSET_PTR(st, 34 * 8), 5);
+        let _ce: u64 = 0; LOAD64_AT(_ce, OFFSET_PTR(st, 34 * 8));
+        if _ce == 0 { STORE64_AT(OFFSET_PTR(st, 34 * 8), 6); };
         let _t2: u64 = 0; LOAD64_AT(_t2, OFFSET_PTR(st, 35 * 8));
         return _t2;
     };
@@ -183,6 +204,7 @@ fn node_get(st: ptr, idx: u64, field: u64) -> u64 {
 fn ast_new(st: ptr, kind: u64, a: u64, b: u64, c: u64) -> u64 {
     let len: u64 = 0; LOAD64_AT(len, OFFSET_PTR(st, 20 * 8));
     if len >= 262144 {
+        if st_get(st, 92) == 0 { st_set(st, 92, 99); };
         st_set(st, 34, 3);
         return 0;
     };
@@ -210,7 +232,8 @@ fn strs_byte(st: ptr, byte: u64) -> i32 {
     let _t3: u64 = 0; LOAD64_AT(_t3, OFFSET_PTR(st, 14 * 8));
     let len: u64 = _t3;
     if len >= 536870912 {
-        STORE64_AT(OFFSET_PTR(st, 34 * 8), 5);
+        let _ce2: u64 = 0; LOAD64_AT(_ce2, OFFSET_PTR(st, 34 * 8));
+        if _ce2 == 0 { STORE64_AT(OFFSET_PTR(st, 34 * 8), 6); };
         return 0;
     };
     SET_BYTE(OFFSET_PTR(st, 603983872), len, byte);
@@ -221,7 +244,7 @@ fn strs_byte(st: ptr, byte: u64) -> i32 {
 fn strs_span(st: ptr, src: ptr, n: u64) -> i32 {
     let len: u64 = 0; LOAD64_AT(len, OFFSET_PTR(st, 14 * 8));
     if len + n > 536870912 {
-        st_set(st, 34, 5);
+        cap_err(st);
         return 0;
     };
     let dst: ptr = OFFSET_PTR(strs_buf(st), len);
@@ -234,6 +257,7 @@ fn fstrs_byte(st: ptr, byte: u64) -> i32 {
     let _t4: u64 = 0; LOAD64_AT(_t4, OFFSET_PTR(st, 47 * 8));
     let len: u64 = _t4;
     if len >= 4194304 {
+        if st_get(st, 92) == 0 { st_set(st, 92, 99); };
         STORE64_AT(OFFSET_PTR(st, 34 * 8), 3);
         return 0;
     };
@@ -246,7 +270,8 @@ fn scratch_push(st: ptr, v: u64) -> i32 {
     let _t5: u64 = 0; LOAD64_AT(_t5, OFFSET_PTR(st, 17 * 8));
     let len: u64 = _t5;
     if len >= 8388608 {
-        STORE64_AT(OFFSET_PTR(st, 34 * 8), 5);
+        let _ce3: u64 = 0; LOAD64_AT(_ce3, OFFSET_PTR(st, 34 * 8));
+        if _ce3 == 0 { STORE64_AT(OFFSET_PTR(st, 34 * 8), 6); };
         return 0;
     };
     STORE64_AT(OFFSET_PTR(OFFSET_PTR(st, 1140854784), (len) * 8), v);
@@ -260,6 +285,11 @@ fn scratch_get(st: ptr, idx: u64) -> u64 {
 }
 
 fn list_push(st: ptr, sel: u64, v: u64) -> i32 {
+    // Segment B (muse 54688): under a capacity error no value may be
+    // pushed anywhere, so fallback nodes from failed allocations
+    // (node_new returns the null node) never reach stdout. Runtime
+    // errors (5) keep bjq partial-output semantics untouched.
+    if st_get(st, 34) == 6 { return 0; };
     let len_slot: u64 = list_len_slot(sel);
     let len: u64 = st_get(st, len_slot);
     if sel == 3 && st_get(st, 67) != 0 {
@@ -273,7 +303,7 @@ fn list_push(st: ptr, sel: u64, v: u64) -> i32 {
         };
     };
     if len >= 8388608 {
-        st_set(st, 34, 5);
+        cap_err(st);
         return 0;
     };
     sd64(list_buf(st, sel), len, v);
@@ -944,7 +974,7 @@ fn parse_array(st: ptr) -> u64 {
     let _t64: u64 = 0; LOAD64_AT(_t64, OFFSET_PTR(st, 8 * 8));
     let start: u64 = _t64;
     let _t65: u64 = 0; LOAD64_AT(_t65, OFFSET_PTR(st, 35 * 8));
-    if start + count > 16000000 { STORE64_AT(OFFSET_PTR(st, 34 * 8), 5); return _t65; };
+    if start + count > 16000000 { cap_err(st); return _t65; };
     let i: u64 = 0;
     while i < count {
         let _t66: u64 = 0; LOAD64_AT(_t66, OFFSET_PTR(OFFSET_PTR(st, 1140854784), (mark + i) * 8));
@@ -1036,7 +1066,7 @@ fn parse_object(st: ptr) -> u64 {
     let _t89: u64 = 0; LOAD64_AT(_t89, OFFSET_PTR(st, 11 * 8));
     let start: u64 = _t89;
     let _t90: u64 = 0; LOAD64_AT(_t90, OFFSET_PTR(st, 35 * 8));
-    if start + count > 8388608 { STORE64_AT(OFFSET_PTR(st, 34 * 8), 5); return _t90; };
+    if start + count > 8388608 { cap_err(st); return _t90; };
     let i: u64 = 0;
     while i < count {
         let _t91: u64 = 0; LOAD64_AT(_t91, OFFSET_PTR(OFFSET_PTR(st, 1140854784), (mark + i * 3) * 8));
@@ -2985,7 +3015,7 @@ fn runtime_err(st: ptr) -> i32 {
         st_set(st, 54, list_len(st, 1));
         st_set(st, 55, list_len(st, 1));
     };
-    st_set(st, 34, 5);
+    if st_get(st, 34) != 6 { st_set(st, 34, 5); };
     return 0;
 }
 
@@ -2998,7 +3028,8 @@ fn runtime_err_msg(st: ptr, code: i32, t1: u64, t2: u64) -> i32 {
         if start + 128 <= 536870912 {
             let n: i32 = fmt_err_msg(OFFSET_PTR(strs_buf(st), start), code, t1 as i32, t2 as i32);
             st_set(st, 14, start + (n as u64));
-            st_set(st, 56, node_new(st, 4, start, n as u64, 0) + 1);
+            let nn: u64 = node_new(st, 4, start, n as u64, 0);
+            if st_get(st, 34) == 0 { st_set(st, 56, nn + 1); };
         };
     };
     return runtime_err(st);
@@ -3733,7 +3764,7 @@ fn str_split(st: ptr, x: u64, y: u64) -> u64 {
             let soff: u64 = 0; LOAD64_AT(soff, OFFSET_PTR(st, 14 * 8));
             strs_span(st, OFFSET_PTR(xp, i), blen);
             let sn: u64 = node_new(st, 4, soff, blen, 0);
-            if start + count >= 16000000 { runtime_err(st); return st_get(st, 35); };
+            if start + count >= 16000000 { cap_err(st); return st_get(st, 35); };
             sd64(childs_buf(st), start + count, sn);
             count = count + 1;
             i = i + blen;
@@ -3756,7 +3787,7 @@ fn str_split(st: ptr, x: u64, y: u64) -> u64 {
             let soff2: u64 = 0; LOAD64_AT(soff2, OFFSET_PTR(st, 14 * 8));
             strs_span(st, OFFSET_PTR(xp, seg), i2 - seg);
             let sn2: u64 = node_new(st, 4, soff2, i2 - seg, 0);
-            if start + count >= 16000000 { runtime_err(st); return st_get(st, 35); };
+            if start + count >= 16000000 { cap_err(st); return st_get(st, 35); };
             sd64(childs_buf(st), start + count, sn2);
             count = count + 1;
             i2 = i2 + ylen;
@@ -3770,7 +3801,7 @@ fn str_split(st: ptr, x: u64, y: u64) -> u64 {
     let soff3: u64 = 0; LOAD64_AT(soff3, OFFSET_PTR(st, 14 * 8));
     strs_span(st, OFFSET_PTR(xp, seg), xlen - seg);
     let sn3: u64 = node_new(st, 4, soff3, xlen - seg, 0);
-    if start + count >= 16000000 { runtime_err(st); return st_get(st, 35); };
+    if start + count >= 16000000 { cap_err(st); return st_get(st, 35); };
     sd64(childs_buf(st), start + count, sn3);
     count = count + 1;
     st_set(st, 8, start + count);
@@ -3797,7 +3828,7 @@ fn combine_binop(st: ptr, op: u64, x: u64, y: u64, outsel: u64) -> i32 {
             let start2: u64 = 0; LOAD64_AT(start2, OFFSET_PTR(st, 8 * 8));
             let xc: u64 = 0; LOAD64_AT(xc, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 2) * 8));
             let yc: u64 = 0; LOAD64_AT(yc, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 2) * 8));
-            if start2 + xc + yc > 16000000 { return runtime_err(st); };
+            if start2 + xc + yc > 16000000 { return cap_err(st); };
             let i: u64 = 0;
             while i < xc {
                 sd64(childs_buf(st), start2 + i, ld64(childs_buf(st), node_get(st, x, 1) + i));
@@ -3837,7 +3868,7 @@ fn combine_binop(st: ptr, op: u64, x: u64, y: u64, outsel: u64) -> i32 {
                     j2 = j2 + 1;
                 }
                 if keep != 0 {
-                    if start3 + count >= 16000000 { return runtime_err(st); };
+                    if start3 + count >= 16000000 { return cap_err(st); };
                     sd64(childs_buf(st), start3 + count, xe);
                     count = count + 1;
                 };
@@ -3869,7 +3900,7 @@ fn combine_binop(st: ptr, op: u64, x: u64, y: u64, outsel: u64) -> i32 {
             let slen: u64 = 0; LOAD64_AT(slen, OFFSET_PTR(OFFSET_PTR(st, 4096), (sv * 4 + 2) * 8));
             let start4: u64 = 0; LOAD64_AT(start4, OFFSET_PTR(st, 14 * 8));
             if slen > 0 {
-                if (n as u64) > (536870912 - start4) / slen { return runtime_err(st); };
+                if (n as u64) > (536870912 - start4) / slen { return cap_err(st); };
             };
             let sp: ptr = OFFSET_PTR(strs_buf(st), node_get(st, sv, 1));
             let i3: u64 = 0;
@@ -4088,7 +4119,7 @@ fn build_obj_pair_value(st: ptr, pair_start: u64, pair_idx: u64, pair_count: u64
 fn build_obj(st: ptr, pair_start: u64, pair_idx: u64, pair_count: u64, val: u64, outsel: u64, mark: u64) -> i32 {
     if pair_idx >= pair_count {
         let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 11 * 8));
-        if start + pair_count > 8388608 { return runtime_err(st); };
+        if start + pair_count > 8388608 { return cap_err(st); };
         let i: u64 = 0;
         while i < pair_count {
             sd64(pairs_buf(st), (start + i) * 3, scratch_get(st, mark + i * 3));
@@ -4208,7 +4239,7 @@ fn ser_span_clamped(st: ptr, src: ptr, n: u64) -> i32 {
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = n;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     if k == 0 { return 0; };
     memcpy(OFFSET_PTR(strs_buf(st), len), src, k);
     st_set(st, 14, len + k);
@@ -4222,7 +4253,7 @@ fn ser_lit2(st: ptr, b0: u64, b1: u64) -> i32 {
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = 2;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     if k > 0 { SET_BYTE(OFFSET_PTR(st, 603983872), len, b0); };
     if k > 1 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 1, b1); };
     st_set(st, 14, len + k);
@@ -4234,7 +4265,7 @@ fn ser_lit4(st: ptr, b0: u64, b1: u64, b2: u64, b3: u64) -> i32 {
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = 4;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     if k > 0 { SET_BYTE(OFFSET_PTR(st, 603983872), len, b0); };
     if k > 1 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 1, b1); };
     if k > 2 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 2, b2); };
@@ -4248,7 +4279,7 @@ fn ser_lit5(st: ptr, b0: u64, b1: u64, b2: u64, b3: u64, b4: u64) -> i32 {
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = 5;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     if k > 0 { SET_BYTE(OFFSET_PTR(st, 603983872), len, b0); };
     if k > 1 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 1, b1); };
     if k > 2 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 2, b2); };
@@ -4263,7 +4294,7 @@ fn ser_lit6(st: ptr, b0: u64, b1: u64, b2: u64, b3: u64, b4: u64, b5: u64) -> i3
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = 6;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     if k > 0 { SET_BYTE(OFFSET_PTR(st, 603983872), len, b0); };
     if k > 1 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 1, b1); };
     if k > 2 { SET_BYTE(OFFSET_PTR(st, 603983872), len + 2, b2); };
@@ -4327,7 +4358,7 @@ fn ser_span_digits(st: ptr, base: ptr, int_start: u64, int_end: u64, frac_start:
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = count;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     if k == 0 { return 0; };
     let intlen: u64 = int_end - int_start;
     let done: u64 = 0;
@@ -4351,7 +4382,7 @@ fn ser_zeros(st: ptr, n: u64) -> i32 {
     let room: u64 = 0;
     if len < 536870912 { room = 536870912 - len; };
     let k: u64 = n;
-    if k > room { k = room; st_set(st, 34, 5); };
+    if k > room { k = room; cap_err(st); };
     let i: u64 = 0;
     while i < k {
         SET_BYTE(OFFSET_PTR(st, 603983872), len + i, 48);
@@ -4441,7 +4472,7 @@ fn ser_number(st: ptr, base: ptr, aoff: u64, aend: u64) -> i32 {
         let adj0: i64 = expv - fraclen + (prec0 as i64) - 1;
         if adj0 > 999999999 {
             let start0: u64 = 0; LOAD64_AT(start0, OFFSET_PTR(st, 14 * 8));
-            if start0 + 64 > 536870912 { return runtime_err(st); };
+            if start0 + 64 > 536870912 { return cap_err(st); };
             let bits0: u64 = 9218868437227405312;
             if neg != 0 { bits0 = bits0 + 9223372036854775807 + 1; };
             let n0: i32 = num_fmt(bits0, OFFSET_PTR(strs_buf(st), start0));
@@ -4545,7 +4576,7 @@ fn ser_value(st: ptr, v: u64) -> i32 {
     if t == 3 {
         if ld64(nodes, v * 4 + 3) == 4 {
             let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 14 * 8));
-            if start + 64 > 536870912 { return runtime_err(st); };
+            if start + 64 > 536870912 { return cap_err(st); };
             let dst: ptr = OFFSET_PTR(strs_buf(st), start);
             let n: i32 = num_fmt(ld64(nodes, v * 4 + 1), dst);
             if n < 0 {
@@ -4773,7 +4804,7 @@ fn eval_interp(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
 fn env_push(st: ptr, slot: u64, value: u64, closure_head1: u64, next_head: u64) -> u64 {
     let idx: u64 = 0; LOAD64_AT(idx, OFFSET_PTR(st, 60 * 8));
     if idx >= 262144 {
-        runtime_err(st);
+        cap_err(st);
         return 0;
     };
     let buf: ptr = env_buf(st);
@@ -5826,8 +5857,9 @@ fn arr_from_list2(st: ptr, mark: u64, end: u64) -> u64 {
 }
 
 fn pair_push2(st: ptr, koff: u64, klen: u64, v: u64) -> i32 {
+    if st_get(st, 34) == 6 { return 0; };
     let idx: u64 = 0; LOAD64_AT(idx, OFFSET_PTR(st, 11 * 8));
-    if idx >= 8388608 { return runtime_err(st); };
+    if idx >= 8388608 { return cap_err(st); };
     sd64(pairs_buf(st), idx * 3, koff);
     sd64(pairs_buf(st), idx * 3 + 1, klen);
     sd64(pairs_buf(st), idx * 3 + 2, v);
@@ -6137,6 +6169,7 @@ fn s5_fromjson_node(st: ptr, val: u64) -> u64 {
     st_set(st, 2, save2);
     st_set(st, 36, save36);
     if ok == 0 {
+        if st_get(st, 34) == 6 { return st_get(st, 35); };
         st_set(st, 34, 0);
         runtime_err_msg(st, 50, 0, 0);
         return st_get(st, 35);
@@ -6626,8 +6659,10 @@ fn search_apply(st: ptr, kind: u64, val: u64, arg: u64) -> u64 {
     let cstart2: u64 = 0; LOAD64_AT(cstart2, OFFSET_PTR(st, 8 * 8));
     let k: u64 = 0;
     while k < found {
-        if cstart2 + k >= 16000000 { runtime_err(st); return st_get(st, 35); };
-        sd64(childs_buf(st), cstart2 + k, make_count(st, scratch_get(st, mark + k)));
+        if cstart2 + k >= 16000000 { cap_err(st); return st_get(st, 35); };
+        let mc: u64 = make_count(st, scratch_get(st, mark + k));
+        if st_get(st, 34) != 0 { st_set(st, 17, mark); return st_get(st, 35); };
+        sd64(childs_buf(st), cstart2 + k, mc);
         k = k + 1;
     }
     st_set(st, 8, cstart2 + found);
@@ -7041,7 +7076,7 @@ fn rx_capture_obj(st: ptr, val: u64) -> u64 {
 fn rx_match_obj(st: ptr, val: u64) -> u64 {
     let ng: u64 = rx_ngroups_fn() as u64;
     let cstart: u64 = 0; LOAD64_AT(cstart, OFFSET_PTR(st, 8 * 8));
-    if cstart + ng > 16000000 { runtime_err(st); return st_get(st, 35); };
+    if cstart + ng > 16000000 { cap_err(st); return st_get(st, 35); };
     let g: u64 = 1;
     while g <= ng {
         let gs: i64 = rx_span(g as i32, 0);
@@ -7080,7 +7115,7 @@ fn rx_scan_push(st: ptr, val: u64, outsel: u64) -> i32 {
         return list_push(st, outsel, rx_substr_node(st, val, rx_span(0, 0) as u64, rx_span(0, 1) as u64));
     };
     let cstart: u64 = 0; LOAD64_AT(cstart, OFFSET_PTR(st, 8 * 8));
-    if cstart + ng > 16000000 { return runtime_err(st); };
+    if cstart + ng > 16000000 { return cap_err(st); };
     let g: u64 = 1;
     while g <= ng {
         let gs: i64 = rx_span(g as i32, 0);
@@ -7876,7 +7911,7 @@ fn eval_reverse(st: ptr, val: u64, outsel: u64) -> i32 {
     if t != 5 { return runtime_err_msg(st, 0, t, 3); };
     let n: u64 = 0; LOAD64_AT(n, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 2) * 8));
     let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 8 * 8));
-    if start + n > 16000000 { return runtime_err(st); };
+    if start + n > 16000000 { return cap_err(st); };
     let i: u64 = 0;
     while i < n {
         sd64(childs_buf(st), start + i, elem_at(st, val, n - 1 - i));
@@ -9622,7 +9657,7 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         let end: u64 = list_len(st, 2);
         let count: u64 = end - mark;
         let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 8 * 8));
-        if start + count > 16000000 { return runtime_err(st); };
+        if start + count > 16000000 { return cap_err(st); };
         let i: u64 = 0;
         while i < count {
             sd64(childs_buf(st), start + i, list_get(st, 2, mark + i));
@@ -9650,7 +9685,7 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
             if src == 2 || src == 3 { base = strs_buf(st); };
             let sp: ptr = OFFSET_PTR(base, aoff);
             let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 14 * 8));
-            if start + 64 > 536870912 { return runtime_err(st); };
+            if start + 64 > 536870912 { return cap_err(st); };
             let dst: ptr = OFFSET_PTR(strs_buf(st), start);
             let n: i32 = fmt_abs_number(sp, aend - aoff, dst);
             st_set(st, 14, start + (n as u64));
@@ -9708,19 +9743,32 @@ fn eval(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
 // Materialize a non-negative integer count as a number node whose span is
 // written into strs (c = 2 marks strs as the span source).
 fn make_count(st: ptr, count: u64) -> u64 {
+    // Segment B (muse 54688): digits are staged in scratch and the
+    // strs room is checked before any byte is written, so a count
+    // at the strs cap fails cleanly instead of printing a digit
+    // prefix truncated by dropped bytes.
     let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 14 * 8));
     let digits: u64 = 0;
     let tmp: u64 = count;
-    if tmp == 0 {
-        strs_byte(st, 48);
-        return node_new(st, 3, start, start + 1, 2);
-    };
     let mark: u64 = 0; LOAD64_AT(mark, OFFSET_PTR(st, 17 * 8));
+    if tmp == 0 {
+        scratch_push(st, 48);
+        digits = 1;
+    };
     while tmp > 0 {
         scratch_push(st, 48 + tmp % 10);
         tmp = tmp / 10;
         digits = digits + 1;
     }
+    if st_get(st, 34) != 0 {
+        st_set(st, 17, mark);
+        return st_get(st, 35);
+    };
+    if start + digits > 536870912 {
+        st_set(st, 17, mark);
+        cap_err(st);
+        return st_get(st, 35);
+    };
     let i: u64 = digits;
     while i > 0 {
         i = i - 1;
@@ -10518,7 +10566,7 @@ fn parse_json_all(st: ptr, s: ptr, n: u64) -> u64 {
     while ci < count {
         if cstart + ci >= 16000000 {
             st_set(st, 17, smark);
-            st_set(st, 34, 5);
+            cap_err(st);
             return st_get(st, 35);
         };
         sd64(childs_buf(st), cstart + ci, scratch_get(st, smark + ci));
@@ -10689,7 +10737,8 @@ fn print_result2(st: ptr, v: u64) -> i32 {
 // error for this value.
 fn eval_and_print(st: ptr, root: u64) -> i32 {
     if build_env(st) == 0 {
-        err_msg(3);
+        if st_get(st, 34) == 6 { err_msg(6); };
+        if st_get(st, 34) != 6 { err_msg(3); };
         return 1;
     };
     st_set(st, 34, 0);
@@ -10756,7 +10805,8 @@ fn eval_and_print(st: ptr, root: u64) -> i32 {
         };
         err_write_nl();
     };
-    if err != 0 && nulerr == 0 && st_get(st, 56) == 0 { err_msg(3); };
+    if err != 0 && nulerr == 0 && st_get(st, 56) == 0 && st_get(st, 34) == 6 { err_msg(6); };
+    if err != 0 && nulerr == 0 && st_get(st, 56) == 0 && st_get(st, 34) != 6 { err_msg(3); };
     return err as i32;
 }
 
@@ -10841,7 +10891,8 @@ fn process_buffer(st: ptr, buf: ptr, size: u64) -> i32 {
             st_set(st, 34, 0);
             let root: u64 = parse_value(st);
             if st_get(st, 34) != 0 {
-                err_msg(2);
+                if st_get(st, 34) == 6 { err_msg(6); };
+                if st_get(st, 34) != 6 { err_msg(2); };
                 st_set(st, 85, 1);
             };
             if st_get(st, 34) == 0 {
@@ -10881,7 +10932,8 @@ fn process_slurp(st: ptr) -> i32 {
                     let mark5: u64 = 0; LOAD64_AT(mark5, OFFSET_PTR(st, 5 * 8));
                     let root: u64 = parse_value(st);
                     if st_get(st, 34) != 0 {
-                        err_msg(2);
+                        if st_get(st, 34) == 6 { err_msg(6); };
+                        if st_get(st, 34) != 6 { err_msg(2); };
                         st_set(st, 85, 1);
                         stop = 1;
                     };
@@ -10904,7 +10956,7 @@ fn process_slurp(st: ptr) -> i32 {
     let i: u64 = 0;
     while i < total {
         if cstart + i >= 16000000 {
-            err_msg(3);
+            err_msg(6);
             st_set(st, 83, 1);
             st_set(st, 17, mark);
             return 0;
@@ -10988,7 +11040,8 @@ fn validate_binding(st: ptr, e: ptr) -> i32 {
         st_set(st, 34, 0);
         parse_json_bytes(st, ent_get(e, 3) as ptr, ent_get(e, 4));
         if st_get(st, 34) != 0 {
-            err_msg(0);
+            if st_get(st, 34) == 6 { err_msg(6); };
+            if st_get(st, 34) != 6 { err_msg(0); };
             return 2;
         };
         return 0;
@@ -11019,7 +11072,8 @@ fn validate_binding(st: ptr, e: ptr) -> i32 {
         st_set(st, 34, 0);
         parse_json_all(st, buf, size);
         if st_get(st, 34) != 0 {
-            err_file_kind(ent_get(e, 3) as ptr, 1);
+            if st_get(st, 34) == 6 { err_file_kind(ent_get(e, 3) as ptr, 3); };
+            if st_get(st, 34) != 6 { err_file_kind(ent_get(e, 3) as ptr, 1); };
             return 2;
         };
         return 0;
