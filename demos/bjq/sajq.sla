@@ -5474,6 +5474,20 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     }
     list2_compact(st, imark, iend);
     let send: u64 = list_len(st, 1);
+    // 54553 multistate fix (chunked): per-init-state chains. Each chain
+    // re-runs the chunked generator from skip 0 with a single state:
+    // next state is the LAST update output, or null (st35) when the
+    // update yields nothing; foreach emits every update output. Chain
+    // finals are buffered in list1 past send and pushed at the end.
+    // With zero init states one dummy pass still evaluates the
+    // generator so generator errors surface exactly as before.
+    let nchains: u64 = send - smark;
+    let run_count: u64 = nchains;
+    if run_count == 0 { run_count = 1; };
+    let c: u64 = 0;
+    while c < run_count {
+    let state: u64 = st_get(st, 35);
+    if nchains > 0 { state = list_get(st, 1, smark + c); };
     let skip: u64 = 0;
     let chunk: u64 = 8192;
     if kind == 47 { chunk = 1024; };
@@ -5507,61 +5521,47 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         st_set(st, 72, 0);
         let rerr: u64 = 0;
         let i: u64 = 0;
-        while i < items && rerr == 0 {
+        while i < items && rerr == 0 && nchains > 0 {
             let gv: u64 = list_get(st, 3, mark + i);
-            let nstart: u64 = send;
-            let j: u64 = smark;
-            while j < send && rerr == 0 {
-                let stv: u64 = list_get(st, 1, j);
-                let save_head: u64 = 0; LOAD64_AT(save_head, OFFSET_PTR(st, 59 * 8));
-                let save_cnt_r: u64 = 0; LOAD64_AT(save_cnt_r, OFFSET_PTR(st, 60 * 8));
-                if bind_pattern(st, pat, gv) == 0 {
-                    rerr = st_get(st, 34);
-                    st_set(st, 59, save_head);
-                    st_set(st, 60, save_cnt_r);
-                    continue;
-                };
-                let umark: u64 = list_len(st, 2);
-                eval(st, update, stv, 2);
-                let uend: u64 = list_len(st, 2);
-                let uerr: u64 = 0; LOAD64_AT(uerr, OFFSET_PTR(st, 34 * 8));
-                st_set(st, 34, 0);
-                if uerr != 0 {
-                    discard_set(st, outsel, list_len(st, outsel));
-                    err_collect(st);
-                    list2_compact(st, umark, uend);
-                    st_set(st, 59, save_head);
-                    st_set(st, 60, save_cnt_r);
-                    rerr = uerr;
-                    continue;
-                };
-                let k: u64 = umark;
-                while k < uend && rerr == 0 {
-                    let nv: u64 = list_get(st, 2, k);
-                    list_push(st, 1, nv);
-                    if kind == 47 {
-                        if extract1 != 0 {
-                            eval(st, extract1 - 1, nv, outsel);
-                            if st_get(st, 34) != 0 { rerr = st_get(st, 34); };
-                        };
-                        if extract1 == 0 { list_push(st, outsel, nv); };
-                    };
-                    k = k + 1;
-                }
+            let save_head: u64 = 0; LOAD64_AT(save_head, OFFSET_PTR(st, 59 * 8));
+            let save_cnt_r: u64 = 0; LOAD64_AT(save_cnt_r, OFFSET_PTR(st, 60 * 8));
+            if bind_pattern(st, pat, gv) == 0 {
+                rerr = st_get(st, 34);
+                st_set(st, 59, save_head);
+                st_set(st, 60, save_cnt_r);
+                continue;
+            };
+            let umark: u64 = list_len(st, 2);
+            eval(st, update, state, 2);
+            let uend: u64 = list_len(st, 2);
+            let uerr: u64 = 0; LOAD64_AT(uerr, OFFSET_PTR(st, 34 * 8));
+            st_set(st, 34, 0);
+            if uerr != 0 {
+                discard_set(st, outsel, list_len(st, outsel));
+                err_collect(st);
                 list2_compact(st, umark, uend);
                 st_set(st, 59, save_head);
                 st_set(st, 60, save_cnt_r);
-                j = j + 1;
-            }
-            let ncount: u64 = list_len(st, 1) - nstart;
-            let m: u64 = 0;
-            while m < ncount {
-                let buf1: ptr = list_buf(st, 1);
-                sd64(buf1, smark + m, ld64(buf1, nstart + m));
-                m = m + 1;
-            }
-            send = smark + ncount;
-            list_set_len(st, 1, send);
+                rerr = uerr;
+                continue;
+            };
+            if kind == 47 {
+                let k: u64 = umark;
+                while k < uend && rerr == 0 {
+                    let nv: u64 = list_get(st, 2, k);
+                    if extract1 != 0 {
+                        eval(st, extract1 - 1, nv, outsel);
+                        if st_get(st, 34) != 0 { rerr = st_get(st, 34); };
+                    };
+                    if extract1 == 0 { list_push(st, outsel, nv); };
+                    k = k + 1;
+                }
+            };
+            if uend > umark { state = list_get(st, 2, uend - 1); };
+            if uend == umark { state = st_get(st, 35); };
+            list2_compact(st, umark, uend);
+            st_set(st, 59, save_head);
+            st_set(st, 60, save_cnt_r);
             i = i + 1;
         }
         list3_compact(st, mark, mark + items);
@@ -5588,9 +5588,13 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         chunk = chunk * 2;
         if chunk > 1048576 { chunk = 1048576; };
     }
+    if nchains > 0 { list_push(st, 1, state); };
+    c = c + 1;
+    }
     if kind == 46 {
-        let f: u64 = smark;
-        while f < send {
+        let f: u64 = send;
+        let fend: u64 = list_len(st, 1);
+        while f < fend {
             list_push(st, outsel, list_get(st, 1, f));
             f = f + 1;
         }
@@ -5637,13 +5641,19 @@ fn eval_reduce(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     list2_compact(st, imark, iend);
     let send: u64 = list_len(st, 1);
     let rerr: u64 = 0;
-    let i: u64 = mark;
-    while i < end && rerr == 0 {
-        let gv: u64 = list_get(st, 2, i);
-        let nstart: u64 = send;
-        let j: u64 = smark;
-        while j < send && rerr == 0 {
-            let stv: u64 = list_get(st, 1, j);
+    // 54553 multistate fix: per-init-state chains (GT bjq/jq semantics).
+    // Each init output runs its own sequential chain over the generator
+    // items: the next state is the LAST update output, or null (st35)
+    // when the update yields nothing. foreach emits every update output
+    // (extract per output). Chain finals are buffered in list1 past
+    // send and pushed only when no error occurred, preserving the
+    // previous all-or-nothing final emission on error paths.
+    let c: u64 = smark;
+    while c < send && rerr == 0 {
+        let state: u64 = list_get(st, 1, c);
+        let i: u64 = mark;
+        while i < end && rerr == 0 {
+            let gv: u64 = list_get(st, 2, i);
             let save_head: u64 = 0; LOAD64_AT(save_head, OFFSET_PTR(st, 59 * 8));
             let save_cnt_r: u64 = 0; LOAD64_AT(save_cnt_r, OFFSET_PTR(st, 60 * 8));
             if bind_pattern(st, pat, gv) == 0 {
@@ -5653,7 +5663,7 @@ fn eval_reduce(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
                 continue;
             };
             let umark: u64 = list_len(st, 2);
-            eval(st, update, stv, 2);
+            eval(st, update, state, 2);
             let uend: u64 = list_len(st, 2);
             let uerr: u64 = 0; LOAD64_AT(uerr, OFFSET_PTR(st, 34 * 8));
             st_set(st, 34, 0);
@@ -5666,38 +5676,32 @@ fn eval_reduce(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
                 rerr = uerr;
                 continue;
             };
-            let k: u64 = umark;
-            while k < uend && rerr == 0 {
-                let nv: u64 = list_get(st, 2, k);
-                list_push(st, 1, nv);
-                if kind == 47 {
+            if kind == 47 {
+                let k: u64 = umark;
+                while k < uend && rerr == 0 {
+                    let nv: u64 = list_get(st, 2, k);
                     if extract1 != 0 {
                         eval(st, extract1 - 1, nv, outsel);
                         if st_get(st, 34) != 0 { rerr = st_get(st, 34); };
                     };
                     if extract1 == 0 { list_push(st, outsel, nv); };
-                };
-                k = k + 1;
-            }
+                    k = k + 1;
+                }
+            };
+            if uend > umark { state = list_get(st, 2, uend - 1); };
+            if uend == umark { state = st_get(st, 35); };
             list2_compact(st, umark, uend);
             st_set(st, 59, save_head);
             st_set(st, 60, save_cnt_r);
-            j = j + 1;
+            i = i + 1;
         }
-        let ncount: u64 = list_len(st, 1) - nstart;
-        let m: u64 = 0;
-        while m < ncount {
-            let buf1: ptr = list_buf(st, 1);
-            sd64(buf1, smark + m, ld64(buf1, nstart + m));
-            m = m + 1;
-        }
-        send = smark + ncount;
-        list_set_len(st, 1, send);
-        i = i + 1;
+        if rerr == 0 { list_push(st, 1, state); };
+        c = c + 1;
     }
     if rerr == 0 && gerr == 0 && kind == 46 {
-        let f: u64 = smark;
-        while f < send {
+        let f: u64 = send;
+        let fend: u64 = list_len(st, 1);
+        while f < fend {
             list_push(st, outsel, list_get(st, 1, f));
             f = f + 1;
         }
