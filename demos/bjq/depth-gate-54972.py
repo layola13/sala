@@ -140,22 +140,22 @@ def main():
     cell("tojson-try-9000", ["-c", "try (%s|tojson) catch ." % build(9000)], "null", "match")
     cell("tojson-obj-9000", ["-c", buildobj(9000) + "|tojson|length"], "null", "match")
 
-    # eq / cmp / contains (guard 800)
+    # eq (guard 800); cmp / contains explicit-stack cap 1000000 (muse 55515 seg2)
     for n in (100, 7000):
         cell("eq-%d" % n, ["-c", "[%s,%s]|.[0]==.[1]" % (build(n), build(n))], "null", "match")
         cell("lt-%d" % n, ["-c", "[%s,%s]|.[0]<.[1]" % (build(n), build(n))], "null", "match")
         cell("contains-%d" % n, ["-c", "%s as $v|$v|contains($v)" % build(n)], "null", "match")
     for n in (9000, 50000):
         cell("eq-%d" % n, ["-c", "[%s,%s]|.[0]==.[1]" % (build(n), build(n))], "null", "guard")
-        cell("lt-%d" % n, ["-c", "[%s,%s]|.[0]<.[1]" % (build(n), build(n))], "null", "guard")
-        cell("contains-%d" % n, ["-c", "%s as $v|$v|contains($v)" % build(n)], "null", "guard")
+        cell("lt-%d" % n, ["-c", "[%s,%s]|.[0]<.[1]" % (build(n), build(n))], "null", "match")  # muse 55515 cmp explicit-stack
+        cell("contains-%d" % n, ["-c", "%s as $v|$v|contains($v)" % build(n)], "null", "match")  # muse 55515 contains explicit-stack
     cell("eq-obj-9000", ["-c", "[%s,%s]|.[0]==.[1]" % (buildobj(9000), buildobj(9000))], "null", "match")  # muse 55515 equal explicit-stack: GT accepts (isolated 347.4s MATCH), sajq succeeds
-    cell("contains-obj-9000", ["-c", "%s as $v|$v|contains($v)" % buildobj(9000)], "null", "guard")
-    cell("sort-deep-9000", ["-c", "[%s,%s]|sort|length" % (build(9000), build(9001))], "null", "guard")
-    cell("unique-deep-9000", ["-c", "[%s,%s]|unique|length" % (build(9000), build(9000))], "null", "guard")
-    cell("arrdiff-deep-9000", ["-c", "[%s]-[%s]|length" % (build(9000), build(9000))], "null", "guard")
+    cell("contains-obj-9000", ["-c", "%s as $v|$v|contains($v)" % buildobj(9000)], "null", "match")  # muse 55515 contains explicit-stack
+    cell("sort-deep-9000", ["-c", "[%s,%s]|sort|length" % (build(9000), build(9001))], "null", "match")  # muse 55515 cmp explicit-stack
+    cell("unique-deep-9000", ["-c", "[%s,%s]|unique|length" % (build(9000), build(9000))], "null", "match")  # muse 55515 cmp explicit-stack
+    cell("arrdiff-deep-9000", ["-c", "[%s]-[%s]|length" % (build(9000), build(9000))], "null", "match")  # muse 55515 equal explicit-stack
     cell("indices-deep-9000", ["-c", "[%s]|indices(%s)|length" % (build(9000), build(9000))], "null", "guard")
-    cell("bsearch-deep-9000", ["-c", "[%s]|bsearch(%s)" % (build(9000), build(9000))], "null", "guard")
+    cell("bsearch-deep-9000", ["-c", "[%s]|bsearch(%s)" % (build(9000), build(9000))], "null", "match")  # muse 55515 cmp explicit-stack
 
     # merge (guard 800)
     cell("merge-deep-3000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")

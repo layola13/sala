@@ -3442,13 +3442,16 @@ fn type_rank(t: u64) -> u64 {
 
 // Compare two values with jq ordering. Returns -1, 0, 1 as i64.
 // Ordering comparison. Explicit-stack version (muse 55515 segment 2):
-// frames of 6 scratch entries (x, y, child index, depth, prev frame
-// base, object phase) chained from slot125, depth cap slot126
-// mirroring equal/print/ser. Scalar leaves compare inline via
-// scalar_cmp (copied from the former cmp_values_rec leaf branches),
-// so ordering no longer consumes the old slot97/106 guard budget.
-// Object frames run keys phase (sorted-key lexicographic) then a
-// values phase, exactly as the recursive version did.
+// frames of 8 scratch entries (x, y, child index, depth, prev frame
+// base, object phase, x sorted-order base, y sorted-order base)
+// chained from slot125, depth cap slot126 mirroring equal/print/ser.
+// Scalar leaves compare inline via scalar_cmp (copied from the former
+// cmp_values_rec leaf branches), so ordering no longer consumes the
+// old slot97/106 guard budget. Object frames precompute each side's
+// stable sorted pair order once (sort_pair_idx merge sort on scratch
+// index arrays above the frame) and then run the keys phase
+// (sorted-key lexicographic) and values phase exactly as the
+// recursive version did, without its O(pc^3) rank selection.
 fn scalar_cmp(st: ptr, x: u64, y: u64, tx: u64) -> i64 {
     if tx == 3 {
         if node_get(st, x, 3) == 4 || node_get(st, y, 3) == 4 {
@@ -3494,17 +3497,78 @@ fn scalar_cmp(st: ptr, x: u64, y: u64, tx: u64) -> i64 {
     return 0;
 }
 
+// Stable bottom-up merge sort of pair indices 0..pc-1 by key span,
+// written into scratch idx_base (tmp_base is merge scratch). Left
+// run wins ties, matching obj_sorted_pair rank semantics.
+fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
+    let t: u64 = 0;
+    while t < pc {
+        sd64(scratch_buf(st), idx_base + t, t);
+        t = t + 1;
+    }
+    let w: u64 = 1;
+    while w < pc {
+        let lo: u64 = 0;
+        while lo < pc {
+            let mid: u64 = lo + w;
+            if mid > pc { mid = pc; };
+            let hi: u64 = lo + 2 * w;
+            if hi > pc { hi = pc; };
+            let a: u64 = lo;
+            let b: u64 = mid;
+            let k: u64 = lo;
+            while k < hi {
+                let took: u64 = 0;
+                if a < mid && b < hi {
+                    let pa: u64 = scratch_get(st, idx_base + a);
+                    let pb: u64 = scratch_get(st, idx_base + b);
+                    let c: i64 = str_cmp_span(st, ld64(pairs_buf(st), (ps + pa) * 3), ld64(pairs_buf(st), (ps + pa) * 3 + 1), ld64(pairs_buf(st), (ps + pb) * 3), ld64(pairs_buf(st), (ps + pb) * 3 + 1));
+                    if c <= 0 {
+                        sd64(scratch_buf(st), tmp_base + k, pa);
+                        a = a + 1;
+                    };
+                    if c > 0 {
+                        sd64(scratch_buf(st), tmp_base + k, pb);
+                        b = b + 1;
+                    };
+                    took = 1;
+                };
+                if took == 0 && a < mid {
+                    sd64(scratch_buf(st), tmp_base + k, scratch_get(st, idx_base + a));
+                    a = a + 1;
+                    took = 1;
+                };
+                if took == 0 && b < hi {
+                    sd64(scratch_buf(st), tmp_base + k, scratch_get(st, idx_base + b));
+                    b = b + 1;
+                    took = 1;
+                };
+                k = k + 1;
+            }
+            lo = lo + 2 * w;
+        }
+        let t2: u64 = 0;
+        while t2 < pc {
+            sd64(scratch_buf(st), idx_base + t2, scratch_get(st, tmp_base + t2));
+            t2 = t2 + 1;
+        }
+        w = w * 2;
+    }
+}
+
 fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
     if st_get(st, 34) != 0 { return 0; };
     let rootbase: u64 = st_get(st, 17);
-    if rootbase + 6 > 8388608 { runtime_err_msg(st, 64, 0, 0); return 0; };
+    if rootbase + 8 > 8388608 { runtime_err_msg(st, 64, 0, 0); return 0; };
     sd64(scratch_buf(st), rootbase, x);
     sd64(scratch_buf(st), rootbase + 1, y);
     sd64(scratch_buf(st), rootbase + 2, 0);
     sd64(scratch_buf(st), rootbase + 3, 0);
     sd64(scratch_buf(st), rootbase + 4, 8388608);
     sd64(scratch_buf(st), rootbase + 5, 0);
-    st_set(st, 17, rootbase + 6);
+    sd64(scratch_buf(st), rootbase + 6, 0);
+    sd64(scratch_buf(st), rootbase + 7, 0);
+    st_set(st, 17, rootbase + 8);
     st_set(st, 125, rootbase);
     while st_get(st, 125) != 8388608 {
         let fb: u64 = st_get(st, 125);
@@ -3547,7 +3611,7 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
                 let cx: u64 = ld64(childs_buf(st), node_get(st, fx, 1) + i);
                 let cy: u64 = ld64(childs_buf(st), node_get(st, fy, 1) + i);
                 let base: u64 = st_get(st, 17);
-                if base + 6 > 8388608 {
+                if base + 8 > 8388608 {
                     st_set(st, 17, rootbase);
                     st_set(st, 125, 8388608);
                     runtime_err_msg(st, 64, 0, 0);
@@ -3559,7 +3623,9 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
                 sd64(scratch_buf(st), base + 3, fdepth + 1);
                 sd64(scratch_buf(st), base + 4, fb);
                 sd64(scratch_buf(st), base + 5, 0);
-                st_set(st, 17, base + 6);
+                sd64(scratch_buf(st), base + 6, 0);
+                sd64(scratch_buf(st), base + 7, 0);
+                st_set(st, 17, base + 8);
                 st_set(st, 125, base);
             };
             if i >= n {
@@ -3588,12 +3654,33 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
             let yc: u64 = node_get(st, fy, 2);
             let xs: u64 = node_get(st, fx, 1);
             let ys: u64 = node_get(st, fy, 1);
+            if scratch_get(st, fb + 6) == 0 && scratch_get(st, fb + 7) == 0 && (xc != 0 || yc != 0) {
+                let base: u64 = st_get(st, 17);
+                let need: u64 = 2 * xc + 2 * yc;
+                if base + need > 8388608 {
+                    st_set(st, 17, rootbase);
+                    st_set(st, 125, 8388608);
+                    runtime_err_msg(st, 64, 0, 0);
+                    return 0;
+                };
+                if xc != 0 {
+                    sort_pair_idx(st, xs, xc, base, base + xc);
+                    sd64(scratch_buf(st), fb + 6, base);
+                };
+                if yc != 0 {
+                    sort_pair_idx(st, ys, yc, base + 2 * xc, base + 2 * xc + yc);
+                    sd64(scratch_buf(st), fb + 7, base + 2 * xc);
+                };
+                st_set(st, 17, base + need);
+            };
+            let xb: u64 = scratch_get(st, fb + 6);
+            let yb: u64 = scratch_get(st, fb + 7);
             if phase == 0 {
                 let n: u64 = xc;
                 if yc < n { n = yc; };
                 if i < n {
-                    let pi: u64 = obj_sorted_pair(st, fx, i);
-                    let pj: u64 = obj_sorted_pair(st, fy, i);
+                    let pi: u64 = scratch_get(st, xb + i);
+                    let pj: u64 = scratch_get(st, yb + i);
                     let c: i64 = str_cmp_span(st, ld64(pairs_buf(st), (xs + pi) * 3), ld64(pairs_buf(st), (xs + pi) * 3 + 1), ld64(pairs_buf(st), (ys + pj) * 3), ld64(pairs_buf(st), (ys + pj) * 3 + 1));
                     if c != 0 {
                         st_set(st, 17, rootbase);
@@ -3620,12 +3707,12 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
             if phase == 1 {
                 if i < xc {
                     sd64(scratch_buf(st), fb + 2, i + 1);
-                    let pi2: u64 = obj_sorted_pair(st, fx, i);
-                    let pj2: u64 = obj_sorted_pair(st, fy, i);
+                    let pi2: u64 = scratch_get(st, xb + i);
+                    let pj2: u64 = scratch_get(st, yb + i);
                     let cx: u64 = ld64(pairs_buf(st), (xs + pi2) * 3 + 2);
                     let cy: u64 = ld64(pairs_buf(st), (ys + pj2) * 3 + 2);
                     let base: u64 = st_get(st, 17);
-                    if base + 6 > 8388608 {
+                    if base + 8 > 8388608 {
                         st_set(st, 17, rootbase);
                         st_set(st, 125, 8388608);
                         runtime_err_msg(st, 64, 0, 0);
@@ -3637,7 +3724,9 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
                     sd64(scratch_buf(st), base + 3, fdepth + 1);
                     sd64(scratch_buf(st), base + 4, fb);
                     sd64(scratch_buf(st), base + 5, 0);
-                    st_set(st, 17, base + 6);
+                    sd64(scratch_buf(st), base + 6, 0);
+                    sd64(scratch_buf(st), base + 7, 0);
+                    st_set(st, 17, base + 8);
                     st_set(st, 125, base);
                 };
                 if i >= xc {
@@ -7806,65 +7895,271 @@ fn has_one(st: ptr, val: u64, arg: u64) -> u64 {
 // (the top level errors instead, per bjq).
 fn contains_rec(st: ptr, x: u64, y: u64) -> i32 {
     if st_get(st, 34) != 0 { return 0; };
-    if st_get(st, 98) >= st_get(st, 107) { runtime_err_msg(st, 64, 0, 0); return 0; };
-    st_set(st, 98, st_get(st, 98) + 1);
-    let r: i32 = contains_rec_inner(st, x, y);
-    st_set(st, 98, st_get(st, 98) - 1);
-    return r;
-}
-
-fn contains_rec_inner(st: ptr, x: u64, y: u64) -> i32 {
-    let tx: u64 = 0; LOAD64_AT(tx, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 0) * 8));
-    let ty: u64 = 0; LOAD64_AT(ty, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 0) * 8));
-    if tx != ty { return 0; };
-    if tx == 4 {
-        let xo: u64 = 0; LOAD64_AT(xo, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 1) * 8));
-        let xn: u64 = 0; LOAD64_AT(xn, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 2) * 8));
-        let yo: u64 = 0; LOAD64_AT(yo, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 1) * 8));
-        let yn: u64 = 0; LOAD64_AT(yn, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 2) * 8));
-        if yn == 0 { return 1; };
-        if yn > xn { return 0; };
-        let hp: ptr = OFFSET_PTR(strs_buf(st), xo);
-        let np: ptr = OFFSET_PTR(strs_buf(st), yo);
-        let pos: u64 = 0;
-        while pos + yn <= xn {
-            if bytes_eq(OFFSET_PTR(hp, pos), np, yn) != 0 { return 1; };
-            pos = pos + 1;
-        }
-        return 0;
-    };
-    if tx == 5 {
-        let yc: u64 = 0; LOAD64_AT(yc, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 2) * 8));
-        let xc: u64 = 0; LOAD64_AT(xc, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 2) * 8));
-        let j: u64 = 0;
-        while j < yc {
-            let ye: u64 = elem_at(st, y, j);
-            let found: i32 = 0;
-            let i: u64 = 0;
-            while i < xc {
-                if contains_rec(st, elem_at(st, x, i), ye) != 0 { found = 1; };
-                i = i + 1;
-            }
-            if found == 0 { return 0; };
-            j = j + 1;
-        }
-        return 1;
-    };
-    if tx == 6 {
-        let ys: u64 = 0; LOAD64_AT(ys, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 1) * 8));
-        let yc: u64 = 0; LOAD64_AT(yc, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 2) * 8));
-        let j: u64 = 0;
-        while j < yc {
-            let koff: u64 = ld64(pairs_buf(st), (ys + j) * 3);
-            let klen: u64 = ld64(pairs_buf(st), (ys + j) * 3 + 1);
-            let f: u64 = obj_field_found(st, x, OFFSET_PTR(strs_buf(st), koff), klen);
-            if f == 0 { return 0; };
-            if contains_rec(st, f - 1, ld64(pairs_buf(st), (ys + j) * 3 + 2)) == 0 { return 0; };
-            j = j + 1;
-        }
-        return 1;
-    };
-    return values_equal(st, x, y);
+    // Explicit-stack version (muse 55515 segment 2): frames of 7
+    // scratch entries (x, y, j, i, depth, prev frame base, started)
+    // chained from slot127, depth cap slot128 mirroring cmp/equal.
+    // A popped child leaves its result in slot129 with slot130 set;
+    // the parent frame consumes it on the next loop turn. Array
+    // frames search x elements existentially per y element; object
+    // frames walk y pairs; string/scalar frames resolve inline.
+    let rootbase: u64 = st_get(st, 17);
+    if rootbase + 7 > 8388608 { runtime_err_msg(st, 64, 0, 0); return 0; };
+    sd64(scratch_buf(st), rootbase, x);
+    sd64(scratch_buf(st), rootbase + 1, y);
+    sd64(scratch_buf(st), rootbase + 2, 0);
+    sd64(scratch_buf(st), rootbase + 3, 0);
+    sd64(scratch_buf(st), rootbase + 4, 0);
+    sd64(scratch_buf(st), rootbase + 5, 8388608);
+    sd64(scratch_buf(st), rootbase + 6, 0);
+    st_set(st, 17, rootbase + 7);
+    st_set(st, 127, rootbase);
+    st_set(st, 130, 0);
+    while st_get(st, 127) != 8388608 {
+        if st_get(st, 34) != 0 {
+            st_set(st, 17, rootbase);
+            st_set(st, 127, 8388608);
+            return 0;
+        };
+        let fb: u64 = st_get(st, 127);
+        let fx: u64 = scratch_get(st, fb);
+        let fy: u64 = scratch_get(st, fb + 1);
+        let fj: u64 = scratch_get(st, fb + 2);
+        let fi: u64 = scratch_get(st, fb + 3);
+        let fdepth: u64 = scratch_get(st, fb + 4);
+        let started: u64 = scratch_get(st, fb + 6);
+        let tx: u64 = node_get(st, fx, 0);
+        let ty: u64 = node_get(st, fy, 0);
+        if st_get(st, 130) != 0 {
+            // consume child result
+            st_set(st, 130, 0);
+            let r: u64 = st_get(st, 129);
+            if tx == 5 {
+                let xc: u64 = node_get(st, fx, 2);
+                let yc: u64 = node_get(st, fy, 2);
+                let nj: u64 = fj;
+                let ni: u64 = fi;
+                if r != 0 {
+                    nj = fj + 1;
+                    ni = 0;
+                };
+                if r == 0 {
+                    ni = fi + 1;
+                };
+                if nj >= yc {
+                    st_set(st, 129, 1);
+                    st_set(st, 130, 1);
+                    st_set(st, 127, scratch_get(st, fb + 5));
+                    st_set(st, 17, fb);
+                };
+                if nj < yc && ni >= xc {
+                    st_set(st, 129, 0);
+                    st_set(st, 130, 1);
+                    st_set(st, 127, scratch_get(st, fb + 5));
+                    st_set(st, 17, fb);
+                };
+                if nj < yc && ni < xc {
+                    sd64(scratch_buf(st), fb + 2, nj);
+                    sd64(scratch_buf(st), fb + 3, ni);
+                    let cx: u64 = elem_at(st, fx, ni);
+                    let cy: u64 = elem_at(st, fy, nj);
+                    let base: u64 = st_get(st, 17);
+                    if base + 7 > 8388608 {
+                        st_set(st, 17, rootbase);
+                        st_set(st, 127, 8388608);
+                        runtime_err_msg(st, 64, 0, 0);
+                        return 0;
+                    };
+                    sd64(scratch_buf(st), base, cx);
+                    sd64(scratch_buf(st), base + 1, cy);
+                    sd64(scratch_buf(st), base + 2, 0);
+                    sd64(scratch_buf(st), base + 3, 0);
+                    sd64(scratch_buf(st), base + 4, fdepth + 1);
+                    sd64(scratch_buf(st), base + 5, fb);
+                    sd64(scratch_buf(st), base + 6, 0);
+                    st_set(st, 17, base + 7);
+                    st_set(st, 127, base);
+                };
+            };
+            if tx == 6 {
+                if r == 0 {
+                    st_set(st, 129, 0);
+                    st_set(st, 130, 1);
+                    st_set(st, 127, scratch_get(st, fb + 5));
+                    st_set(st, 17, fb);
+                };
+                if r != 0 {
+                    let yc: u64 = node_get(st, fy, 2);
+                    let nj: u64 = fj + 1;
+                    if nj >= yc {
+                        st_set(st, 129, 1);
+                        st_set(st, 130, 1);
+                        st_set(st, 127, scratch_get(st, fb + 5));
+                        st_set(st, 17, fb);
+                    };
+                    if nj < yc {
+                        sd64(scratch_buf(st), fb + 2, nj);
+                        let ys: u64 = node_get(st, fy, 1);
+                        let koff: u64 = ld64(pairs_buf(st), (ys + nj) * 3);
+                        let klen: u64 = ld64(pairs_buf(st), (ys + nj) * 3 + 1);
+                        let f: u64 = obj_field_found(st, fx, OFFSET_PTR(strs_buf(st), koff), klen);
+                        if f == 0 {
+                            st_set(st, 129, 0);
+                            st_set(st, 130, 1);
+                            st_set(st, 127, scratch_get(st, fb + 5));
+                            st_set(st, 17, fb);
+                        };
+                        if f != 0 {
+                            let cy: u64 = ld64(pairs_buf(st), (ys + nj) * 3 + 2);
+                            let base: u64 = st_get(st, 17);
+                            if base + 7 > 8388608 {
+                                st_set(st, 17, rootbase);
+                                st_set(st, 127, 8388608);
+                                runtime_err_msg(st, 64, 0, 0);
+                                return 0;
+                            };
+                            sd64(scratch_buf(st), base, f - 1);
+                            sd64(scratch_buf(st), base + 1, cy);
+                            sd64(scratch_buf(st), base + 2, 0);
+                            sd64(scratch_buf(st), base + 3, 0);
+                            sd64(scratch_buf(st), base + 4, fdepth + 1);
+                            sd64(scratch_buf(st), base + 5, fb);
+                            sd64(scratch_buf(st), base + 6, 0);
+                            st_set(st, 17, base + 7);
+                            st_set(st, 127, base);
+                        };
+                    };
+                };
+            };
+        };
+        if st_get(st, 130) == 0 && started == 0 && st_get(st, 127) == fb {
+            sd64(scratch_buf(st), fb + 6, 1);
+            if tx != ty {
+                st_set(st, 129, 0);
+                st_set(st, 130, 1);
+                st_set(st, 127, scratch_get(st, fb + 5));
+                st_set(st, 17, fb);
+            };
+            if tx == ty && tx == 4 {
+                let xo: u64 = 0; LOAD64_AT(xo, OFFSET_PTR(OFFSET_PTR(st, 4096), (fx * 4 + 1) * 8));
+                let xn: u64 = 0; LOAD64_AT(xn, OFFSET_PTR(OFFSET_PTR(st, 4096), (fx * 4 + 2) * 8));
+                let yo: u64 = 0; LOAD64_AT(yo, OFFSET_PTR(OFFSET_PTR(st, 4096), (fy * 4 + 1) * 8));
+                let yn: u64 = 0; LOAD64_AT(yn, OFFSET_PTR(OFFSET_PTR(st, 4096), (fy * 4 + 2) * 8));
+                let res: u64 = 0;
+                if yn == 0 { res = 1; };
+                if yn != 0 && yn <= xn {
+                    let hp: ptr = OFFSET_PTR(strs_buf(st), xo);
+                    let np: ptr = OFFSET_PTR(strs_buf(st), yo);
+                    let pos: u64 = 0;
+                    while pos + yn <= xn {
+                        if bytes_eq(OFFSET_PTR(hp, pos), np, yn) != 0 { res = 1; };
+                        pos = pos + 1;
+                    }
+                };
+                st_set(st, 129, res);
+                st_set(st, 130, 1);
+                st_set(st, 127, scratch_get(st, fb + 5));
+                st_set(st, 17, fb);
+            };
+            if tx == ty && tx == 5 {
+                if fdepth >= st_get(st, 128) {
+                    st_set(st, 17, rootbase);
+                    st_set(st, 127, 8388608);
+                    runtime_err_msg(st, 64, 0, 0);
+                    return 0;
+                };
+                let xc: u64 = node_get(st, fx, 2);
+                let yc: u64 = node_get(st, fy, 2);
+                if yc == 0 {
+                    st_set(st, 129, 1);
+                    st_set(st, 130, 1);
+                    st_set(st, 127, scratch_get(st, fb + 5));
+                    st_set(st, 17, fb);
+                };
+                if yc != 0 && xc == 0 {
+                    st_set(st, 129, 0);
+                    st_set(st, 130, 1);
+                    st_set(st, 127, scratch_get(st, fb + 5));
+                    st_set(st, 17, fb);
+                };
+                if yc != 0 && xc != 0 {
+                    let cx: u64 = elem_at(st, fx, 0);
+                    let cy: u64 = elem_at(st, fy, 0);
+                    let base: u64 = st_get(st, 17);
+                    if base + 7 > 8388608 {
+                        st_set(st, 17, rootbase);
+                        st_set(st, 127, 8388608);
+                        runtime_err_msg(st, 64, 0, 0);
+                        return 0;
+                    };
+                    sd64(scratch_buf(st), base, cx);
+                    sd64(scratch_buf(st), base + 1, cy);
+                    sd64(scratch_buf(st), base + 2, 0);
+                    sd64(scratch_buf(st), base + 3, 0);
+                    sd64(scratch_buf(st), base + 4, fdepth + 1);
+                    sd64(scratch_buf(st), base + 5, fb);
+                    sd64(scratch_buf(st), base + 6, 0);
+                    st_set(st, 17, base + 7);
+                    st_set(st, 127, base);
+                };
+            };
+            if tx == ty && tx == 6 {
+                if fdepth >= st_get(st, 128) {
+                    st_set(st, 17, rootbase);
+                    st_set(st, 127, 8388608);
+                    runtime_err_msg(st, 64, 0, 0);
+                    return 0;
+                };
+                let yc: u64 = node_get(st, fy, 2);
+                if yc == 0 {
+                    st_set(st, 129, 1);
+                    st_set(st, 130, 1);
+                    st_set(st, 127, scratch_get(st, fb + 5));
+                    st_set(st, 17, fb);
+                };
+                if yc != 0 {
+                    let ys: u64 = node_get(st, fy, 1);
+                    let koff: u64 = ld64(pairs_buf(st), (ys + 0) * 3);
+                    let klen: u64 = ld64(pairs_buf(st), (ys + 0) * 3 + 1);
+                    let f: u64 = obj_field_found(st, fx, OFFSET_PTR(strs_buf(st), koff), klen);
+                    if f == 0 {
+                        st_set(st, 129, 0);
+                        st_set(st, 130, 1);
+                        st_set(st, 127, scratch_get(st, fb + 5));
+                        st_set(st, 17, fb);
+                    };
+                    if f != 0 {
+                        let cy: u64 = ld64(pairs_buf(st), (ys + 0) * 3 + 2);
+                        let base: u64 = st_get(st, 17);
+                        if base + 7 > 8388608 {
+                            st_set(st, 17, rootbase);
+                            st_set(st, 127, 8388608);
+                            runtime_err_msg(st, 64, 0, 0);
+                            return 0;
+                        };
+                        sd64(scratch_buf(st), base, f - 1);
+                        sd64(scratch_buf(st), base + 1, cy);
+                        sd64(scratch_buf(st), base + 2, 0);
+                        sd64(scratch_buf(st), base + 3, 0);
+                        sd64(scratch_buf(st), base + 4, fdepth + 1);
+                        sd64(scratch_buf(st), base + 5, fb);
+                        sd64(scratch_buf(st), base + 6, 0);
+                        st_set(st, 17, base + 7);
+                        st_set(st, 127, base);
+                    };
+                };
+            };
+            if tx == ty && tx < 4 {
+                let r: i32 = values_equal(st, fx, fy);
+                st_set(st, 129, r as u64);
+                st_set(st, 130, 1);
+                st_set(st, 127, scratch_get(st, fb + 5));
+                st_set(st, 17, fb);
+            };
+        };
+    }
+    st_set(st, 17, rootbase);
+    if st_get(st, 129) != 0 { return 1; };
+    return 0;
 }
 
 fn eval_has_contains(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
@@ -10695,6 +10990,7 @@ fn reset_value_arenas(st: ptr) -> i32 {
         st_set(st, 105, 1000000);
         st_set(st, 124, 1000000);
         st_set(st, 126, 1000000);
+        st_set(st, 128, 1000000);
         st_set(st, 106, 8000);
         st_set(st, 107, 8000);
         st_set(st, 108, 8000);
@@ -10712,6 +11008,7 @@ fn reset_value_arenas(st: ptr) -> i32 {
         st_set(st, 105, 1000000);
         st_set(st, 124, 1000000);
         st_set(st, 126, 1000000);
+        st_set(st, 128, 1000000);
         st_set(st, 106, 800);
         st_set(st, 107, 800);
         st_set(st, 108, 600);
