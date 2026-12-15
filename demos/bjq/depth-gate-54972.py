@@ -121,16 +121,15 @@ def buildobj(n):
     return "reduce range(%d) as $i (0; {a:.})" % n
 
 def main():
-    # print (guard 1200): below match, above guard
-    for n in (100, 1000, 20000, 30000):
+    # print (explicit stack, muse 55286; capacity guard 1000000)
+    for n in (100, 1000, 20000, 30000, 30001, 50000, 200000):
         cell("print-%d" % n, ["-c", build(n)], "null", "match")
-    for n in (30001, 50000):
-        cell("print-%d" % n, ["-c", build(n)], "null", "guard")
+    cell("print-1000001", ["-c", build(1000001)], "null", "guard")
     cell("print-pretty-1000", [build(1000)], "null", "match")
     cell("print-pretty-2000", [build(2000)], "null", "match")
     cell("print-obj-1000", ["-c", buildobj(1000)], "null", "match")
     cell("print-obj-2000", ["-c", buildobj(2000)], "null", "match")
-    cell("print-obj-50000", ["-c", buildobj(50000)], "null", "guard")
+    cell("print-obj-10000", ["-c", buildobj(10000)], "null", "match")
 
     # ser / tojson / tostring (guard 800)
     for n in (100, 7000):
@@ -207,7 +206,7 @@ def main():
     cell("nest-try-walk-9000", ["-c", "try (%s|walk(.)) catch ." % build(9000)], "null", "guardtry")
     cell("nest-def-walk", ["-c", "def g: %s|walk(.)|tojson|length; 30|g" % build(5000)], "null", "match")
     cell("nest-def-pathchain", ["-c", "def g: %s; 30|g" % (build(5000) + "|" + (".[0]" * 5000))], "null", "match")
-    cell("nest-print-in-try", ["-c", "try (%s) catch ." % build(31000)], "null", "guard")
+    cell("nest-print-in-try", ["-c", "try (%s) catch ." % build(31000)], "null", "match")
     cell("nest-recurse-5000", ["-c", build(5000) + "|[..]|length"], "null", "match")
     cell("nest-pipe-3000", ["-c", "1" + ("|.+1" * 3000)], "null", "match")
     cell("nest-pipe-5000", ["-c", "1" + ("|.+1" * 5000)], "null", "guard")

@@ -87,7 +87,9 @@
 // limit, 106 eq/cmp limit, 107 contains limit, 108 seg limit,
 // 109 merge limit, 110 paths_of limit, 111 walk limit, 112 paths
 // sdepth limit, 113 mod limit, 114 eval budget, 115 pipe depth,
-// 116 pipe limit, 117 print abort flag (set only by the print
+// 116 pipe limit, 120 print explicit-stack top frame base
+// (u64 max = empty; frames on scratch, muse 55286), 117 print
+// abort flag (set only by the print
 // depth guard so a pending eval error never truncates partial
 // output printing). Limits tier by stack_soft_bytes in
 // reset_value_arenas.
@@ -10236,37 +10238,63 @@ fn key_cmp_pairs(st: ptr, pa: u64, pb: u64) -> i32 {
 }
 
 fn value_depth_over(st: ptr, v: u64, depth: u64) -> i32 {
-    let t: u64 = 0; LOAD64_AT(t, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 0) * 8));
-    if t == 5 {
-        if depth >= st_get(st, 104) { return 1; };
-        let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
-        let count: u64 = 0; LOAD64_AT(count, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
-        let i: u64 = 0;
-        while i < count {
-            if value_depth_over(st, ld64(childs_buf(st), start + i), depth + 1) != 0 { return 1; };
-            i = i + 1;
-        }
-        return 0;
-    };
-    if t == 6 {
-        if depth >= st_get(st, 104) { return 1; };
-        let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
-        let count: u64 = 0; LOAD64_AT(count, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
-        let i: u64 = 0;
-        while i < count {
-            if value_depth_over(st, ld64(pairs_buf(st), (start + i) * 3 + 2), depth + 1) != 0 { return 1; };
-            i = i + 1;
-        }
-        return 0;
-    };
+    let limit: u64 = st_get(st, 104);
+    let rootbase: u64 = st_get(st, 17);
+    st_set(st, 121, 8388608);
+    let t0: u64 = node_get(st, v, 0);
+    if t0 != 5 && t0 != 6 { return 0; };
+    if depth >= limit { return 1; };
+    if rootbase + 4 > 8388608 { return 1; };
+    sd64(scratch_buf(st), rootbase, v);
+    sd64(scratch_buf(st), rootbase + 1, 0);
+    sd64(scratch_buf(st), rootbase + 2, depth);
+    sd64(scratch_buf(st), rootbase + 3, 8388608);
+    st_set(st, 17, rootbase + 4);
+    st_set(st, 121, rootbase);
+    while st_get(st, 121) != 8388608 {
+        let fb: u64 = st_get(st, 121);
+        let fv: u64 = scratch_get(st, fb);
+        let i: u64 = scratch_get(st, fb + 1);
+        let fdepth: u64 = scratch_get(st, fb + 2);
+        let t: u64 = node_get(st, fv, 0);
+        let start: u64 = node_get(st, fv, 1);
+        let count: u64 = node_get(st, fv, 2);
+        if i < count {
+            sd64(scratch_buf(st), fb + 1, i + 1);
+            let child: u64 = 0;
+            if t == 5 { child = ld64(childs_buf(st), start + i); };
+            if t == 6 { child = ld64(pairs_buf(st), (start + i) * 3 + 2); };
+            let ct: u64 = node_get(st, child, 0);
+            if ct == 5 || ct == 6 {
+                if fdepth + 1 >= limit {
+                    st_set(st, 17, rootbase);
+                    st_set(st, 121, 8388608);
+                    return 1;
+                };
+                let base: u64 = st_get(st, 17);
+                if base + 4 > 8388608 {
+                    st_set(st, 17, rootbase);
+                    st_set(st, 121, 8388608);
+                    return 1;
+                };
+                sd64(scratch_buf(st), base, child);
+                sd64(scratch_buf(st), base + 1, 0);
+                sd64(scratch_buf(st), base + 2, fdepth + 1);
+                sd64(scratch_buf(st), base + 3, fb);
+                st_set(st, 17, base + 4);
+                st_set(st, 121, base);
+            };
+        };
+        if i >= count {
+            st_set(st, 121, scratch_get(st, fb + 3));
+            st_set(st, 17, fb);
+        };
+    }
+    st_set(st, 17, rootbase);
     return 0;
 }
 
-fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
-    let t: u64 = 0; LOAD64_AT(t, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 0) * 8));
-    if depth == 0 { st_set(st, 117, 0); };
-    if depth >= st_get(st, 104) && (t == 5 || t == 6) { st_set(st, 117, 1); return runtime_err_msg(st, 64, 0, 0); };
-    let compact: u64 = st_get(st, 33) & 1;
+fn print_scalar(st: ptr, v: u64, t: u64) -> i32 {
     if t == 0 {
         out_byte(st, 110);
         out_byte(st, 117);
@@ -10304,9 +10332,9 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
             };
             return out_bytes(st, dst, n as u64);
         };
-        let aoff: u64 = 0; LOAD64_AT(aoff, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
-        let aend: u64 = 0; LOAD64_AT(aend, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
-        let src: u64 = 0; LOAD64_AT(src, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 3) * 8));
+        let aoff: u64 = node_get(st, v, 1);
+        let aend: u64 = node_get(st, v, 2);
+        let src: u64 = node_get(st, v, 3);
         let base: ptr = in_ptr(st);
         if src == 1 { base = ftext_ptr(st); };
         if src == 2 || src == 3 { base = strs_buf(st); };
@@ -10319,94 +10347,121 @@ fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
     if t == 4 {
         return print_escaped(st, node_get(st, v, 1), node_get(st, v, 2));
     };
-    if t == 5 {
-        let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
-        let count: u64 = 0; LOAD64_AT(count, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
-        out_byte(st, 91);
-        if count == 0 {
-            out_byte(st, 93);
-            return 0;
-        };
-        let i: u64 = 0;
-        while i < count {
+    return 0;
+}
+
+fn print_enter(st: ptr, v: u64, depth: u64) -> i32 {
+    let t: u64 = node_get(st, v, 0);
+    if t < 5 { return print_scalar(st, v, t); };
+    if depth >= st_get(st, 104) { st_set(st, 117, 1); return runtime_err_msg(st, 64, 0, 0); };
+    let start: u64 = node_get(st, v, 1);
+    let count: u64 = node_get(st, v, 2);
+    if t == 5 { out_byte(st, 91); };
+    if t == 6 { out_byte(st, 123); };
+    if count == 0 {
+        if t == 5 { out_byte(st, 93); };
+        if t == 6 { out_byte(st, 125); };
+        return 0;
+    };
+    let sorted: u64 = 0;
+    if t == 6 && st_get(st, 74) % 32 >= 16 { sorted = 1; };
+    let need: u64 = 8;
+    if sorted != 0 { need = 8 + count; };
+    let base: u64 = st_get(st, 17);
+    if base + need > 8388608 { st_set(st, 117, 1); return runtime_err_msg(st, 64, 0, 0); };
+    let prev: u64 = st_get(st, 120);
+    sd64(scratch_buf(st), base, v);
+    sd64(scratch_buf(st), base + 1, start);
+    sd64(scratch_buf(st), base + 2, count);
+    sd64(scratch_buf(st), base + 3, 0);
+    sd64(scratch_buf(st), base + 4, depth);
+    sd64(scratch_buf(st), base + 5, t);
+    sd64(scratch_buf(st), base + 6, sorted);
+    sd64(scratch_buf(st), base + 7, prev);
+    st_set(st, 17, base + need);
+    st_set(st, 120, base);
+    if sorted != 0 {
+        let smark: u64 = base + 8;
+        let si: u64 = 0;
+        while si < count {
+            sd64(scratch_buf(st), smark + si, si);
+            si = si + 1;
+        }
+        let sa: u64 = 1;
+        while sa < count {
+            let cur: u64 = scratch_get(st, smark + sa);
+            let sb: u64 = sa;
+            let moving: u64 = 1;
+            while sb > 0 && moving != 0 {
+                let prv: u64 = scratch_get(st, smark + sb - 1);
+                if key_cmp_pairs(st, start + prv, start + cur) <= 0 {
+                    moving = 0;
+                };
+                if moving != 0 {
+                    sd64(scratch_buf(st), smark + sb, prv);
+                    sb = sb - 1;
+                };
+            }
+            sd64(scratch_buf(st), smark + sb, cur);
+            sa = sa + 1;
+        }
+    };
+    return 0;
+}
+
+fn print_value(st: ptr, v: u64, depth: u64) -> i32 {
+    if depth == 0 { st_set(st, 117, 0); };
+    let rootbase: u64 = st_get(st, 17);
+    st_set(st, 120, 8388608);
+    print_enter(st, v, depth);
+    if st_get(st, 117) != 0 { st_set(st, 17, rootbase); st_set(st, 120, 8388608); return 0; };
+    let compact: u64 = st_get(st, 33) & 1;
+    while st_get(st, 120) != 8388608 {
+        let fb: u64 = st_get(st, 120);
+        let start: u64 = scratch_get(st, fb + 1);
+        let count: u64 = scratch_get(st, fb + 2);
+        let i: u64 = scratch_get(st, fb + 3);
+        let fdepth: u64 = scratch_get(st, fb + 4);
+        let t: u64 = scratch_get(st, fb + 5);
+        if i < count {
+            sd64(scratch_buf(st), fb + 3, i + 1);
             if i > 0 { out_byte(st, 44); };
             if compact == 0 {
                 out_byte(st, 10);
-                out_indent(st, depth + 1);
+                out_indent(st, fdepth + 1);
             };
-            print_value(st, ld64(childs_buf(st), start + i), depth + 1);
-            if st_get(st, 117) != 0 { return 0; };
-            i = i + 1;
-        }
-        if compact == 0 {
-            out_byte(st, 10);
-            out_indent(st, depth);
+            let child: u64 = 0;
+            if t == 5 {
+                child = ld64(childs_buf(st), start + i);
+            };
+            if t == 6 {
+                let pidx: u64 = i;
+                if scratch_get(st, fb + 6) != 0 { pidx = scratch_get(st, fb + 8 + i); };
+                let koff: u64 = ld64(pairs_buf(st), (start + pidx) * 3);
+                let klen: u64 = ld64(pairs_buf(st), (start + pidx) * 3 + 1);
+                print_escaped(st, koff, klen);
+                out_byte(st, 58);
+                if compact == 0 { out_byte(st, 32); };
+                child = ld64(pairs_buf(st), (start + pidx) * 3 + 2);
+            };
+            print_enter(st, child, fdepth + 1);
+            if st_get(st, 117) != 0 {
+                st_set(st, 17, rootbase);
+                st_set(st, 120, 8388608);
+                return 0;
+            };
         };
-        out_byte(st, 93);
-        return 0;
-    };
-    if t == 6 {
-        let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 1) * 8));
-        let count: u64 = 0; LOAD64_AT(count, OFFSET_PTR(OFFSET_PTR(st, 4096), (v * 4 + 2) * 8));
-        out_byte(st, 123);
-        if count == 0 {
-            out_byte(st, 125);
-            return 0;
-        };
-        let smark: u64 = 0; LOAD64_AT(smark, OFFSET_PTR(st, 17 * 8));
-        let sorted: u64 = 0;
-        if st_get(st, 74) % 32 >= 16 {
-            sorted = 1;
-            let si: u64 = 0;
-            while si < count {
-                scratch_push(st, si);
-                si = si + 1;
-            }
-            let sa: u64 = 1;
-            while sa < count {
-                let cur: u64 = scratch_get(st, smark + sa);
-                let sb: u64 = sa;
-                let moving: u64 = 1;
-                while sb > 0 && moving != 0 {
-                    let prev: u64 = scratch_get(st, smark + sb - 1);
-                    if key_cmp_pairs(st, start + prev, start + cur) <= 0 {
-                        moving = 0;
-                    };
-                    if moving != 0 {
-                        sd64(scratch_buf(st), smark + sb, prev);
-                        sb = sb - 1;
-                    };
-                }
-                sd64(scratch_buf(st), smark + sb, cur);
-                sa = sa + 1;
-            }
-        };
-        let i: u64 = 0;
-        while i < count {
-            if i > 0 { out_byte(st, 44); };
+        if i >= count {
             if compact == 0 {
                 out_byte(st, 10);
-                out_indent(st, depth + 1);
+                out_indent(st, fdepth);
             };
-            let pidx: u64 = i;
-            if sorted != 0 { pidx = scratch_get(st, smark + i); };
-            let koff: u64 = ld64(pairs_buf(st), (start + pidx) * 3);
-            let klen: u64 = ld64(pairs_buf(st), (start + pidx) * 3 + 1);
-            print_escaped(st, koff, klen);
-            out_byte(st, 58);
-            if compact == 0 { out_byte(st, 32); };
-            print_value(st, ld64(pairs_buf(st), (start + pidx) * 3 + 2), depth + 1);
-            if st_get(st, 117) != 0 { st_set(st, 17, smark); return 0; };
-            i = i + 1;
-        }
-        if compact == 0 {
-            out_byte(st, 10);
-            out_indent(st, depth);
+            if t == 5 { out_byte(st, 93); };
+            if t == 6 { out_byte(st, 125); };
+            st_set(st, 120, scratch_get(st, fb + 7));
+            st_set(st, 17, fb);
         };
-        out_byte(st, 125);
-        st_set(st, 17, smark);
-        return 0;
-    };
+    }
     return 0;
 }
 
@@ -10423,7 +10478,7 @@ fn reset_value_arenas(st: ptr) -> i32 {
     let sb: u64 = stack_soft_bytes();
     st_set(st, 103, sb / 1024);
     if sb >= 134217728 {
-        st_set(st, 104, 30000);
+        st_set(st, 104, 1000000);
         st_set(st, 105, 8000);
         st_set(st, 106, 8000);
         st_set(st, 107, 8000);
@@ -10438,7 +10493,7 @@ fn reset_value_arenas(st: ptr) -> i32 {
         st_set(st, 116, 4000);
     };
     if sb < 134217728 {
-        st_set(st, 104, 1200);
+        st_set(st, 104, 1000000);
         st_set(st, 105, 800);
         st_set(st, 106, 800);
         st_set(st, 107, 800);
