@@ -16,7 +16,7 @@ SHAPES={"obj_num":(obj_num,"length"),"obj_num_keys":(obj_num,"keys|length"),"obj
 def cpu_run(bp,data,q):
     p=subprocess.run(["perf","stat","-e","task-clock","--",bp,q],input=data.encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     m=re.search(rb"([\d,]+\.\d+)\s+msec\s+task-clock",p.stderr)
-    return float(m.group(1).replace(",",""))/1000.0, hashlib.sha256(p.stdout).hexdigest()[:12]
+    return float(m.group(1).decode().replace(",",""))/1000.0, hashlib.sha256(p.stdout).hexdigest()[:12]
 out=open(HERE+"/cpu-58116.jsonl","w")
 for name,(gen,q) in SHAPES.items():
     data=gen()
