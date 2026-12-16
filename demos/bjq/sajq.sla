@@ -3591,7 +3591,7 @@ fn scalar_cmp(st: ptr, x: u64, y: u64, tx: u64) -> i64 {
 // Stable bottom-up merge sort of pair indices 0..pc-1 by key span,
 // written into scratch idx_base (tmp_base is merge scratch). Left
 // run wins ties, matching obj_sorted_pair rank semantics.
-fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_base: u64) {
+fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_base: u64, cnt_base: u64) {
     // muse 57385 candidates 1+2+3 (pricing 57326): (1) inline access
     // via hoisted bases + LOAD64_AT/STORE64_AT with merge head caching,
     // replacing per-comparison ld64/scratch_get/sd64 calls; (2) prefix
@@ -3612,11 +3612,13 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
         t = t + 1;
     }
     let qi: u64 = 0;
+    let lmax: u64 = 0;
     while qi < pc {
         let qo: u64 = 0;
         let qn: u64 = 0;
         LOAD64_AT(qo, OFFSET_PTR(pb, ((ps + qi) * 3) * 8));
         LOAD64_AT(qn, OFFSET_PTR(pb, ((ps + qi) * 3 + 1) * 8));
+        if qn > lmax { lmax = qn; };
         let qk: ptr = OFFSET_PTR(tb, qo);
         let qp: u64 = 0;
         let qj: u64 = 0;
@@ -3629,6 +3631,117 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
         STORE64_AT(OFFSET_PTR(sb, (pfx_base + qi) * 8), qp);
         qi = qi + 1;
     }
+    // muse 57541 candidate 6 (pricing 57326): LSD byte radix sort.
+    // 257 buckets: bucket 0 = key ended at this position, bucket b+1 =
+    // byte value b, so a key that is a proper prefix sorts before its
+    // extensions and NUL bytes stay distinct from padding. Passes run
+    // from the last byte position to the first; every pass is a stable
+    // counting scatter, so equal keys keep input order. A pass whose
+    // keys all land in one bucket is the identity and skips its
+    // scatter (long shared prefixes cost one counting scan per byte,
+    // not a scatter). Bytes below position 8 come from the precomputed
+    // prefix word by shift; deeper bytes read the key span directly.
+    // muse 57643 v3 hybrid selection, cap re-ruled by muse 57742:
+    // radix only when pc >= 512 and the longest key is 17..24 bytes.
+    // Short keys (lmax <= 16) take the merge path below, whose
+    // prefix-u64 compare decides most short-key comparisons in one
+    // step. Keys longer than 24 bytes also take merge: the 57643
+    // cp-confirm showed shuffled long common prefixes make radix
+    // slower than merge, worsening monotonically with lmax
+    // (cp32-shuf 1.177, cp60-shuf 1.436), while merge cost does
+    // not grow with key length.
+    let use_radix: u64 = 0;
+    if pc >= 512 && lmax <= 24 && lmax > 16 { use_radix = 1; };
+    if use_radix != 0 {
+        let rsrc: u64 = idx_base;
+        let rdst: u64 = tmp_base;
+        let pos: u64 = lmax;
+        while pos > 0 {
+            pos = pos - 1;
+            let z: u64 = 0;
+            while z < 257 {
+                STORE64_AT(OFFSET_PTR(sb, (cnt_base + z) * 8), 0);
+                z = z + 1;
+            }
+            let firstbk: u64 = 0;
+            let multi: u64 = 0;
+            let i: u64 = 0;
+            while i < pc {
+                let pr: u64 = 0;
+                LOAD64_AT(pr, OFFSET_PTR(sb, (rsrc + i) * 8));
+                let ln: u64 = 0;
+                LOAD64_AT(ln, OFFSET_PTR(pb, ((ps + pr) * 3 + 1) * 8));
+                let bk: u64 = 0;
+                if pos < ln {
+                    if pos < 8 {
+                        let pw: u64 = 0;
+                        LOAD64_AT(pw, OFFSET_PTR(sb, (pfx_base + pr) * 8));
+                        bk = ((pw >> (56 - 8 * pos)) % 256) + 1;
+                    };
+                    if pos >= 8 {
+                        let off: u64 = 0;
+                        LOAD64_AT(off, OFFSET_PTR(pb, ((ps + pr) * 3) * 8));
+                        bk = AT_BYTE(OFFSET_PTR(tb, off), pos) + 1;
+                    };
+                };
+                if i == 0 { firstbk = bk; };
+                if bk != firstbk { multi = 1; };
+                let cv: u64 = 0;
+                LOAD64_AT(cv, OFFSET_PTR(sb, (cnt_base + bk) * 8));
+                STORE64_AT(OFFSET_PTR(sb, (cnt_base + bk) * 8), cv + 1);
+                i = i + 1;
+            }
+            if multi != 0 {
+                let run: u64 = 0;
+                let b2: u64 = 0;
+                while b2 < 257 {
+                    let cv2: u64 = 0;
+                    LOAD64_AT(cv2, OFFSET_PTR(sb, (cnt_base + b2) * 8));
+                    STORE64_AT(OFFSET_PTR(sb, (cnt_base + b2) * 8), run);
+                    run = run + cv2;
+                    b2 = b2 + 1;
+                }
+                let j: u64 = 0;
+                while j < pc {
+                    let pr2: u64 = 0;
+                    LOAD64_AT(pr2, OFFSET_PTR(sb, (rsrc + j) * 8));
+                    let ln2: u64 = 0;
+                    LOAD64_AT(ln2, OFFSET_PTR(pb, ((ps + pr2) * 3 + 1) * 8));
+                    let bk2: u64 = 0;
+                    if pos < ln2 {
+                        if pos < 8 {
+                            let pw2: u64 = 0;
+                            LOAD64_AT(pw2, OFFSET_PTR(sb, (pfx_base + pr2) * 8));
+                            bk2 = ((pw2 >> (56 - 8 * pos)) % 256) + 1;
+                        };
+                        if pos >= 8 {
+                            let off2: u64 = 0;
+                            LOAD64_AT(off2, OFFSET_PTR(pb, ((ps + pr2) * 3) * 8));
+                            bk2 = AT_BYTE(OFFSET_PTR(tb, off2), pos) + 1;
+                        };
+                    };
+                    let dp: u64 = 0;
+                    LOAD64_AT(dp, OFFSET_PTR(sb, (cnt_base + bk2) * 8));
+                    STORE64_AT(OFFSET_PTR(sb, (cnt_base + bk2) * 8), dp + 1);
+                    STORE64_AT(OFFSET_PTR(sb, (rdst + dp) * 8), pr2);
+                    j = j + 1;
+                }
+                let rsw: u64 = rsrc;
+                rsrc = rdst;
+                rdst = rsw;
+            };
+        }
+        if rsrc != idx_base {
+            let t3: u64 = 0;
+            while t3 < pc {
+                let v3: u64 = 0;
+                LOAD64_AT(v3, OFFSET_PTR(sb, (rsrc + t3) * 8));
+                STORE64_AT(OFFSET_PTR(sb, (idx_base + t3) * 8), v3);
+                t3 = t3 + 1;
+            }
+        };
+    };
+    if use_radix == 0 {
     let src: u64 = idx_base;
     let dst: u64 = tmp_base;
     let w: u64 = 1;
@@ -3734,6 +3847,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
             t2 = t2 + 1;
         }
     };
+    };
 }
 
 fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
@@ -3836,7 +3950,7 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
             let ys: u64 = node_get(st, fy, 1);
             if scratch_get(st, fb + 6) == 0 && scratch_get(st, fb + 7) == 0 && (xc != 0 || yc != 0) {
                 let base: u64 = st_get(st, 17);
-                let need: u64 = 3 * xc + 3 * yc;
+                let need: u64 = 3 * xc + 3 * yc + 514;
                 if base + need > 8388608 {
                     st_set(st, 17, rootbase);
                     st_set(st, 125, 8388608);
@@ -3844,12 +3958,12 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
                     return 0;
                 };
                 if xc != 0 {
-                    sort_pair_idx(st, xs, xc, base, base + xc, base + 2 * xc);
+                    sort_pair_idx(st, xs, xc, base, base + xc, base + 2 * xc, base + 3 * xc);
                     sd64(scratch_buf(st), fb + 6, base);
                 };
                 if yc != 0 {
-                    sort_pair_idx(st, ys, yc, base + 3 * xc, base + 3 * xc + yc, base + 3 * xc + 2 * yc);
-                    sd64(scratch_buf(st), fb + 7, base + 3 * xc);
+                    sort_pair_idx(st, ys, yc, base + 3 * xc + 257, base + 3 * xc + 257 + yc, base + 3 * xc + 257 + 2 * yc, base + 3 * xc + 257 + 3 * yc);
+                    sd64(scratch_buf(st), fb + 7, base + 3 * xc + 257);
                 };
                 st_set(st, 17, base + need);
             };
@@ -8985,14 +9099,14 @@ fn eval_keys(st: ptr, val: u64, outsel: u64, sorted: u64) -> i32 {
         // O(pc^2) insertion sort; tmp region is [smark+pc, smark+2pc),
         // prefix region [smark+2pc, smark+3pc) (muse 57385).
         let t: u64 = 0;
-        while t < 2 * pc {
+        while t < 2 * pc + 257 {
             if scratch_push(st, 0) == 0 {
                 st_set(st, 17, smark);
                 return 0;
             };
             t = t + 1;
         }
-        sort_pair_idx(st, ps, pc, smark, smark + pc, smark + 2 * pc);
+        sort_pair_idx(st, ps, pc, smark, smark + pc, smark + 2 * pc, smark + 3 * pc);
     };
     let mark2: u64 = list_len(st, 2);
     let j: u64 = 0;
