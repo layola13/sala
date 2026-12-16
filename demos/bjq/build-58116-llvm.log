@@ -1,0 +1,16 @@
+Sla Compiler: Successfully compiled sajq.sla to sajq.sa.
+note[SA-PLUGIN]: 'sa sla build' is deprecated: language frontends are dispatched by file extension, so run the host verb directly (e.g. 'sa build <file.sla>'). The 'sa sla' form keeps working during the transition.
+fn-size-guard: info: function 'sla__builtin_call' has 2957 instructions (limit 2000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: warning: function 'sla__parse_term_atom' has 5268 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: info: function 'sla__eval_seg' has 2820 instructions (limit 2000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: info: function 'sla__contains_rec' has 2205 instructions (limit 2000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: warning: function 'sla__paths_seg' has 4931 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: info: function 'sla__mod_rec' has 2545 instructions (limit 2000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: warning: function 'sla__eval_rec' has 3523 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+fn-size-guard: warning: function 'sla__sajq_run' has 3951 instructions (limit 3000; effective thresholds info=2000/warn=3000/error=10000); split the function into smaller units, or replace mechanical repetition with a loop or a shared helper
+In file included from platform.c:750:
+rx_engine.c: In function ‘rx_parse_escape’:
+rx_engine.c:438:31: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+  438 |         } else if (ncp >= 'A' && ncp <= 'Z' || ncp >= 'a' && ncp <= 'z') {
+      |                    ~~~~~~~~~~~^~~~~~~~~~~~~
+LLVM_RC=0

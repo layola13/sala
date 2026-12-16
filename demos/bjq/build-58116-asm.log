@@ -1,0 +1,8 @@
+Sla Compiler: Successfully compiled sajq.sla to sajq.sa.
+note[SA-PLUGIN]: 'sa sla build' is deprecated: language frontends are dispatched by file extension, so run the host verb directly (e.g. 'sa build <file.sla>'). The 'sa sla' form keeps working during the transition.
+In file included from platform.c:750:
+rx_engine.c: In function ‘rx_parse_escape’:
+rx_engine.c:438:31: warning: suggest parentheses around ‘&&’ within ‘||’ [-Wparentheses]
+  438 |         } else if (ncp >= 'A' && ncp <= 'Z' || ncp >= 'a' && ncp <= 'z') {
+      |                    ~~~~~~~~~~~^~~~~~~~~~~~~
+ASM_RC=0

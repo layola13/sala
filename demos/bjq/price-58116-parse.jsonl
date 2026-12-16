@@ -1,0 +1,11 @@
+{"shape": "obj_num", "q": "length", "bytes": 1588891, "eq": true, "min": {"asm": 0.6003, "llvm": 0.1052, "bjq": 0.104}, "med": {"asm": 0.9161, "llvm": 0.1934, "bjq": 0.179}, "asm_llvm": 5.71, "asm_bjq": 5.77}
+{"shape": "obj_num", "q": "keys|length", "bytes": 1588891, "eq": true, "min": {"asm": 1.3998, "llvm": 0.2935, "bjq": 0.4017}, "med": {"asm": 1.8798, "llvm": 0.3116, "bjq": 0.4909}, "asm_llvm": 4.77, "asm_bjq": 3.48}
+{"shape": "obj_str", "q": "length", "bytes": 2000001, "eq": true, "min": {"asm": 0.4999, "llvm": 0.1037, "bjq": 0.1111}, "med": {"asm": 0.6078, "llvm": 0.1836, "bjq": 0.2869}, "asm_llvm": 4.82, "asm_bjq": 4.5}
+{"shape": "obj_str", "q": "keys|length", "bytes": 2000001, "eq": true, "min": {"asm": 1.3947, "llvm": 0.2963, "bjq": 0.5011}, "med": {"asm": 1.6006, "llvm": 0.5954, "bjq": 0.5091}, "asm_llvm": 4.71, "asm_bjq": 2.78}
+{"shape": "arr_num", "q": "length", "bytes": 588891, "eq": true, "min": {"asm": 0.1165, "llvm": 0.0198, "bjq": 0.0073}, "med": {"asm": 0.204, "llvm": 0.086, "bjq": 0.0082}, "asm_llvm": 5.88, "asm_bjq": 15.96}
+{"shape": "arr_str", "q": "length", "bytes": 1000001, "eq": true, "min": {"asm": 0.2076, "llvm": 0.0274, "bjq": 0.0102}, "med": {"asm": 0.3141, "llvm": 0.0919, "bjq": 0.0179}, "asm_llvm": 7.58, "asm_bjq": 20.35}
+{"shape": "arr_obj", "q": "length", "bytes": 1727781, "eq": true, "min": {"asm": 0.7902, "llvm": 0.1049, "bjq": 0.0918}, "med": {"asm": 0.9848, "llvm": 0.1835, "bjq": 0.1987}, "asm_llvm": 7.53, "asm_bjq": 8.61}
+{"shape": "arr_nested", "q": "length", "bytes": 633331, "eq": true, "min": {"asm": 0.2065, "llvm": 0.0109, "bjq": 0.01}, "med": {"asm": 0.2985, "llvm": 0.0792, "bjq": 0.0804}, "asm_llvm": 18.94, "asm_bjq": 20.65}
+{"shape": "esc_str", "q": "length", "bytes": 950001, "eq": true, "min": {"asm": 0.1984, "llvm": 0.011, "bjq": 0.0879}, "med": {"asm": 0.2858, "llvm": 0.0228, "bjq": 0.1}, "asm_llvm": 18.04, "asm_bjq": 2.26}
+{"shape": "ws_obj", "q": "length", "bytes": 1038892, "eq": true, "min": {"asm": 0.3267, "llvm": 0.0986, "bjq": 0.0209}, "med": {"asm": 0.4967, "llvm": 0.1055, "bjq": 0.1018}, "asm_llvm": 3.31, "asm_bjq": 15.63}
+{"shape": "ws_obj", "q": "keys|length", "bytes": 1038892, "eq": true, "min": {"asm": 0.5187, "llvm": 0.091, "bjq": 0.101}, "med": {"asm": 0.6922, "llvm": 0.1981, "bjq": 0.202}, "asm_llvm": 5.7, "asm_bjq": 5.14}
