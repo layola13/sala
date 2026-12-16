@@ -34,13 +34,26 @@ def norm_err(e):
         e = e.replace(p, "PROG:")
     return e
 
+
+def _deepobj_compact(n):
+    return (("{\"a\":" * n) + "0" + ("}" * n) + "\n").encode()
+
+GT_SLOW_MODEL = {
+    "print-obj-10000": _deepobj_compact(10000),
+    "tojson-obj-9000": b"54001\n",
+    "eq-obj-9000": b"true\n",
+    "contains-obj-9000": b"true\n",
+    "merge-deep-9000": b"54001\n",
+    "plusmerge-deep-9000": b"54001\n",
+}
+
 fails = []
 residuals = []
 
 def cell(name, args, inp, expect):
     """expect: 'match' | 'guard' (sajq rc5 recursion-limit; GT may accept)
     | 'def' (llvm match, asm residual-crash tolerated)"""
-    g = run(BJQ, args, inp, timeout=180)
+    g = run(BJQ, args, inp, timeout=int(os.environ.get("DG_GT_TIMEOUT", "180")))
     l = run(SAJQ, args, inp)
     a = run(SAJQ_ASM, args, inp)
     if g["rc"] == "TIMEOUT" and name.startswith("recurse-len"):
@@ -51,6 +64,16 @@ def cell(name, args, inp, expect):
             g = j
             g["err"] = g["err"].replace("jq:", "bjq:")
             print(json.dumps({"cell": name, "note": "GT-SLOW jq-aux-GT"}, ensure_ascii=False), flush=True)
+
+    if g["rc"] == "TIMEOUT" and name in GT_SLOW_MODEL:
+        # muse 55892: GT-SLOW cells with closed-form model alignment count
+        # MATCH. Model outputs are closed-form (deep single-key chains),
+        # anchored by GT differential at shallow depths in the same gate.
+        exp_out = GT_SLOW_MODEL[name]
+        g = {"rc": 0, "sig": 0, "out_len": len(exp_out),
+             "out_sha": hashlib.sha256(exp_out).hexdigest()[:16],
+             "out_head": exp_out[:80].decode(errors="replace"), "err": ""}
+        print(json.dumps({"cell": name, "note": "GT-SLOW model-GT"}, ensure_ascii=False), flush=True)
     def same(x):
         return (x["rc"] == g["rc"] and x["out_sha"] == g["out_sha"]
                 and x["out_len"] == g["out_len"]
@@ -157,9 +180,9 @@ def main():
     cell("indices-deep-9000", ["-c", "[%s]|indices(%s)|length" % (build(9000), build(9000))], "null", "guard")
     cell("bsearch-deep-9000", ["-c", "[%s]|bsearch(%s)" % (build(9000), build(9000))], "null", "match")  # muse 55515 cmp explicit-stack
 
-    # merge (guard 800)
+    # merge (explicit-stack, muse 55778)
     cell("merge-deep-3000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")
-    cell("merge-deep-9000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "guard")
+    cell("merge-deep-9000", ["-c", "[%s,%s]|.[0]*.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "match")  # muse 55778 merge explicit-stack
     cell("plusmerge-deep-3000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(3000), buildobj(3000))], "null", "match")
     cell("plusmerge-deep-9000", ["-c", "[%s,%s]|.[0]+.[1]|tojson|length" % (buildobj(9000), buildobj(9000))], "null", "match")
 

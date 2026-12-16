@@ -3986,78 +3986,137 @@ fn bool_node(st: ptr, b: i32) -> u64 {
 // accumulate on the scratch stack as (koff, klen, val) triples.
 fn merge_obj(st: ptr, x: u64, y: u64, deep: i32) -> u64 {
     if st_get(st, 34) != 0 { return 0; };
-    if st_get(st, 100) >= st_get(st, 109) { runtime_err_msg(st, 64, 0, 0); return 0; };
-    st_set(st, 100, st_get(st, 100) + 1);
-    let r: u64 = merge_obj_rec(st, x, y, deep);
-    st_set(st, 100, st_get(st, 100) - 1);
-    return r;
-}
-
-fn merge_obj_rec(st: ptr, x: u64, y: u64, deep: i32) -> u64 {
-    let mark: u64 = 0; LOAD64_AT(mark, OFFSET_PTR(st, 17 * 8));
-    let xs: u64 = 0; LOAD64_AT(xs, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 1) * 8));
-    let xc: u64 = 0; LOAD64_AT(xc, OFFSET_PTR(OFFSET_PTR(st, 4096), (x * 4 + 2) * 8));
-    let ys: u64 = 0; LOAD64_AT(ys, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 1) * 8));
-    let yc: u64 = 0; LOAD64_AT(yc, OFFSET_PTR(OFFSET_PTR(st, 4096), (y * 4 + 2) * 8));
-    let i: u64 = 0;
-    while i < xc {
-        scratch_push(st, ld64(pairs_buf(st), (xs + i) * 3));
-        scratch_push(st, ld64(pairs_buf(st), (xs + i) * 3 + 1));
-        scratch_push(st, ld64(pairs_buf(st), (xs + i) * 3 + 2));
-        i = i + 1;
-    }
-    let count: u64 = xc;
-    let j: u64 = 0;
-    while j < yc {
-        let ykoff: u64 = ld64(pairs_buf(st), (ys + j) * 3);
-        let yklen: u64 = ld64(pairs_buf(st), (ys + j) * 3 + 1);
-        let yv: u64 = ld64(pairs_buf(st), (ys + j) * 3 + 2);
-        let found: i32 = 0;
-        let fidx: u64 = 0;
-        let k: u64 = 0;
-        while k < count {
-            if scratch_get(st, mark + k * 3 + 1) == yklen {
-                if bytes_eq(OFFSET_PTR(strs_buf(st), scratch_get(st, mark + k * 3)), OFFSET_PTR(strs_buf(st), ykoff), yklen) != 0 {
-                    found = 1;
-                    fidx = k;
+    let deep64: u64 = 0;
+    if deep != 0 { deep64 = 1; };
+    let rootbase: u64 = st_get(st, 17);
+    if rootbase + 12 > 8388608 { runtime_err_msg(st, 64, 0, 0); return 0; };
+    sd64(scratch_buf(st), rootbase, x);
+    sd64(scratch_buf(st), rootbase + 1, y);
+    sd64(scratch_buf(st), rootbase + 2, rootbase + 12);
+    sd64(scratch_buf(st), rootbase + 3, 0);
+    sd64(scratch_buf(st), rootbase + 4, 0);
+    sd64(scratch_buf(st), rootbase + 5, 8388608);
+    sd64(scratch_buf(st), rootbase + 6, 0);
+    sd64(scratch_buf(st), rootbase + 7, 0);
+    sd64(scratch_buf(st), rootbase + 8, 0);
+    sd64(scratch_buf(st), rootbase + 9, deep64);
+    st_set(st, 17, rootbase + 12);
+    let cur: u64 = rootbase;
+    while cur != 8388608 {
+        let fx: u64 = scratch_get(st, cur);
+        let fy: u64 = scratch_get(st, cur + 1);
+        let mark: u64 = scratch_get(st, cur + 2);
+        let fdepth: u64 = scratch_get(st, cur + 7);
+        let phase: u64 = scratch_get(st, cur + 8);
+        let fdeep: u64 = scratch_get(st, cur + 9);
+        let xs: u64 = node_get(st, fx, 1);
+        let xc: u64 = node_get(st, fx, 2);
+        let ys: u64 = node_get(st, fy, 1);
+        let yc: u64 = node_get(st, fy, 2);
+        if phase == 0 {
+            if fdepth >= st_get(st, 126) {
+                st_set(st, 17, rootbase);
+                runtime_err_msg(st, 64, 0, 0);
+                return 0;
+            };
+            st_set(st, 17, mark);
+            let i: u64 = 0;
+            while i < xc {
+                scratch_push(st, ld64(pairs_buf(st), (xs + i) * 3));
+                scratch_push(st, ld64(pairs_buf(st), (xs + i) * 3 + 1));
+                scratch_push(st, ld64(pairs_buf(st), (xs + i) * 3 + 2));
+                i = i + 1;
+            }
+            sd64(scratch_buf(st), cur + 3, xc);
+            sd64(scratch_buf(st), cur + 8, 1);
+        };
+        if phase == 1 {
+            let count: u64 = scratch_get(st, cur + 3);
+            let j: u64 = scratch_get(st, cur + 4);
+            if j < yc {
+                let ykoff: u64 = ld64(pairs_buf(st), (ys + j) * 3);
+                let yklen: u64 = ld64(pairs_buf(st), (ys + j) * 3 + 1);
+                let yv: u64 = ld64(pairs_buf(st), (ys + j) * 3 + 2);
+                let found: i32 = 0;
+                let fidx: u64 = 0;
+                let k: u64 = 0;
+                while k < count {
+                    if scratch_get(st, mark + k * 3 + 1) == yklen {
+                        if bytes_eq(OFFSET_PTR(strs_buf(st), scratch_get(st, mark + k * 3)), OFFSET_PTR(strs_buf(st), ykoff), yklen) != 0 {
+                            found = 1;
+                            fidx = k;
+                        };
+                    };
+                    k = k + 1;
+                }
+                sd64(scratch_buf(st), cur + 4, j + 1);
+                if found != 0 && fdeep != 0 {
+                    let xv: u64 = scratch_get(st, mark + fidx * 3 + 2);
+                    if node_get(st, xv, 0) == 6 && node_get(st, yv, 0) == 6 {
+                        let base: u64 = st_get(st, 17);
+                        if base + 12 > 8388608 {
+                            st_set(st, 17, rootbase);
+                            runtime_err_msg(st, 64, 0, 0);
+                            return 0;
+                        };
+                        sd64(scratch_buf(st), base, xv);
+                        sd64(scratch_buf(st), base + 1, yv);
+                        sd64(scratch_buf(st), base + 2, base + 12);
+                        sd64(scratch_buf(st), base + 3, 0);
+                        sd64(scratch_buf(st), base + 4, 0);
+                        sd64(scratch_buf(st), base + 5, cur);
+                        sd64(scratch_buf(st), base + 6, fidx);
+                        sd64(scratch_buf(st), base + 7, fdepth + 1);
+                        sd64(scratch_buf(st), base + 8, 0);
+                        sd64(scratch_buf(st), base + 9, 1);
+                        st_set(st, 17, base + 12);
+                        cur = base;
+                    };
+                    if node_get(st, xv, 0) != 6 || node_get(st, yv, 0) != 6 {
+                        sd64(scratch_buf(st), mark + fidx * 3 + 2, yv);
+                    };
+                };
+                if found != 0 && fdeep == 0 {
+                    sd64(scratch_buf(st), mark + fidx * 3 + 2, yv);
+                };
+                if found == 0 {
+                    scratch_push(st, ykoff);
+                    scratch_push(st, yklen);
+                    scratch_push(st, yv);
+                    sd64(scratch_buf(st), cur + 3, count + 1);
                 };
             };
-            k = k + 1;
-        }
-        if found != 0 {
-            let nv: u64 = yv;
-            if deep != 0 {
-                let xv: u64 = scratch_get(st, mark + fidx * 3 + 2);
-                if node_get(st, xv, 0) == 6 && node_get(st, yv, 0) == 6 {
-                    nv = merge_obj(st, xv, yv, 1);
+            if j >= yc {
+                let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 11 * 8));
+                if start + count > 8388608 {
+                    st_set(st, 17, rootbase);
+                    runtime_err(st);
+                    return st_get(st, 35);
                 };
+                let m: u64 = 0;
+                while m < count {
+                    sd64(pairs_buf(st), (start + m) * 3, scratch_get(st, mark + m * 3));
+                    sd64(pairs_buf(st), (start + m) * 3 + 1, scratch_get(st, mark + m * 3 + 1));
+                    sd64(pairs_buf(st), (start + m) * 3 + 2, scratch_get(st, mark + m * 3 + 2));
+                    m = m + 1;
+                }
+                st_set(st, 11, start + count);
+                let node: u64 = node_new(st, 6, start, count, 0);
+                let parent: u64 = scratch_get(st, cur + 5);
+                if parent == 8388608 {
+                    st_set(st, 17, rootbase);
+                    return node;
+                };
+                let pmark: u64 = scratch_get(st, parent + 2);
+                let widx: u64 = scratch_get(st, cur + 6);
+                sd64(scratch_buf(st), pmark + widx * 3 + 2, node);
+                st_set(st, 17, cur);
+                cur = parent;
             };
-            sd64(scratch_buf(st), mark + fidx * 3 + 2, nv);
         };
-        if found == 0 {
-            scratch_push(st, ykoff);
-            scratch_push(st, yklen);
-            scratch_push(st, yv);
-            count = count + 1;
-        };
-        j = j + 1;
     }
-    let start: u64 = 0; LOAD64_AT(start, OFFSET_PTR(st, 11 * 8));
-    if start + count > 8388608 {
-        st_set(st, 17, mark);
-        runtime_err(st);
-        return st_get(st, 35);
-    };
-    let m: u64 = 0;
-    while m < count {
-        sd64(pairs_buf(st), (start + m) * 3, scratch_get(st, mark + m * 3));
-        sd64(pairs_buf(st), (start + m) * 3 + 1, scratch_get(st, mark + m * 3 + 1));
-        sd64(pairs_buf(st), (start + m) * 3 + 2, scratch_get(st, mark + m * 3 + 2));
-        m = m + 1;
-    }
-    st_set(st, 11, start + count);
-    st_set(st, 17, mark);
-    return node_new(st, 6, start, count, 0);
+    st_set(st, 17, rootbase);
+    return 0;
 }
 
 // String split for / : empty separator splits into UTF-8 characters;
