@@ -208,10 +208,12 @@ def main():
         cell("pathchain-%d" % n, ["-c", build(n) + "|" + (".[0]" * n)], "null", "guard")
     cell("pathchain-try-9000", ["-c", "try (%s) catch ." % (build(9000) + "|" + (".[0]" * 9000))], "null", "guardtry")
 
-    # update path mod_rec (guard 800)
+    # update path mod_rec + paths_seg (explicit-stack, muse 55930;
+    # comp-stack bound 100000 comps)
     cell("update-path-3000", ["-c", build(3000) + "|(" + (".[0]" * 3000) + ") |= 1|tojson|length"], "null", "match")
     cell("update-v9000-p900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") |= 1|tojson|length"], "null", "match")
-    cell("update-path-4000", ["-c", build(5000) + "|(" + (".[0]" * 4000) + ") |= 1|tojson|length"], "null", "guard")
+    cell("update-path-4000", ["-c", build(5000) + "|(" + (".[0]" * 4000) + ") |= 1|tojson|length"], "null", "match")  # muse 55930 mod_rec explicit-stack
+    cell("update-path-9000", ["-c", build(9000) + "|(" + (".[0]" * 9000) + ") |= 1|tojson|length"], "null", "match")  # muse 55930 paths_seg explicit-stack
     cell("assign-v9000-p900", ["-c", build(9000) + "|(" + (".[0]" * 900) + ") = 1|tojson|length"], "null", "match")
 
     # def boundary (GT 4096): llvm match; asm residual tolerated
