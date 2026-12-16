@@ -8892,23 +8892,17 @@ fn eval_keys(st: ptr, val: u64, outsel: u64, sorted: u64) -> i32 {
         i = i + 1;
     }
     if sorted != 0 {
-        let a: u64 = 1;
-        while a < pc {
-            let cur: u64 = scratch_get(st, smark + a);
-            let b: u64 = a;
-            let moving: i32 = 1;
-            while b > 0 && moving != 0 {
-                let prev: u64 = scratch_get(st, smark + b - 1);
-                let c: i64 = str_cmp_span(st, ld64(pairs_buf(st), (ps + prev) * 3), ld64(pairs_buf(st), (ps + prev) * 3 + 1), ld64(pairs_buf(st), (ps + cur) * 3), ld64(pairs_buf(st), (ps + cur) * 3 + 1));
-                if c <= 0 { moving = 0; };
-                if c > 0 {
-                    sd64(scratch_buf(st), smark + b, prev);
-                    b = b - 1;
-                };
-            }
-            sd64(scratch_buf(st), smark + b, cur);
-            a = a + 1;
+        // muse 57215: stable merge sort (sort_pair_idx) replaces the
+        // O(pc^2) insertion sort; tmp region is [smark+pc, smark+2pc).
+        let t: u64 = 0;
+        while t < pc {
+            if scratch_push(st, 0) == 0 {
+                st_set(st, 17, smark);
+                return 0;
+            };
+            t = t + 1;
         }
+        sort_pair_idx(st, ps, pc, smark, smark + pc);
     };
     let mark2: u64 = list_len(st, 2);
     let j: u64 = 0;
