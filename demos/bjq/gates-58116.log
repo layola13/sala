@@ -1,0 +1,185 @@
+  File "/media/vdb/xiaohuoji-work/sci-sajq-53354/demos/bjq/probes-58116.py", line 24
+    ("str_run_boundary",'"'+"a"*31+r'\n"+"b"*40+'"',"length"),
+                                                           ^
+SyntaxError: unterminated string literal (detected at line 24)
+P58116_RC=1
+Traceback (most recent call last):
+  File "/media/vdb/xiaohuoji-work/sci-sajq-53354/demos/bjq/verify.py", line 162, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/media/vdb/xiaohuoji-work/sci-sajq-53354/demos/bjq/verify.py", line 132, in main
+    rc_b, out_b, _ = run(BJQ, flags, filt, data)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/media/vdb/xiaohuoji-work/sci-sajq-53354/demos/bjq/verify.py", line 119, in run
+    p = subprocess.run([str(cmd)] + flags + [filt], input=data,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 548, in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1026, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+  File "/usr/lib/python3.12/subprocess.py", line 1955, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: 'bjq'
+VERIFY_RC=1
+PROBES58028 total=20 fails=0
+P58028_RC=0
+TOTAL 68 FAILS 0
+P57643_RC=0
+PROBES57643B total=31 fails=0
+PB_RC=0
+TOTAL 78 FAILS 0
+P57541_RC=0
+TOTAL 162 FAILS 0
+P57385_RC=0
+ok empty-obj llvm rc=0 outlen=3
+ok empty-obj asm rc=0 outlen=3
+ok empty-obj old-llvm rc=0 outlen=3
+ok empty-obj old-asm rc=0 outlen=3
+ok one-key llvm rc=0 outlen=10
+ok one-key asm rc=0 outlen=10
+ok one-key old-llvm rc=0 outlen=10
+ok one-key old-asm rc=0 outlen=10
+ok two-keys-rev llvm rc=0 outlen=17
+ok two-keys-rev asm rc=0 outlen=17
+ok two-keys-rev old-llvm rc=0 outlen=17
+ok two-keys-rev old-asm rc=0 outlen=17
+ok case-order llvm rc=0 outlen=45
+ok case-order asm rc=0 outlen=45
+ok case-order old-llvm rc=0 outlen=45
+ok case-order old-asm rc=0 outlen=45
+ok prefix-keys llvm rc=0 outlen=43
+ok prefix-keys asm rc=0 outlen=43
+ok prefix-keys old-llvm rc=0 outlen=43
+ok prefix-keys old-asm rc=0 outlen=43
+ok empty-key llvm rc=0 outlen=16
+ok empty-key asm rc=0 outlen=16
+ok empty-key old-llvm rc=0 outlen=16
+ok empty-key old-asm rc=0 outlen=16
+ok numeric-str-keys llvm rc=0 outlen=443
+ok numeric-str-keys asm rc=0 outlen=443
+ok numeric-str-keys old-llvm rc=0 outlen=443
+ok numeric-str-keys old-asm rc=0 outlen=443
+ok unicode-keys llvm rc=0 outlen=49
+ok unicode-keys asm rc=0 outlen=49
+ok unicode-keys old-llvm rc=0 outlen=49
+ok unicode-keys old-asm rc=0 outlen=49
+ok escape-keys-raw llvm rc=0 outlen=25
+ok escape-keys-raw asm rc=0 outlen=25
+ok escape-keys-raw old-llvm rc=0 outlen=25
+ok escape-keys-raw old-asm rc=0 outlen=25
+ok dup-keys-raw llvm rc=0 outlen=17
+ok dup-keys-raw asm rc=0 outlen=17
+ok dup-keys-raw old-llvm rc=0 outlen=17
+ok dup-keys-raw old-asm rc=0 outlen=17
+ok dup-keys-val llvm rc=0 outlen=2
+ok dup-keys-val asm rc=0 outlen=2
+ok dup-keys-val old-llvm rc=0 outlen=2
+ok dup-keys-val old-asm rc=0 outlen=2
+ok long-prefix llvm rc=0 outlen=4153
+ok long-prefix asm rc=0 outlen=4153
+ok long-prefix old-llvm rc=0 outlen=4153
+ok long-prefix old-asm rc=0 outlen=4153
+ok keys-unsorted llvm rc=0 outlen=24
+ok keys-unsorted asm rc=0 outlen=24
+ok keys-unsorted old-llvm rc=0 outlen=24
+ok keys-unsorted old-asm rc=0 outlen=24
+ok keys-eq-sorted-unsorted llvm rc=0 outlen=5
+ok keys-eq-sorted-unsorted asm rc=0 outlen=5
+ok keys-eq-sorted-unsorted old-llvm rc=0 outlen=5
+ok keys-eq-sorted-unsorted old-asm rc=0 outlen=5
+ok keys-sorted-idem llvm rc=0 outlen=6
+ok keys-sorted-idem asm rc=0 outlen=6
+ok keys-sorted-idem old-llvm rc=0 outlen=6
+ok keys-sorted-idem old-asm rc=0 outlen=6
+ok nested-keys llvm rc=0 outlen=55
+ok nested-keys asm rc=0 outlen=55
+ok nested-keys old-llvm rc=0 outlen=55
+ok nested-keys old-asm rc=0 outlen=55
+ok keys-of-keys llvm rc=0 outlen=13
+ok keys-of-keys asm rc=0 outlen=13
+ok keys-of-keys old-llvm rc=0 outlen=13
+ok keys-of-keys old-asm rc=0 outlen=13
+ok to-entries-keys llvm rc=0 outlen=17
+ok to-entries-keys asm rc=0 outlen=17
+ok to-entries-keys old-llvm rc=0 outlen=17
+ok to-entries-keys old-asm rc=0 outlen=17
+ok with-entries-keys llvm rc=3 outlen=0
+ok with-entries-keys asm rc=3 outlen=0
+ok with-entries-keys old-llvm rc=3 outlen=0
+ok with-entries-keys old-asm rc=3 outlen=0
+ok obj-construct-keys llvm rc=0 outlen=17
+ok obj-construct-keys asm rc=0 outlen=17
+ok obj-construct-keys old-llvm rc=0 outlen=17
+ok obj-construct-keys old-asm rc=0 outlen=17
+ok sort-keys-metamorphic llvm rc=0 outlen=5
+ok sort-keys-metamorphic asm rc=0 outlen=5
+ok sort-keys-metamorphic old-llvm rc=0 outlen=5
+ok sort-keys-metamorphic old-asm rc=0 outlen=5
+ok arr-keys llvm rc=0 outlen=18
+ok arr-keys asm rc=0 outlen=18
+ok arr-keys old-llvm rc=0 outlen=18
+ok arr-keys old-asm rc=0 outlen=18
+ok arr-keys-empty llvm rc=0 outlen=3
+ok arr-keys-empty asm rc=0 outlen=3
+ok arr-keys-empty old-llvm rc=0 outlen=3
+ok arr-keys-empty old-asm rc=0 outlen=3
+ok arr-keys-unsorted llvm rc=0 outlen=13
+ok arr-keys-unsorted asm rc=0 outlen=13
+ok arr-keys-unsorted old-llvm rc=0 outlen=13
+ok arr-keys-unsorted old-asm rc=0 outlen=13
+ok keys-null llvm rc=5 outlen=0
+ok keys-null asm rc=5 outlen=0
+ok keys-null old-llvm rc=5 outlen=0
+ok keys-null old-asm rc=5 outlen=0
+ok keys-string llvm rc=5 outlen=0
+ok keys-string asm rc=5 outlen=0
+ok keys-string old-llvm rc=5 outlen=0
+ok keys-string old-asm rc=5 outlen=0
+ok keys-number llvm rc=5 outlen=0
+ok keys-number asm rc=5 outlen=0
+ok keys-number old-llvm rc=5 outlen=0
+ok keys-number old-asm rc=5 outlen=0
+ok keys-bool llvm rc=5 outlen=0
+ok keys-bool asm rc=5 outlen=0
+ok keys-bool old-llvm rc=5 outlen=0
+ok keys-bool old-asm rc=5 outlen=0
+ok keysuns-null llvm rc=5 outlen=0
+ok keysuns-null asm rc=5 outlen=0
+ok keysuns-null old-llvm rc=5 outlen=0
+ok keysuns-null old-asm rc=5 outlen=0
+ok big-numorder-500 llvm rc=0 outlen=4893
+ok big-numorder-500 asm rc=0 outlen=4893
+ok big-numorder-500 old-llvm rc=0 outlen=4893
+ok big-numorder-500 old-asm rc=0 outlen=4893
+ok big-numorder-500-sha llvm rc=0 outlen=4394
+ok big-numorder-500-sha asm rc=0 outlen=4394
+ok big-numorder-500-sha old-llvm rc=0 outlen=4394
+ok big-numorder-500-sha old-asm rc=0 outlen=4394
+ok big-lexrev-500 llvm rc=0 outlen=4893
+ok big-lexrev-500 asm rc=0 outlen=4893
+ok big-lexrev-500 old-llvm rc=0 outlen=4893
+ok big-lexrev-500 old-asm rc=0 outlen=4893
+ok big-len-500 llvm rc=0 outlen=4
+ok big-len-500 asm rc=0 outlen=4
+ok big-len-500 old-llvm rc=0 outlen=4
+ok big-len-500 old-asm rc=0 outlen=4
+ok big-numorder-3000 llvm rc=0 outlen=31893
+ok big-numorder-3000 asm rc=0 outlen=31893
+ok big-numorder-3000 old-llvm rc=0 outlen=31893
+ok big-numorder-3000 old-asm rc=0 outlen=31893
+ok big-numorder-3000-sha llvm rc=0 outlen=28894
+ok big-numorder-3000-sha asm rc=0 outlen=28894
+ok big-numorder-3000-sha old-llvm rc=0 outlen=28894
+ok big-numorder-3000-sha old-asm rc=0 outlen=28894
+ok big-lexrev-3000 llvm rc=0 outlen=31893
+ok big-lexrev-3000 asm rc=0 outlen=31893
+ok big-lexrev-3000 old-llvm rc=0 outlen=31893
+ok big-lexrev-3000 old-asm rc=0 outlen=31893
+ok big-len-3000 llvm rc=0 outlen=5
+ok big-len-3000 asm rc=0 outlen=5
+ok big-len-3000 old-llvm rc=0 outlen=5
+ok big-len-3000 old-asm rc=0 outlen=5
+KEYS_PROBE_DONE cells=37 fails=0
+KEYS_RC=0
+GATESDONE
