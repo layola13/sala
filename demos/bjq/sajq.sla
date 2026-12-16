@@ -3650,9 +3650,40 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
     // slower than merge, worsening monotonically with lmax
     // (cp32-shuf 1.177, cp60-shuf 1.436), while merge cost does
     // not grow with key length.
+    // muse 58028 candidate 4 (pricing 57954 segment 2): presorted
+    // early-exit. Adjacent-pair scan with the same comparator the
+    // merge path uses (prefix u64, str_cmp_span on equal prefixes);
+    // a non-decreasing input already has identity idx as its stable
+    // sorted order (left wins ties, equal keys keep input order),
+    // so both sort paths are skipped. One inversion anywhere falls
+    // through to the full sort; the scan stops at the first one.
+    let s_sorted: u64 = 1;
+    let si: u64 = 0;
+    while si + 1 < pc && s_sorted != 0 {
+        let s_ap: u64 = 0;
+        let s_bp: u64 = 0;
+        LOAD64_AT(s_ap, OFFSET_PTR(sb, (pfx_base + si) * 8));
+        LOAD64_AT(s_bp, OFFSET_PTR(sb, (pfx_base + si + 1) * 8));
+        let s_c: i64 = 0;
+        if s_ap < s_bp { s_c = 0 - 1; };
+        if s_ap > s_bp { s_c = 1; };
+        if s_ap == s_bp {
+            let s_ao: u64 = 0;
+            let s_an: u64 = 0;
+            let s_bo: u64 = 0;
+            let s_bn: u64 = 0;
+            LOAD64_AT(s_ao, OFFSET_PTR(pb, ((ps + si) * 3) * 8));
+            LOAD64_AT(s_an, OFFSET_PTR(pb, ((ps + si) * 3 + 1) * 8));
+            LOAD64_AT(s_bo, OFFSET_PTR(pb, ((ps + si + 1) * 3) * 8));
+            LOAD64_AT(s_bn, OFFSET_PTR(pb, ((ps + si + 1) * 3 + 1) * 8));
+            s_c = str_cmp_span(st, s_ao, s_an, s_bo, s_bn);
+        };
+        if s_c > 0 { s_sorted = 0; };
+        si = si + 1;
+    }
     let use_radix: u64 = 0;
     if pc >= 512 && lmax <= 24 && lmax > 16 { use_radix = 1; };
-    if use_radix != 0 {
+    if s_sorted == 0 && use_radix != 0 {
         let rsrc: u64 = idx_base;
         let rdst: u64 = tmp_base;
         let pos: u64 = lmax;
@@ -3741,7 +3772,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
             }
         };
     };
-    if use_radix == 0 {
+    if s_sorted == 0 && use_radix == 0 {
     let src: u64 = idx_base;
     let dst: u64 = tmp_base;
     let w: u64 = 1;

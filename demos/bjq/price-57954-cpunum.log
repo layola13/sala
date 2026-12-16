@@ -1,0 +1,8 @@
+PRICE57954CPUNUM start load1=10.29 reps=15
+cp32-num out_eq=True rcs=[0] gt_sha=1833dec4f110
+cap24/prev wall paired med=0.879 q25=0.747 q75=1.070 sign>1=5/15 | cpu paired med=0.879 q25=0.779 q75=1.119 sign>1=5/15
+cap64/prev wall paired med=0.815 q25=0.742 q75=0.915 sign>1=2/15 | cpu paired med=0.853 q25=0.703 q75=0.891 sign>1=1/15
+prevcopy/prev wall paired med=1.032 q25=0.977 q75=1.255 sign>1=9/15 | cpu paired med=0.936 q25=0.837 q75=1.072 sign>1=6/15
+cpu med prev=1296 cap64=993 cap24=1131 prevcopy=1176 | wall med prev=2.808 cap64=2.296 cap24=2.415 prevcopy=2.915
+min-ratio wall cap24/prev=1.168 cap64/prev=0.989 noise=1.275
+PRICE57954CPUNUM_DONE load1=24.98

@@ -1,0 +1,8 @@
+PRICE57858 start load1=5.93 reps=15
+cp32-shuf out_eq=True load_med=18.0 | prev med=3.606 min=2.309 | cap24 med=3.410 min=2.204 | cap64 med=3.721 min=3.014 | paired cap24/prev med=0.976 q25=0.894 q75=1.154 | cap64/prev med=1.138 | noise prevcopy/prev med=1.100 q25=0.817 q75=1.186
+cp17-shuf out_eq=True load_med=18.5 | prev med=1.709 min=1.499 | cap24 med=1.994 min=1.194 | cap64 med=1.601 min=1.276 | paired cap24/prev med=1.043 q25=0.879 q75=1.326 | cap64/prev med=0.873 | noise prevcopy/prev med=0.998 q25=0.865 q75=1.109
+len24-shuf out_eq=True load_med=9.8 | prev med=1.890 min=1.592 | cap24 med=1.898 min=1.607 | cap64 med=1.998 min=1.705 | paired cap24/prev med=0.999 q25=0.934 q75=1.204 | cap64/prev med=1.061 | noise prevcopy/prev med=1.007 q25=0.942 q75=1.229
+cp60-shuf out_eq=True load_med=11.1 | prev med=3.494 min=2.684 | cap24 med=3.506 min=2.991 | cap64 med=4.498 min=3.682 | paired cap24/prev med=1.032 q25=0.868 q75=1.114 | cap64/prev med=1.271 | noise prevcopy/prev med=0.975 q25=0.840 q75=1.118
+cp32-num out_eq=True load_med=14.2 | prev med=2.101 min=1.423 | cap24 med=2.076 min=1.594 | cap64 med=1.405 min=1.089 | paired cap24/prev med=1.200 q25=0.867 q75=1.250 | cap64/prev med=0.829 | noise prevcopy/prev med=0.984 q25=0.862 q75=1.101
+len16-shuf out_eq=True load_med=18.7 | prev med=2.398 min=1.801 | cap24 med=2.319 min=1.684 | cap64 med=2.291 min=1.822 | paired cap24/prev med=1.027 q25=0.749 q75=1.278 | cap64/prev med=0.987 | noise prevcopy/prev med=1.206 q25=0.750 q75=1.418
+PRICE57858_DONE load1=16.20

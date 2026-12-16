@@ -1,0 +1,4 @@
+PRICE57858CPU start load1=30.26 reps=9
+cp32-shuf out_eq=True | wall paired cap24/prev=0.850 cap64/prev=1.260 noise=0.930 | cpu paired cap24/prev=1.004 cap64/prev=1.184 noise=1.033 | cpu med prev=1782 cap64=2180 cap24=1823 prevcopy=1842
+cp17-shuf out_eq=True | wall paired cap24/prev=0.865 cap64/prev=0.964 noise=0.950 | cpu paired cap24/prev=0.964 cap64/prev=0.975 noise=1.012 | cpu med prev=1178 cap64=1013 cap24=1136 prevcopy=1250
+PRICE57858CPU_DONE load1=14.84
