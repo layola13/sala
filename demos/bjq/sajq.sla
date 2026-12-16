@@ -8897,88 +8897,173 @@ fn eval_from_entries(st: ptr, val: u64, outsel: u64) -> i32 {
     return list_push(st, outsel, obj);
 }
 
-fn eval_walk(st: ptr, f: u64, val: u64, outsel: u64) -> i32 {
-    let d: u64 = st_get(st, 71) + 1;
-    if d > st_get(st, 111) { return runtime_err_msg(st, 64, 0, 0); };
-    st_set(st, 71, d);
-    let r: i32 = eval_walk_inner(st, f, val, outsel);
-    st_set(st, 71, d - 1);
-    return r;
-}
-
-fn eval_walk_inner(st: ptr, f: u64, val: u64, outsel: u64) -> i32 {
-    let t: u64 = 0; LOAD64_AT(t, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 0) * 8));
+fn walk_push(st: ptr, val: u64, outsel: u64) -> i32 {
+    let t: u64 = node_get(st, val, 0);
+    let top: u64 = st_get(st, 17);
+    if top + 12 > 8388608 { return runtime_err_msg(st, 64, 0, 0); };
     if t == 5 {
-        let mark: u64 = list_len(st, 2);
-        let cnt: u64 = 0; LOAD64_AT(cnt, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 2) * 8));
-        let i: u64 = 0;
-        while i < cnt {
-            eval_walk(st, f, elem_at(st, val, i), 2);
-            if st_get(st, 34) != 0 { return collect_fail(st, outsel, mark); };
-            i = i + 1;
-        }
-        let arr: u64 = arr_from_list2(st, mark, list_len(st, 2));
-        list_set_len(st, 2, mark);
-        if st_get(st, 34) != 0 { return 0; };
-        return eval(st, f, arr, outsel);
+        sd64(scratch_buf(st), top, 1);
+        sd64(scratch_buf(st), top + 1, val);
+        sd64(scratch_buf(st), top + 2, outsel);
+        sd64(scratch_buf(st), top + 3, 0);
+        sd64(scratch_buf(st), top + 4, list_len(st, 2));
+        sd64(scratch_buf(st), top + 5, 0);
+        sd64(scratch_buf(st), top + 6, 0);
+        sd64(scratch_buf(st), top + 7, node_get(st, val, 1));
+        sd64(scratch_buf(st), top + 8, node_get(st, val, 2));
+        sd64(scratch_buf(st), top + 9, 0);
+        sd64(scratch_buf(st), top + 10, 0);
+        sd64(scratch_buf(st), top + 11, 0);
+        st_set(st, 17, top + 12);
+        return 1;
     };
     if t == 6 {
-        let lp0: u64 = 0; LOAD64_AT(lp0, OFFSET_PTR(st, 54 * 8));
-        let rmark: u64 = list_len(st, 2);
-        let kmark: u64 = list_len(st, 1);
-        let ps: u64 = 0; LOAD64_AT(ps, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 1) * 8));
-        let cnt: u64 = 0; LOAD64_AT(cnt, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 2) * 8));
-        let i: u64 = 0;
-        while i < cnt {
-            let emark: u64 = list_len(st, 2);
-            eval_walk(st, f, elem_at(st, val, i), 2);
-            if st_get(st, 34) != 0 {
-                collect_fail(st, outsel, rmark);
-                list_set_len(st, 1, lp0);
-                st_set(st, 54, lp0);
-                st_set(st, 55, lp0);
-                st_set(st, 53, 2);
-                return 0;
+        sd64(scratch_buf(st), top, 2);
+        sd64(scratch_buf(st), top + 1, val);
+        sd64(scratch_buf(st), top + 2, outsel);
+        sd64(scratch_buf(st), top + 3, 0);
+        sd64(scratch_buf(st), top + 4, list_len(st, 2));
+        sd64(scratch_buf(st), top + 5, list_len(st, 1));
+        sd64(scratch_buf(st), top + 6, st_get(st, 54));
+        sd64(scratch_buf(st), top + 7, node_get(st, val, 1));
+        sd64(scratch_buf(st), top + 8, node_get(st, val, 2));
+        sd64(scratch_buf(st), top + 9, 0);
+        sd64(scratch_buf(st), top + 10, 0);
+        sd64(scratch_buf(st), top + 11, 0);
+        st_set(st, 17, top + 12);
+        return 1;
+    };
+    return 0;
+}
+
+// walk(f) (muse 56118 explicit-stack): post-order traversal on a
+// scratch frame stack; depth bounded by scratch capacity instead of
+// the native stack or the former slot111 guard.
+fn eval_walk(st: ptr, f: u64, val: u64, outsel: u64) -> i32 {
+    if st_get(st, 34) != 0 { return 0; };
+    let t0: u64 = node_get(st, val, 0);
+    if t0 != 5 && t0 != 6 { return eval(st, f, val, outsel); };
+    let base: u64 = st_get(st, 17);
+    if walk_push(st, val, outsel) == 0 { st_set(st, 17, base); return 0; };
+    let failed: u64 = 0;
+    while st_get(st, 17) > base && failed == 0 {
+        let fb: u64 = st_get(st, 17) - 12;
+        let ftyp: u64 = scratch_get(st, fb);
+        let fval: u64 = scratch_get(st, fb + 1);
+        let fout: u64 = scratch_get(st, fb + 2);
+        let fidx: u64 = scratch_get(st, fb + 3);
+        let fmark: u64 = scratch_get(st, fb + 4);
+        let fcnt: u64 = scratch_get(st, fb + 8);
+        if ftyp == 1 {
+            if fidx < fcnt {
+                let child: u64 = elem_at(st, fval, fidx);
+                sd64(scratch_buf(st), fb + 3, fidx + 1);
+                let ct: u64 = node_get(st, child, 0);
+                if ct == 5 || ct == 6 {
+                    if walk_push(st, child, 2) == 0 { failed = 1; };
+                };
+                if ct != 5 && ct != 6 {
+                    eval(st, f, child, 2);
+                    if st_get(st, 34) != 0 { failed = 1; };
+                };
+                continue;
             };
-            if list_len(st, 2) > emark {
-                let first: u64 = list_get(st, 2, emark);
-                list_set_len(st, 2, emark);
-                if list_push(st, 2, first) == 0 || list_push(st, 1, i) == 0 {
-                    list_set_len(st, 2, rmark);
-                    list_set_len(st, 1, kmark);
-                    return 0;
+            st_set(st, 17, fb);
+            let arr: u64 = arr_from_list2(st, fmark, list_len(st, 2));
+            list_set_len(st, 2, fmark);
+            if st_get(st, 34) != 0 { failed = 1; };
+            if failed == 0 {
+                eval(st, f, arr, fout);
+                if st_get(st, 34) != 0 { failed = 1; };
+            };
+            continue;
+        };
+        // object frame
+        let fkmark: u64 = scratch_get(st, fb + 5);
+        let flp0: u64 = scratch_get(st, fb + 6);
+        let fps: u64 = scratch_get(st, fb + 7);
+        let femark: u64 = scratch_get(st, fb + 9);
+        let fpend: u64 = scratch_get(st, fb + 10);
+        let fchild: u64 = scratch_get(st, fb + 11);
+        if fpend != 0 {
+            sd64(scratch_buf(st), fb + 10, 0);
+            if list_len(st, 2) > femark {
+                // bjq walk object semantics (muse 56118 probe): a child
+                // walk producing multiple outputs keeps the LAST one
+                // (bjq map_values keeps the first; bjq walk differs).
+                let first: u64 = list_get(st, 2, list_len(st, 2) - 1);
+                list_set_len(st, 2, femark);
+                if list_push(st, 2, first) == 0 || list_push(st, 1, fchild) == 0 {
+                    list_set_len(st, 2, fmark);
+                    list_set_len(st, 1, fkmark);
+                    st_set(st, 17, fb);
+                    failed = 1;
                 };
             };
-            i = i + 1;
-        }
-        let kept: u64 = list_len(st, 1) - kmark;
-        let pstart: u64 = 0; LOAD64_AT(pstart, OFFSET_PTR(st, 11 * 8));
+            continue;
+        };
+        if fidx < fcnt {
+            let child2: u64 = elem_at(st, fval, fidx);
+            sd64(scratch_buf(st), fb + 9, list_len(st, 2));
+            sd64(scratch_buf(st), fb + 11, fidx);
+            sd64(scratch_buf(st), fb + 3, fidx + 1);
+            sd64(scratch_buf(st), fb + 10, 1);
+            let ct2: u64 = node_get(st, child2, 0);
+            if ct2 == 5 || ct2 == 6 {
+                if walk_push(st, child2, 2) == 0 { failed = 1; };
+            };
+            if ct2 != 5 && ct2 != 6 {
+                eval(st, f, child2, 2);
+                if st_get(st, 34) != 0 { failed = 1; };
+            };
+            continue;
+        };
+        st_set(st, 17, fb);
+        let kept: u64 = list_len(st, 1) - fkmark;
+        let pstart: u64 = st_get(st, 11);
         let j: u64 = 0;
-        while j < kept {
-            let pi: u64 = list_get(st, 1, kmark + j);
-            if pair_push2(st, ld64(pairs_buf(st), (ps + pi) * 3), ld64(pairs_buf(st), (ps + pi) * 3 + 1), list_get(st, 2, rmark + j)) == 0 {
-                list_set_len(st, 2, rmark);
-                list_set_len(st, 1, kmark);
-                return 0;
+        let pairfail: u64 = 0;
+        while j < kept && pairfail == 0 {
+            let pi: u64 = list_get(st, 1, fkmark + j);
+            if pair_push2(st, ld64(pairs_buf(st), (fps + pi) * 3), ld64(pairs_buf(st), (fps + pi) * 3 + 1), list_get(st, 2, fmark + j)) == 0 {
+                list_set_len(st, 2, fmark);
+                list_set_len(st, 1, fkmark);
+                pairfail = 1;
             };
             j = j + 1;
         }
-        let obj: u64 = node_new(st, 6, pstart, kept, 0);
-        list_set_len(st, 2, rmark);
-        list_set_len(st, 1, kmark);
-        if st_get(st, 34) != 0 { return 0; };
-        return eval(st, f, obj, outsel);
-    };
-    return eval(st, f, val, outsel);
+        if pairfail != 0 { failed = 1; };
+        if pairfail == 0 {
+            let obj: u64 = node_new(st, 6, pstart, kept, 0);
+            list_set_len(st, 2, fmark);
+            list_set_len(st, 1, fkmark);
+            if st_get(st, 34) != 0 { failed = 1; };
+            if failed == 0 {
+                eval(st, f, obj, fout);
+                if st_get(st, 34) != 0 { failed = 1; };
+            };
+        };
+    }
+    while st_get(st, 17) > base {
+        let fb2: u64 = st_get(st, 17) - 12;
+        let ftyp2: u64 = scratch_get(st, fb2);
+        let fout2: u64 = scratch_get(st, fb2 + 2);
+        let fmark2: u64 = scratch_get(st, fb2 + 4);
+        let flp02: u64 = scratch_get(st, fb2 + 6);
+        st_set(st, 17, fb2);
+        collect_fail(st, fout2, fmark2);
+        if ftyp2 == 2 {
+            list_set_len(st, 1, flp02);
+            st_set(st, 54, flp02);
+            st_set(st, 55, flp02);
+            st_set(st, 53, 2);
+        };
+    }
+    st_set(st, 17, base);
+    if failed != 0 { return 0; };
+    return 1;
 }
 
-
-// ---- Segment-two step4: assign/update/del (muse 53354) ----
-// Path components live in a list2 segment as triples [ckind, a, b]:
-// ckind 0 string key (a = key node), 1 index (a = i64 bits), 2 slice
-// (a = lo, b = hi, resolved). Path records live in a list1 segment as
-// triples [comp_start, comp_len, value]. The current path is a stack of
-// triples in scratch at smark (reserved region, depth <= 100000).
 
 fn path_emit(st: ptr, smark: u64, sdepth: u64, val: u64) -> i32 {
     let cstart: u64 = list_len(st, 2);
