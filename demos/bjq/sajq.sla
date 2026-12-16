@@ -4413,43 +4413,71 @@ fn combine_binop(st: ptr, op: u64, x: u64, y: u64, outsel: u64) -> i32 {
 // buffered in list1 in right-outer/left-inner pair order; a combine
 // application error exposes the buffer as partials (released only by
 // opt), a clean combine transfers the buffer to the output.
-fn eval_binop(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+// Binop frame (tag 11): operand evals suspend so defcalls inside
+// operands bill slot65 frames, not native weighted depth.
+// Fields: 5 pmark, 6 rmark, 7 rend, 8 lmark, 9 lend, 10 rast.
+// Stages: 0 eval right, 1 right done -> eval left, 2 left done -> combine.
+fn drive_binop(st: ptr, fb: u64) -> i32 {
+    let ast: u64 = cont_get(st, fb, 2);
+    let val: u64 = cont_get(st, fb, 3);
+    let outsel: u64 = cont_get(st, fb, 4);
+    let stage: u64 = cont_get(st, fb, 1);
     let kind: u64 = 0; LOAD64_AT(kind, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast * 4 + 0) * 8));
-    let rast: u64 = 0; LOAD64_AT(rast, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast * 4 + 2) * 8));
-    if kind == 22 { rast = ast_get(st, ast, 3); };
-    let pmark: u64 = list_len(st, 1);
-    let rmark: u64 = list_len(st, 2);
-    eval(st, rast, val, 2);
-    let rend: u64 = list_len(st, 2);
-    let rerr: u64 = 0; LOAD64_AT(rerr, OFFSET_PTR(st, 34 * 8));
-    st_set(st, 34, 0);
-    if rerr != 0 {
-        discard_set(st, outsel, list_len(st, outsel));
-        err_collect(st);
-        list2_compact(st, rmark, rend);
-        st_set(st, 34, rerr);
-        return 0;
+    if stage == 0 {
+        let rast: u64 = 0; LOAD64_AT(rast, OFFSET_PTR(OFFSET_PTR(st, 1207963648), (ast * 4 + 2) * 8));
+        if kind == 22 { rast = ast_get(st, ast, 3); };
+        cont_set(st, fb, 10, rast);
+        cont_set(st, fb, 5, list_len(st, 1));
+        cont_set(st, fb, 6, list_len(st, 2));
+        cont_set(st, fb, 1, 1);
+        susp_perm(st);
+        let rc0: i32 = eval(st, rast, val, 2);
+        if rc0 == 2 { return 2; };
+        stage = 1;
     };
-    if rend == rmark {
-        // Empty right operand: no pairs, and the left operand is not
-        // evaluated at all (bjq right-outer order).
-        return 1;
+    if stage == 1 {
+        let rmark: u64 = cont_get(st, fb, 6);
+        let rend: u64 = list_len(st, 2);
+        cont_set(st, fb, 7, rend);
+        let rerr: u64 = 0; LOAD64_AT(rerr, OFFSET_PTR(st, 34 * 8));
+        st_set(st, 34, 0);
+        if rerr != 0 {
+            discard_set(st, outsel, list_len(st, outsel));
+            err_collect(st);
+            list2_compact(st, rmark, rend);
+            st_set(st, 34, rerr);
+            return 0;
+        };
+        if rend == rmark {
+            // Empty right operand: no pairs, and the left operand is not
+            // evaluated at all (bjq right-outer order).
+            return 1;
+        };
+        cont_set(st, fb, 8, list_len(st, 2));
+        cont_set(st, fb, 1, 2);
+        susp_perm(st);
+        let rc1: i32 = eval(st, ast_get(st, ast, 1), val, 2);
+        if rc1 == 2 { return 2; };
+        stage = 2;
     };
-    let lmark: u64 = list_len(st, 2);
-    eval(st, ast_get(st, ast, 1), val, 2);
+    let pmark: u64 = cont_get(st, fb, 5);
+    let rmark2: u64 = cont_get(st, fb, 6);
+    let rend2: u64 = cont_get(st, fb, 7);
+    let lmark: u64 = cont_get(st, fb, 8);
     let lend: u64 = list_len(st, 2);
+    cont_set(st, fb, 9, lend);
     let lerr: u64 = 0; LOAD64_AT(lerr, OFFSET_PTR(st, 34 * 8));
     st_set(st, 34, 0);
     if lerr != 0 {
         discard_set(st, outsel, list_len(st, outsel));
         err_collect(st);
         list2_compact(st, lmark, lend);
-        list2_compact(st, rmark, rend);
+        list2_compact(st, rmark2, rend2);
         st_set(st, 34, lerr);
         return 0;
     };
-    let j: u64 = rmark;
-    while j < rend {
+    let j: u64 = rmark2;
+    while j < rend2 {
         let i: u64 = lmark;
         while i < lend {
             let xv: u64 = list_get(st, 2, i);
@@ -4473,7 +4501,7 @@ fn eval_binop(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
             if st_get(st, 34) != 0 {
                 partials_set(st, pmark);
                 list2_compact(st, lmark, lend);
-                list2_compact(st, rmark, rend);
+                list2_compact(st, rmark2, rend2);
                 return 0;
             };
             i = i + 1;
@@ -4481,8 +4509,20 @@ fn eval_binop(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         j = j + 1;
     }
     list2_compact(st, lmark, lend);
-    list2_compact(st, rmark, rend);
+    list2_compact(st, rmark2, rend2);
     return transfer1(st, pmark, outsel);
+}
+
+fn eval_binop(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
+    let fb: u64 = cont_push(st, 11);
+    if fb == 4294967295 { return 0; };
+    cont_set(st, fb, 2, ast);
+    cont_set(st, fb, 3, val);
+    cont_set(st, fb, 4, outsel);
+    let r: i32 = drive_binop(st, fb);
+    if r == 2 { return 2; };
+    cont_pop(st, fb);
+    return r;
 }
 
 // and/or collect the left operand, then per left value a deciding value
@@ -5590,6 +5630,7 @@ fn def_drive(st: ptr, base: u64) -> i32 {
         if tag == 8 { r = drive_alt(st, fb); };
         if tag == 9 { r = drive_opt(st, fb); };
         if tag == 10 { r = drive_closure(st, fb); };
+        if tag == 11 { r = drive_binop(st, fb); };
         if r == 2 { continue; };
         st_set(st, 138, fb + 32);
         st_set(st, 133, r as u64);
