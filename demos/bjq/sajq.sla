@@ -3844,7 +3844,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
     // on the prefix u64. Merge then starts at width T. Stability:
     // shift only while cmp(prev, key) > 0, so equal keys keep
     // input order, matching the merge path left-wins-ties rule.
-    let ins_t: u64 = 16;
+    let ins_t: u64 = 8;
     let ins_lo: u64 = 0;
     while ins_lo < pc {
         let ins_hi: u64 = ins_lo + ins_t;
