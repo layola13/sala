@@ -1,0 +1,43 @@
+import subprocess, json
+D="/media/vdb/xiaohuoji-work/sci-sajq-53354/demos/bjq"
+def run(bin,filt,inp):
+ p=subprocess.run([bin,filt],input=inp,capture_output=True,text=True,timeout=10)
+ return [p.returncode,p.stdout.strip(),p.stderr.strip()[:200]]
+cells=[]
+def C(name,filt,inp): cells.append((name,filt,inp))
+C("overflow-lit",".+0","1e400")
+C("neg-overflow-lit",".+0","-1e400")
+C("underflow-lit",".+0","1e-400")
+C("subnormal-min",".+0","5e-324")
+C("subnormal-half",".+0","2.4e-324")
+C("subnormal-roundup",".+0","2.5e-324")
+C("long-mantissa-exp",".+0","1."+"2345678901"*30+"e10")
+C("tiny-250zero",".+0","0."+"0"*250+"1")
+C("nines400-add",".+0","9"*400)
+C("nines400-abs","abs","-"+"9"*400)
+C("mul-overflow",".*10","1e308")
+C("div-tiny","./1e10","1e-300")
+C("filter-longlit","1"+"7"*200+" + 1","null")
+C("filter-longlit-abs","abs","-"+"7"*200)
+C("negzero-long",".+0","-0."+"0"*200)
+C("negzero-long-abs","abs","-0."+"0"*200)
+C("boundary159-add",".+1","1"+"3"*158)
+C("boundary160-add",".+1","1"+"3"*159)
+C("boundary161-add",".+1","1"+"3"*160)
+C("boundary160-abs","abs","-"+"3"*159)
+C("exp-long-digits",".+0","1e"+"0"*180+"5")
+C("exp-huge",".+0","1e999999999999999999")
+C("exp-neg-huge",".+0","1e-999999999999999999")
+C("frac-long-round",".+0","0.123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789")
+C("cmp-overflow",". > 1e308","1e400")
+C("sort-giant","sort","[1e400,1e308,-1e400,0,5e-324]")
+C("tostring-giant","tostring","1"+"7"*200)
+C("neg-long-frac-abs","abs","-0."+"0"*170+"5")
+out=[]
+for name,filt,inp in cells:
+ j=run("jq",filt,inp); a=run(D+"/sajq",filt,inp); b=run(D+"/sajq-asm",filt,inp)
+ m=(j==a==b)
+ out.append({"cell":name,"filter":filt[:60],"input_len":len(inp),"jq":j,"llvm":a,"asm":b,"match":m})
+ print(name,"MATCH" if m else "DIFF", "jq=",j,"llvm=",a,"asm=",b)
+json.dump(out,open(D+"/giantnum-extend-20261215.json","w"),indent=1)
+print("total",len(out),"match",sum(1 for o in out if o["match"]))

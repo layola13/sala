@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""sajq step6 GT pin round6: compile-work model + leftovers."""
+import subprocess, os
+BJQ = os.environ.get("BJQ_BIN", "/media/vdb/xiaohuoji-work/bjq-50517/bin/bjq")
+def run(args, inp):
+    try:
+        p = subprocess.run([BJQ]+args, input=inp.encode(), capture_output=True, timeout=10)
+        return p.returncode, p.stdout.decode('utf-8','replace'), p.stderr.decode('utf-8','replace')
+    except subprocess.TimeoutExpired:
+        return -99, "", "TIMEOUT"
+CELLS = [
+ ("work-1024x4",["try match(\"(?:a{0,1024}){4}\") catch ."],'"a"'),
+ ("work-2047x2",["try match(\"(?:a{0,2047}){2}\") catch ."],'"a"'),
+ ("work-2047x1",["try match(\"(?:a{0,2047}){1}\") catch ."],'"a"'),
+ ("work-3000x1",["try match(\"(?:a{0,3000}){1}\") catch ."],'"a"'),
+ ("work-2000x1",["try match(\"(?:a{0,2000}){1}\") catch ."],'"a"'),
+ ("work-4095x2",["try match(\"(?:a{0,4095}){2}\") catch ."],'"a"'),
+ ("work-1000x8",["try match(\"(?:a{0,1000}){8}\") catch ."],'"a"'),
+ ("work-500x16",["try match(\"(?:a{0,500}){16}\") catch ."],'"a"'),
+ ("work-4096x1",["try match(\"(?:a{0,4096}){1}\") catch ."],'"a"'),
+ ("work-2500x1",["try match(\"(?:a{0,2500}){1}\") catch ."],'"a"'),
+ ("work-2900x1",["try match(\"(?:a{0,2900}){1}\") catch ."],'"a"'),
+ ("work-nested",["try match(\"(?:(?:a{0,50}){10}){10}\") catch ."],'"a"'),
+ ("work-nested2",["try match(\"(?:(?:a{0,100}){5}){5}\") catch ."],'"a"'),
+ ("work-star-chain",["try match(\"(?:a*){4096}\") catch ."],'"a"'),
+ ("work-plus-chain",["try match(\"(?:a+){4096}\") catch ."],'"a"'),
+ ("work-quest-chain",["try match(\"(?:a?){4096}\") catch ."],'"a"'),
+ ("work-alt-chain",["try match(\"(?:a|b){4096}\") catch ."],'"a"'),
+ ("work-exact-quest-mix",["try match(\"(?:a{2048,4096}){2}\") catch ."],'"a"'),
+ ("work-brace01",["try match(\"((?:a{0,1}){4096}){4}\") catch ."],'"a"'),
+ ("work-brace01-ncg",["try match(\"(?:(?:a{0,1}){4096}){4}\") catch ."],'"a"'),
+ ("limit-count-gen",["try (limit((1,2); 1,2,3)) catch ."],"null"),
+ ("limit-count-str",["try (limit(\"a\"; 1)) catch ."],"null"),
+ ("limit-count-null",["try (limit(null; 1)) catch ."],"null"),
+ ("limit-count-err",["try (limit(error(\"x\"); 1)) catch ."],"null"),
+ ("limit-count-empty",["try (limit(empty; 1)) catch ."],"null"),
+ ("limit-neg-float",["try (limit(-0.5; 1)) catch ."],"null"),
+ ("limit-big",["try (limit(100000000000000000000; 1,2)) catch ."],"null"),
+ ("limit-inf",["try (limit(1e999; 1,2)) catch ."],"null"),
+ ("first-err-first",["try (first(error(\"x\"), 1)) catch ."],"null"),
+ ("x-brace-41x",["try match(\"\\\\x{41x}\") catch ."],'"a"'),
+ ("x-brace-41sp",["try match(\"\\\\x{41 }\") catch ."],'"a"'),
+ ("gc-cn",["try match(\"\\\\p{gc=Cn}\") catch ."],'"\\u0378"'),
+ ("scx-combining",["match(\"\\\\p{scx=Greek}\")"],'"\\u0301"'),
+ ("sc-combining",["match(\"\\\\p{sc=Greek}\")"],'"\\u0301"'),
+ ("scx-digit",["match(\"\\\\p{scx=Greek}\")"],'"5"'),
+ ("age-151",["try match(\"\\\\p{Age=15.1}\") catch ."],'"a"'),
+ ("age-20-a",["match(\"\\\\p{Age=2.0}\")"],'"a"'),
+ ("age-lower-key",["try match(\"\\\\p{age=6.1}\") catch ."],'"😀"'),
+ ("age-11-emoji2",["match(\"\\\\p{Age=6.1}\")"],'"\\ud80d\\ude60"'),
+ ("age-160-emoji2",["match(\"\\\\p{Age=16.0}\")"],'"\\ud80d\\ude60"'),
+ ("poss-dollar-quest",["match(\"a$?+b\")"],'"ab"'),
+ ("poss-dollar-quest2",["match(\"a$?b\")"],'"ab"'),
+ ("poss-Z-quest",["match(\"a\\\\Z?+b\")"],'"ab"'),
+ ("poss-char-quest-b",["match(\"a?+b\")"],'"b"'),
+ ("poss-brace02",["match(\"a{0,2}+a\")"],'"aaa"'),
+ ("poss-brace12",["match(\"a{1,2}+a\")"],'"aaa"'),
+ ("poss-brace12b",["match(\"a{1,2}+a\")"],'"aa"'),
+ ("uni16-garay",["try match(\"\\\\p{Garay}\") catch ."],'"a"'),
+ ("uni16-todhri",["try match(\"\\\\p{Todhri}\") catch ."],'"a"'),
+ ("uni16-devanagari",["match(\"\\\\p{Cn}\")"],'"\\ud804\\udc00"'),
+ ("uni16-newchar",["match(\"\\\\p{L}\")"],'"\\ud80d\\ude60"'),
+ ("prop-scx-long",["try match(\"\\\\p{Script_Extensions=Greek}\") catch ."],'"α"'),
+ ("prop-gc-eq-space",["try match(\"\\\\p{gc = Lu}\") catch ."],'"A"'),
+ ("prop-eq-neg",["try match(\"\\\\p{gc=^Lu}\") catch ."],'"a"'),
+ ("prop-is-neg2",["try match(\"\\\\p{Is^L}\") catch ."],'"1"'),
+ ("class-depth-mixed2",["try match(\""+"(["*32+"a"+"])"*32+"\") catch ."],'"a"'),
+ ("group-in-class-depth",["try match(\"[a(b]\") catch ."],'"("'),
+ ("match-pat-4096-multibyte",["try match(\""+"é"*2048+"\") catch ."],'"a"'),
+ ("match-pat-4097-multibyte",["try match(\""+"é"*2049+"\") catch ."],'"a"'),
+ ("sub-repl-first-err",["try sub(\"[0-9]\"; 5, \"x\") catch ."],'"a1b"'),
+ ("gsub-repl-first-err",["try gsub(\"[0-9]\"; if .=={} then 5 else \"x\" end) catch ."],'"a1b2"'),
+ ("match-cap64-plus-ncg",["try match(\""+"(a)"*64+"(?:b)"+"\") catch ."],'"a"'),
+ ("test-input-from-def",["def t: test(\"a\"); t"],'"a"'),
+ ("match-anchored-g",["match(\"^a\"; \"g\")"],'"aa"'),
+ ("scan-anchored",["scan(\"^a\")"],'"aa"'),
+ ("gsub-anchored2",["gsub(\"\\\\ba\"; \"X\")"],'"a a"'),
+ ("match-look-quant-cap",["match(\"(?!b)(a)\")"],'"a"'),
+ ("match-neglook-at-end",["match(\"a(?!b)\")"],'"a"'),
+ ("match-neglook-dollar-end",["match(\"a(?!$)\")"],'"a"'),
+ ("match-neglook-Z-end",["match(\"a(?!\\\\Z)\")"],'"a"'),
+ ("match-neglook-Z-nl",["match(\"a(?!\\\\Z)\")"],'"a\\n"'),
+]
+for name, args, inp in CELLS:
+    b = run(args, inp)
+    print(f"== {name} args={args} in={inp[:50]!r}")
+    print(f"   rc={b[0]} out={b[1]!r} err={b[2]!r}")

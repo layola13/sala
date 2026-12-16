@@ -1,0 +1,269 @@
+00 DIFF filt='fromdate' in=true
+   bjq  rc=5 out='' err='PROG: error: a boolean is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+01 DIFF filt='fromdate' in=false
+   bjq  rc=5 out='' err='PROG: error: a boolean is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+02 DIFF filt='fromdate' in=[]
+   bjq  rc=5 out='' err='PROG: error: an array is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+03 DIFF filt='fromdate' in=[1]
+   bjq  rc=5 out='' err='PROG: error: an array is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+04 DIFF filt='fromdate' in={}
+   bjq  rc=5 out='' err='PROG: error: an object is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+05 DIFF filt='fromdate' in={"a":1}
+   bjq  rc=5 out='' err='PROG: error: an object is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+06 DIFF filt='fromdate' in=0
+   bjq  rc=5 out='' err='PROG: error: a number is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+07 DIFF filt='fromdate' in=null
+   bjq  rc=5 out='' err='PROG: error: null is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+08 DIFF filt='fromdate' in=""
+   bjq  rc=5 out='' err='PROG: error: date "" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+09 DIFF filt='fromdateiso8601' in=true
+   bjq  rc=5 out='' err='PROG: error: a boolean is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+10 DIFF filt='fromdateiso8601' in=[]
+   bjq  rc=5 out='' err='PROG: error: an array is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+11 DIFF filt='fromdateiso8601' in={}
+   bjq  rc=5 out='' err='PROG: error: an object is not a date string'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+12 DIFF filt='todate' in=true
+   bjq  rc=5 out='' err='PROG: error: a boolean is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+13 DIFF filt='todate' in=false
+   bjq  rc=5 out='' err='PROG: error: a boolean is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+14 DIFF filt='todate' in=[]
+   bjq  rc=5 out='' err='PROG: error: an array is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+15 DIFF filt='todate' in=[0]
+   bjq  rc=5 out='' err='PROG: error: an array is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+16 DIFF filt='todate' in={}
+   bjq  rc=5 out='' err='PROG: error: an object is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+17 DIFF filt='todate' in=null
+   bjq  rc=5 out='' err='PROG: error: null is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+18 DIFF filt='todate' in="0"
+   bjq  rc=5 out='' err='PROG: error: a string is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+19 DIFF filt='todateiso8601' in=true
+   bjq  rc=5 out='' err='PROG: error: a boolean is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+20 DIFF filt='todateiso8601' in=[]
+   bjq  rc=5 out='' err='PROG: error: an array is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+21 DIFF filt='todateiso8601' in={}
+   bjq  rc=5 out='' err='PROG: error: an object is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+22 DIFF filt='todateiso8601' in=null
+   bjq  rc=5 out='' err='PROG: error: null is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+23 DIFF filt='fromdate' in="2024-02-29T00:00:00Z"
+   bjq  rc=0 out='1709164800' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+24 DIFF filt='fromdate' in="1900-02-29T00:00:00Z"
+   bjq  rc=0 out='-2203891200' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+25 DIFF filt='fromdate' in="2000-02-29T00:00:00Z"
+   bjq  rc=0 out='951782400' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+26 DIFF filt='fromdate' in="2023-04-31T00:00:00Z"
+   bjq  rc=0 out='1682899200' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+27 DIFF filt='fromdate' in="2023-01-32T00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-32T00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+28 DIFF filt='fromdate' in="2023-00-01T00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-00-01T00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+29 DIFF filt='fromdate' in="2023-01-00T00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-00T00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+30 DIFF filt='fromdate' in="2023-01-01T24:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01T24:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+31 DIFF filt='fromdate' in="2023-01-01T23:60:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01T23:60:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+32 DIFF filt='fromdate' in="2023-01-01T23:59:60Z"
+   bjq  rc=0 out='1672617600' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+33 DIFF filt='fromdate' in="2023-01-01T23:59:61Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01T23:59:61Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+34 DIFF filt='fromdate' in="0000-01-01T00:00:00Z"
+   bjq  rc=0 out='-62167219200' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+35 DIFF filt='fromdate' in="0001-01-01T00:00:00Z"
+   bjq  rc=0 out='-62135596800' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+36 DIFF filt='fromdate' in="9999-12-31T23:59:59Z"
+   bjq  rc=0 out='253402300799' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+37 DIFF filt='fromdate' in="10000-01-01T00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "10000-01-01T00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+38 DIFF filt='fromdate' in="2023-1-01T00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-1-01T00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+39 DIFF filt='fromdate' in="2023-01-01t00:00:00z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01t00:00:00z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+40 DIFF filt='fromdate' in="2023-01-01 00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01 00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+41 DIFF filt='fromdate' in="2023-01-01T00:00:00.000Z"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01T00:00:00.000Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+42 DIFF filt='fromdate' in="2023-01-01T00:00:00+00:00"
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01T00:00:00+00:00" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+43 DIFF filt='fromdate' in=" 2023-01-01T00:00:00Z"
+   bjq  rc=5 out='' err='PROG: error: date " 2023-01-01T00:00:00Z" does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+44 DIFF filt='fromdate' in="2023-01-01T00:00:00Z "
+   bjq  rc=5 out='' err='PROG: error: date "2023-01-01T00:00:00Z " does not match "%Y-%m-%dT%H:%M:%SZ"'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+45 DIFF filt='todate' in=0
+   bjq  rc=0 out='"1970-01-01T00:00:00Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+46 DIFF filt='todate' in=-1
+   bjq  rc=0 out='"1969-12-31T23:59:59Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+47 DIFF filt='todate' in=-0.5
+   bjq  rc=0 out='"1970-01-01T00:00:00Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+48 DIFF filt='todate' in=0.999
+   bjq  rc=0 out='"1970-01-01T00:00:00Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+49 DIFF filt='todate' in=-62135596800
+   bjq  rc=0 out='"0001-01-01T00:00:00Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+50 DIFF filt='todate' in=-62135596801
+   bjq  rc=5 out='' err="PROG: error: the date's seconds are out of range"
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+51 DIFF filt='todate' in=253402300799
+   bjq  rc=0 out='"9999-12-31T23:59:59Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+52 DIFF filt='todate' in=253402300800
+   bjq  rc=5 out='' err="PROG: error: the date's seconds are out of range"
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+53 DIFF filt='todate' in=253402300799.9
+   bjq  rc=5 out='' err="PROG: error: the date's seconds are out of range"
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+54 DIFF filt='todate' in=1e20
+   bjq  rc=5 out='' err="PROG: error: the date's seconds are out of range"
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+55 DIFF filt='todate' in=-1e20
+   bjq  rc=5 out='' err="PROG: error: the date's seconds are out of range"
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+56 DIFF filt='todate' in=1.5e9
+   bjq  rc=0 out='"2017-07-14T02:40:00Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+57 DIFF filt='todate' in=1767323045.5
+   bjq  rc=0 out='"2026-01-02T03:04:05Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+58 DIFF filt='fromdate|todate' in="2024-02-29T12:34:56Z"
+   bjq  rc=0 out='"2024-02-29T12:34:56Z"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+59 DIFF filt='todate|fromdate' in=1709210096
+   bjq  rc=0 out='1709210096' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+60 DIFF filt='map(fromdate)' in=["1970-01-01T00:00:00Z","1970-01-02T00:00:00Z"]
+   bjq  rc=0 out='[\n  0,\n  86400\n]' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+61 DIFF filt='try fromdate catch .' in="bad"
+   bjq  rc=0 out='"date \\"bad\\" does not match \\"%Y-%m-%dT%H:%M:%SZ\\""' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+62 DIFF filt='try todate catch .' in="x"
+   bjq  rc=0 out='"a string is not a number of seconds"' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+63 DIFF filt='[fromdate,todate]' in="1970-01-01T00:00:01Z"
+   bjq  rc=5 out='' err='PROG: error: a string is not a number of seconds'
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+64 DIFF filt='. as $x | [$x|fromdate, ($x|fromdate)+86400|todate]' in="2023-06-15T00:00:00Z"
+   bjq  rc=0 out='[\n  "2023-06-15T00:00:00Z",\n  "2023-06-16T00:00:00Z"\n]' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+65 DIFF filt='fromdateiso8601 == fromdate' in="2023-01-01T00:00:00Z"
+   bjq  rc=0 out='true' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+66 DIFF filt='todateiso8601 == todate' in=0
+   bjq  rc=0 out='true' err=''
+   sajq rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+   asm  rc=3 out='' err='PROG: compile error: a name that is not a builtin'
+cells=67 diff=67 match=0

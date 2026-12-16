@@ -1,0 +1,4 @@
+MISMATCH 64 [gtpin] filt='. as $x | [$x|fromdate, ($x|fromdate)+86400|todate]' in="2023-06-15T00:00:00Z"
+  bjq   rc=0 out='["2023-06-15T00:00:00Z","2023-06-16T00:00:00Z"]' err=''
+  proto rc=0 out='[1686787200,"2023-06-16T00:00:00Z"]' err=''
+cells=143 match=142 mismatch=1

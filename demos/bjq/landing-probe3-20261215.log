@@ -1,0 +1,4 @@
+[range(3000000)] | map(. + 777) | .[2999999] llvm (0, b'3000776\n', b'', 1.43) asm (0, b'3000776\n', b'', 10.84) bjq (0, b'3000776\n', b'', 4.72)
+[range(3000000)] | map(tostring + "abc") | .[2999999] llvm (5, b'', b'sajq: error: runtime error\n', 20.63) asm (5, b'', b'sajq: error: runtime error\n', 25.61) bjq (0, b'"2999999abc"\n', b'', 3.76)
+[range(3000000)] | map(. + 777) | add llvm (5, b'', b'sajq: error: runtime error\n', 1.25) asm (5, b'', b'sajq: error: runtime error\n', 11.03) bjq (0, b'4502329500000\n', b'', 5.36)
+obj200k llvm (0, b'200000\n', b'', 95.99) (0, b'99\n', b'', 115.14)

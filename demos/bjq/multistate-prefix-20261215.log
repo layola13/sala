@@ -1,0 +1,153 @@
+reduce-update-multi llvm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n' bjq=b'200\n'
+reduce-update-multi asm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n' bjq=b'200\n'
+reduce-init-multi llvm OK rc=0 bjq_rc=0 out=b'3\n13\n' bjq=b'3\n13\n'
+reduce-init-multi asm OK rc=0 bjq_rc=0 out=b'3\n13\n' bjq=b'3\n13\n'
+reduce-init-update-multi llvm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n13\n111\n112\n210\n' bjq=b'200\n210\n'
+reduce-init-update-multi asm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n13\n111\n112\n210\n' bjq=b'200\n210\n'
+reduce-update-empty llvm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'null\n'
+reduce-update-empty asm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'null\n'
+reduce-update-empty-mid llvm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'3\n'
+reduce-update-empty-mid asm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'3\n'
+reduce-init-empty llvm OK rc=0 bjq_rc=0 out=b'' bjq=b''
+reduce-init-empty asm OK rc=0 bjq_rc=0 out=b'' bjq=b''
+foreach-update-multi llvm DIFF rc=0 bjq_rc=0 out=b'[1,100,3,101,102,200]\n' bjq=b'[1,100,102,200]\n'
+foreach-update-multi asm DIFF rc=0 bjq_rc=0 out=b'[1,100,3,101,102,200]\n' bjq=b'[1,100,102,200]\n'
+foreach-init-multi llvm DIFF rc=0 bjq_rc=0 out=b'[1,11,3,13]\n' bjq=b'[1,3,11,13]\n'
+foreach-init-multi asm DIFF rc=0 bjq_rc=0 out=b'[1,11,3,13]\n' bjq=b'[1,3,11,13]\n'
+foreach-extract-multi llvm OK rc=0 bjq_rc=0 out=b'[1,1001,3,1003]\n' bjq=b'[1,1001,3,1003]\n'
+foreach-extract-multi asm OK rc=0 bjq_rc=0 out=b'[1,1001,3,1003]\n' bjq=b'[1,1001,3,1003]\n'
+reduce-gen-multi llvm OK rc=0 bjq_rc=0 out=b'13\n' bjq=b'13\n'
+reduce-gen-multi asm OK rc=0 bjq_rc=0 out=b'13\n' bjq=b'13\n'
+reduce-update-3out llvm DIFF rc=0 bjq_rc=0 out=b'3\n11\n101\n12\n20\n110\n102\n110\n200\n' bjq=b'200\n'
+reduce-update-3out asm DIFF rc=0 bjq_rc=0 out=b'3\n11\n101\n12\n20\n110\n102\n110\n200\n' bjq=b'200\n'
+foreach-update-empty-mid llvm DIFF rc=0 bjq_rc=0 out=b'[1]\n' bjq=b'[1,3]\n'
+foreach-update-empty-mid asm DIFF rc=0 bjq_rc=0 out=b'[1]\n' bjq=b'[1,3]\n'
+reduce-update-out-then-empty llvm OK rc=0 bjq_rc=0 out=b'3\n' bjq=b'3\n'
+reduce-update-out-then-empty asm OK rc=0 bjq_rc=0 out=b'3\n' bjq=b'3\n'
+reduce-update-empty-then-out llvm OK rc=0 bjq_rc=0 out=b'200\n' bjq=b'200\n'
+reduce-update-empty-then-out asm OK rc=0 bjq_rc=0 out=b'200\n' bjq=b'200\n'
+reduce-update-empty-empty llvm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'null\n'
+reduce-update-empty-empty asm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'null\n'
+reduce-update-null-explicit llvm OK rc=0 bjq_rc=0 out=b'null\n' bjq=b'null\n'
+reduce-update-null-explicit asm OK rc=0 bjq_rc=0 out=b'null\n' bjq=b'null\n'
+foreach-update-3out llvm DIFF rc=0 bjq_rc=0 out=b'[1,10,100,3,11,101,12,20,110,102,110,200]\n' bjq=b'[1,10,100,102,110,200]\n'
+foreach-update-3out asm DIFF rc=0 bjq_rc=0 out=b'[1,10,100,3,11,101,12,20,110,102,110,200]\n' bjq=b'[1,10,100,102,110,200]\n'
+foreach-extract-empty llvm OK rc=0 bjq_rc=0 out=b'[]\n' bjq=b'[]\n'
+foreach-extract-empty asm OK rc=0 bjq_rc=0 out=b'[]\n' bjq=b'[]\n'
+foreach-extract-update-multi llvm DIFF rc=0 bjq_rc=0 out=b'[1001,1100,1003,1101,1102,1200]\n' bjq=b'[1001,1100,1102,1200]\n'
+foreach-extract-update-multi asm DIFF rc=0 bjq_rc=0 out=b'[1001,1100,1003,1101,1102,1200]\n' bjq=b'[1001,1100,1102,1200]\n'
+foreach-init-update-multi llvm DIFF rc=0 bjq_rc=0 out=b'[1,100,11,110,3,101,102,200,13,111,112,210]\n' bjq=b'[1,100,102,200,11,110,112,210]\n'
+foreach-init-update-multi asm DIFF rc=0 bjq_rc=0 out=b'[1,100,11,110,3,101,102,200,13,111,112,210]\n' bjq=b'[1,100,102,200,11,110,112,210]\n'
+reduce-gen-empty-init-multi llvm OK rc=0 bjq_rc=0 out=b'0\n10\n' bjq=b'0\n10\n'
+reduce-gen-empty-init-multi asm OK rc=0 bjq_rc=0 out=b'0\n10\n' bjq=b'0\n10\n'
+foreach-gen-empty llvm OK rc=0 bjq_rc=0 out=b'[]\n' bjq=b'[]\n'
+foreach-gen-empty asm OK rc=0 bjq_rc=0 out=b'[]\n' bjq=b'[]\n'
+reduce-update-array-state llvm DIFF rc=0 bjq_rc=0 out=b'[1,2]\n[1,99]\n[99,2]\n[99,99]\n' bjq=b'[99,99]\n'
+reduce-update-array-state asm DIFF rc=0 bjq_rc=0 out=b'[1,2]\n[1,99]\n[99,2]\n[99,99]\n' bjq=b'[99,99]\n'
+reduce-update-obj-state llvm DIFF rc=0 bjq_rc=0 out=b'{"a":2}\n{"a":1,"b":1}\n{"b":1,"a":2}\n{"b":1}\n' bjq=b'{"b":1}\n'
+reduce-update-obj-state asm DIFF rc=0 bjq_rc=0 out=b'{"a":2}\n{"a":1,"b":1}\n{"b":1,"a":2}\n{"b":1}\n' bjq=b'{"b":1}\n'
+reduce-destructure-multi llvm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n' bjq=b'200\n'
+reduce-destructure-multi asm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n' bjq=b'200\n'
+reduce-nested-multi llvm DIFF rc=0 bjq_rc=0 out=b'6\n14\n15\n23\n14\n22\n23\n31\n15\n23\n24\n32\n23\n31\n32\n40\n' bjq=b'40\n'
+reduce-nested-multi asm DIFF rc=0 bjq_rc=0 out=b'6\n14\n15\n23\n14\n22\n23\n31\n15\n23\n24\n32\n23\n31\n32\n40\n' bjq=b'40\n'
+reduce-in-collect-multi llvm DIFF rc=0 bjq_rc=0 out=b'[3,101,102,200]\n' bjq=b'[200]\n'
+reduce-in-collect-multi asm DIFF rc=0 bjq_rc=0 out=b'[3,101,102,200]\n' bjq=b'[200]\n'
+foreach-top-multi llvm DIFF rc=0 bjq_rc=0 out=b'1\n100\n3\n101\n102\n200\n' bjq=b'1\n100\n102\n200\n'
+foreach-top-multi asm DIFF rc=0 bjq_rc=0 out=b'1\n100\n3\n101\n102\n200\n' bjq=b'1\n100\n102\n200\n'
+reduce-error-mid llvm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+reduce-error-mid asm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+reduce-error-chain2 llvm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+reduce-error-chain2 asm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+foreach-error-mid llvm OK rc=5 bjq_rc=5 out=b'1\n3\n' bjq=b'1\n3\n'
+foreach-error-mid asm OK rc=5 bjq_rc=5 out=b'1\n3\n' bjq=b'1\n3\n'
+foreach-error-collect llvm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+foreach-error-collect asm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+foreach-error-chain2 llvm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+foreach-error-chain2 asm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+foreach-extract-error llvm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+foreach-extract-error asm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+reduce-update-multi-error-later llvm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+reduce-update-multi-error-later asm OK rc=5 bjq_rc=5 out=b'' bjq=b''
+reduce-try-multi llvm OK rc=0 bjq_rc=0 out=b'99\n' bjq=b'99\n'
+reduce-try-multi asm OK rc=0 bjq_rc=0 out=b'99\n' bjq=b'99\n'
+first-reduce-multi llvm DIFF rc=0 bjq_rc=0 out=b'3\n' bjq=b'200\n'
+first-reduce-multi asm DIFF rc=0 bjq_rc=0 out=b'3\n' bjq=b'200\n'
+first-foreach-init-multi llvm OK rc=0 bjq_rc=0 out=b'1\n' bjq=b'1\n'
+first-foreach-init-multi asm OK rc=0 bjq_rc=0 out=b'1\n' bjq=b'1\n'
+limit-foreach-multi llvm DIFF rc=0 bjq_rc=0 out=b'[1,100,3]\n' bjq=b'[1,100,102]\n'
+limit-foreach-multi asm DIFF rc=0 bjq_rc=0 out=b'[1,100,3]\n' bjq=b'[1,100,102]\n'
+limit-foreach-init-multi llvm DIFF rc=0 bjq_rc=0 out=b'[1,11,3]\n' bjq=b'[1,3,11]\n'
+limit-foreach-init-multi asm DIFF rc=0 bjq_rc=0 out=b'[1,11,3]\n' bjq=b'[1,3,11]\n'
+limit-foreach-empty-mid llvm DIFF rc=0 bjq_rc=0 out=b'[1]\n' bjq=b'[1,3]\n'
+limit-foreach-empty-mid asm DIFF rc=0 bjq_rc=0 out=b'[1]\n' bjq=b'[1,3]\n'
+first-reduce-empty llvm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'null\n'
+first-reduce-empty asm DIFF rc=0 bjq_rc=0 out=b'' bjq=b'null\n'
+limit-reduce-init-multi llvm OK rc=0 bjq_rc=0 out=b'[3]\n' bjq=b'[3]\n'
+limit-reduce-init-multi asm OK rc=0 bjq_rc=0 out=b'[3]\n' bjq=b'[3]\n'
+reduce-update-string-state llvm DIFF rc=0 bjq_rc=0 out=b'"ab"\n"az"\n"zb"\n"zz"\n' bjq=b'"zz"\n'
+reduce-update-string-state asm DIFF rc=0 bjq_rc=0 out=b'"ab"\n"az"\n"zb"\n"zz"\n' bjq=b'"zz"\n'
+foreach-extract-state-identity llvm DIFF rc=0 bjq_rc=0 out=b'[1,100,3,101,102,200]\n' bjq=b'[1,100,102,200]\n'
+foreach-extract-state-identity asm DIFF rc=0 bjq_rc=0 out=b'[1,100,3,101,102,200]\n' bjq=b'[1,100,102,200]\n'
+reduce-single-normal llvm OK rc=0 bjq_rc=0 out=b'6\n' bjq=b'6\n'
+reduce-single-normal asm OK rc=0 bjq_rc=0 out=b'6\n' bjq=b'6\n'
+foreach-single-normal llvm OK rc=0 bjq_rc=0 out=b'[1,3,6]\n' bjq=b'[1,3,6]\n'
+foreach-single-normal asm OK rc=0 bjq_rc=0 out=b'[1,3,6]\n' bjq=b'[1,3,6]\n'
+reduce-gen-bind-multi llvm DIFF rc=0 bjq_rc=0 out=b'6\n102\n104\n200\n' bjq=b'200\n'
+reduce-gen-bind-multi asm DIFF rc=0 bjq_rc=0 out=b'6\n102\n104\n200\n' bjq=b'200\n'
+reduce-update-def-multi llvm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n' bjq=b'200\n'
+reduce-update-def-multi asm DIFF rc=0 bjq_rc=0 out=b'3\n101\n102\n200\n' bjq=b'200\n'
+cells=98 fails=54
+('reduce-update-multi', 'llvm', 0, b'200\n', 0, b'3\n101\n102\n200\n')
+('reduce-update-multi', 'asm', 0, b'200\n', 0, b'3\n101\n102\n200\n')
+('reduce-init-update-multi', 'llvm', 0, b'200\n210\n', 0, b'3\n101\n102\n200\n13\n111\n112\n210\n')
+('reduce-init-update-multi', 'asm', 0, b'200\n210\n', 0, b'3\n101\n102\n200\n13\n111\n112\n210\n')
+('reduce-update-empty', 'llvm', 0, b'null\n', 0, b'')
+('reduce-update-empty', 'asm', 0, b'null\n', 0, b'')
+('reduce-update-empty-mid', 'llvm', 0, b'3\n', 0, b'')
+('reduce-update-empty-mid', 'asm', 0, b'3\n', 0, b'')
+('foreach-update-multi', 'llvm', 0, b'[1,100,102,200]\n', 0, b'[1,100,3,101,102,200]\n')
+('foreach-update-multi', 'asm', 0, b'[1,100,102,200]\n', 0, b'[1,100,3,101,102,200]\n')
+('foreach-init-multi', 'llvm', 0, b'[1,3,11,13]\n', 0, b'[1,11,3,13]\n')
+('foreach-init-multi', 'asm', 0, b'[1,3,11,13]\n', 0, b'[1,11,3,13]\n')
+('reduce-update-3out', 'llvm', 0, b'200\n', 0, b'3\n11\n101\n12\n20\n110\n102\n110\n200\n')
+('reduce-update-3out', 'asm', 0, b'200\n', 0, b'3\n11\n101\n12\n20\n110\n102\n110\n200\n')
+('foreach-update-empty-mid', 'llvm', 0, b'[1,3]\n', 0, b'[1]\n')
+('foreach-update-empty-mid', 'asm', 0, b'[1,3]\n', 0, b'[1]\n')
+('reduce-update-empty-empty', 'llvm', 0, b'null\n', 0, b'')
+('reduce-update-empty-empty', 'asm', 0, b'null\n', 0, b'')
+('foreach-update-3out', 'llvm', 0, b'[1,10,100,102,110,200]\n', 0, b'[1,10,100,3,11,101,12,20,110,102,110,200]\n')
+('foreach-update-3out', 'asm', 0, b'[1,10,100,102,110,200]\n', 0, b'[1,10,100,3,11,101,12,20,110,102,110,200]\n')
+('foreach-extract-update-multi', 'llvm', 0, b'[1001,1100,1102,1200]\n', 0, b'[1001,1100,1003,1101,1102,1200]\n')
+('foreach-extract-update-multi', 'asm', 0, b'[1001,1100,1102,1200]\n', 0, b'[1001,1100,1003,1101,1102,1200]\n')
+('foreach-init-update-multi', 'llvm', 0, b'[1,100,102,200,11,110,112,210]\n', 0, b'[1,100,11,110,3,101,102,200,13,111,112,210]\n')
+('foreach-init-update-multi', 'asm', 0, b'[1,100,102,200,11,110,112,210]\n', 0, b'[1,100,11,110,3,101,102,200,13,111,112,210]\n')
+('reduce-update-array-state', 'llvm', 0, b'[99,99]\n', 0, b'[1,2]\n[1,99]\n[99,2]\n[99,99]\n')
+('reduce-update-array-state', 'asm', 0, b'[99,99]\n', 0, b'[1,2]\n[1,99]\n[99,2]\n[99,99]\n')
+('reduce-update-obj-state', 'llvm', 0, b'{"b":1}\n', 0, b'{"a":2}\n{"a":1,"b":1}\n{"b":1,"a":2}\n{"b":1}\n')
+('reduce-update-obj-state', 'asm', 0, b'{"b":1}\n', 0, b'{"a":2}\n{"a":1,"b":1}\n{"b":1,"a":2}\n{"b":1}\n')
+('reduce-destructure-multi', 'llvm', 0, b'200\n', 0, b'3\n101\n102\n200\n')
+('reduce-destructure-multi', 'asm', 0, b'200\n', 0, b'3\n101\n102\n200\n')
+('reduce-nested-multi', 'llvm', 0, b'40\n', 0, b'6\n14\n15\n23\n14\n22\n23\n31\n15\n23\n24\n32\n23\n31\n32\n40\n')
+('reduce-nested-multi', 'asm', 0, b'40\n', 0, b'6\n14\n15\n23\n14\n22\n23\n31\n15\n23\n24\n32\n23\n31\n32\n40\n')
+('reduce-in-collect-multi', 'llvm', 0, b'[200]\n', 0, b'[3,101,102,200]\n')
+('reduce-in-collect-multi', 'asm', 0, b'[200]\n', 0, b'[3,101,102,200]\n')
+('foreach-top-multi', 'llvm', 0, b'1\n100\n102\n200\n', 0, b'1\n100\n3\n101\n102\n200\n')
+('foreach-top-multi', 'asm', 0, b'1\n100\n102\n200\n', 0, b'1\n100\n3\n101\n102\n200\n')
+('first-reduce-multi', 'llvm', 0, b'200\n', 0, b'3\n')
+('first-reduce-multi', 'asm', 0, b'200\n', 0, b'3\n')
+('limit-foreach-multi', 'llvm', 0, b'[1,100,102]\n', 0, b'[1,100,3]\n')
+('limit-foreach-multi', 'asm', 0, b'[1,100,102]\n', 0, b'[1,100,3]\n')
+('limit-foreach-init-multi', 'llvm', 0, b'[1,3,11]\n', 0, b'[1,11,3]\n')
+('limit-foreach-init-multi', 'asm', 0, b'[1,3,11]\n', 0, b'[1,11,3]\n')
+('limit-foreach-empty-mid', 'llvm', 0, b'[1,3]\n', 0, b'[1]\n')
+('limit-foreach-empty-mid', 'asm', 0, b'[1,3]\n', 0, b'[1]\n')
+('first-reduce-empty', 'llvm', 0, b'null\n', 0, b'')
+('first-reduce-empty', 'asm', 0, b'null\n', 0, b'')
+('reduce-update-string-state', 'llvm', 0, b'"zz"\n', 0, b'"ab"\n"az"\n"zb"\n"zz"\n')
+('reduce-update-string-state', 'asm', 0, b'"zz"\n', 0, b'"ab"\n"az"\n"zb"\n"zz"\n')
+('foreach-extract-state-identity', 'llvm', 0, b'[1,100,102,200]\n', 0, b'[1,100,3,101,102,200]\n')
+('foreach-extract-state-identity', 'asm', 0, b'[1,100,102,200]\n', 0, b'[1,100,3,101,102,200]\n')
+('reduce-gen-bind-multi', 'llvm', 0, b'200\n', 0, b'6\n102\n104\n200\n')
+('reduce-gen-bind-multi', 'asm', 0, b'200\n', 0, b'6\n102\n104\n200\n')
+('reduce-update-def-multi', 'llvm', 0, b'200\n', 0, b'3\n101\n102\n200\n')
+('reduce-update-def-multi', 'asm', 0, b'200\n', 0, b'3\n101\n102\n200\n')
