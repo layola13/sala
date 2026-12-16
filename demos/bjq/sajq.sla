@@ -3641,15 +3641,17 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
     // scatter (long shared prefixes cost one counting scan per byte,
     // not a scatter). Bytes below position 8 come from the precomputed
     // prefix word by shift; deeper bytes read the key span directly.
-    // muse 57643 v3 hybrid selection: radix only when pc >= 512 and
-    // the longest key is 17..64 bytes; short keys (lmax <= 16) take
-    // the merge path below, whose prefix-u64 compare decides most
-    // short-key comparisons in one step (57541 two-window confirms:
-    // radix parity on short keys, clear win only on commonprefix).
-    // Keys longer than 64 bytes also take merge, whose cost does
+    // muse 57643 v3 hybrid selection, cap re-ruled by muse 57742:
+    // radix only when pc >= 512 and the longest key is 17..24 bytes.
+    // Short keys (lmax <= 16) take the merge path below, whose
+    // prefix-u64 compare decides most short-key comparisons in one
+    // step. Keys longer than 24 bytes also take merge: the 57643
+    // cp-confirm showed shuffled long common prefixes make radix
+    // slower than merge, worsening monotonically with lmax
+    // (cp32-shuf 1.177, cp60-shuf 1.436), while merge cost does
     // not grow with key length.
     let use_radix: u64 = 0;
-    if pc >= 512 && lmax <= 64 && lmax > 16 { use_radix = 1; };
+    if pc >= 512 && lmax <= 24 && lmax > 16 { use_radix = 1; };
     if use_radix != 0 {
         let rsrc: u64 = idx_base;
         let rdst: u64 = tmp_base;
