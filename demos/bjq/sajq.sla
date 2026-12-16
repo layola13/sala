@@ -3591,14 +3591,16 @@ fn scalar_cmp(st: ptr, x: u64, y: u64, tx: u64) -> i64 {
 // Stable bottom-up merge sort of pair indices 0..pc-1 by key span,
 // written into scratch idx_base (tmp_base is merge scratch). Left
 // run wins ties, matching obj_sorted_pair rank semantics.
-fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
+fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_base: u64) {
     // muse 57385 candidates 1+2+3 (pricing 57326): (1) inline access
     // via hoisted bases + LOAD64_AT/STORE64_AT with merge head caching,
     // replacing per-comparison ld64/scratch_get/sd64 calls; (2) prefix
-    // u64 fast compare: first 8 key bytes big-endian, zero padded;
-    // unequal prefixes decide byte order, equal prefixes fall back to
-    // str_cmp_span so NUL-vs-padding and shared-prefix cases stay
-    // exact; (3) ping-pong src/dst buffers, one final copy back to
+    // u64 fast compare: first 8 key bytes big-endian, zero padded,
+    // precomputed once per pair into pfx_base scratch (pricing 57326
+    // candidate 2 wording); unequal prefixes decide byte order, equal
+    // prefixes fall back to str_cmp_span so NUL-vs-padding and
+    // shared-prefix cases stay exact; (3) ping-pong src/dst buffers,
+    // one final copy back to
     // idx_base only when the pass count leaves the result in tmp.
     // Stability unchanged: left run wins ties (c <= 0 takes left).
     let sb: ptr = OFFSET_PTR(st, 1140854784);
@@ -3608,6 +3610,24 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
     while t < pc {
         STORE64_AT(OFFSET_PTR(sb, (idx_base + t) * 8), t);
         t = t + 1;
+    }
+    let qi: u64 = 0;
+    while qi < pc {
+        let qo: u64 = 0;
+        let qn: u64 = 0;
+        LOAD64_AT(qo, OFFSET_PTR(pb, ((ps + qi) * 3) * 8));
+        LOAD64_AT(qn, OFFSET_PTR(pb, ((ps + qi) * 3 + 1) * 8));
+        let qk: ptr = OFFSET_PTR(tb, qo);
+        let qp: u64 = 0;
+        let qj: u64 = 0;
+        while qj < 8 {
+            let qb: u64 = 0;
+            if qj < qn { qb = AT_BYTE(qk, qj); };
+            qp = qp * 256 + qb;
+            qj = qj + 1;
+        }
+        STORE64_AT(OFFSET_PTR(sb, (pfx_base + qi) * 8), qp);
+        qi = qi + 1;
     }
     let src: u64 = idx_base;
     let dst: u64 = tmp_base;
@@ -3636,27 +3656,13 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
                 LOAD64_AT(pa, OFFSET_PTR(sb, (src + a) * 8));
                     LOAD64_AT(pao, OFFSET_PTR(pb, ((ps + pa) * 3) * 8));
                     LOAD64_AT(pan, OFFSET_PTR(pb, ((ps + pa) * 3 + 1) * 8));
-                    kp = OFFSET_PTR(tb, pao);
-                    pap = 0; pi = 0;
-                    while pi < 8 {
-                        by = 0;
-                        if pi < pan { by = AT_BYTE(kp, pi); };
-                        pap = pap * 256 + by;
-                        pi = pi + 1;
-                    }
+                    LOAD64_AT(pap, OFFSET_PTR(sb, (pfx_base + pa) * 8));
             };
             if b < hi {
                 LOAD64_AT(pbv, OFFSET_PTR(sb, (src + b) * 8));
                     LOAD64_AT(pbo, OFFSET_PTR(pb, ((ps + pbv) * 3) * 8));
                     LOAD64_AT(pbn, OFFSET_PTR(pb, ((ps + pbv) * 3 + 1) * 8));
-                    kp = OFFSET_PTR(tb, pbo);
-                    pbp = 0; pi = 0;
-                    while pi < 8 {
-                        by = 0;
-                        if pi < pbn { by = AT_BYTE(kp, pi); };
-                        pbp = pbp * 256 + by;
-                        pi = pi + 1;
-                    }
+                    LOAD64_AT(pbp, OFFSET_PTR(sb, (pfx_base + pbv) * 8));
             };
             let k: u64 = lo;
             while k < hi {
@@ -3673,14 +3679,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
                             LOAD64_AT(pa, OFFSET_PTR(sb, (src + a) * 8));
                     LOAD64_AT(pao, OFFSET_PTR(pb, ((ps + pa) * 3) * 8));
                     LOAD64_AT(pan, OFFSET_PTR(pb, ((ps + pa) * 3 + 1) * 8));
-                    kp = OFFSET_PTR(tb, pao);
-                    pap = 0; pi = 0;
-                    while pi < 8 {
-                        by = 0;
-                        if pi < pan { by = AT_BYTE(kp, pi); };
-                        pap = pap * 256 + by;
-                        pi = pi + 1;
-                    }
+                    LOAD64_AT(pap, OFFSET_PTR(sb, (pfx_base + pa) * 8));
                         };
                     };
                     if c > 0 {
@@ -3690,14 +3689,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
                             LOAD64_AT(pbv, OFFSET_PTR(sb, (src + b) * 8));
                     LOAD64_AT(pbo, OFFSET_PTR(pb, ((ps + pbv) * 3) * 8));
                     LOAD64_AT(pbn, OFFSET_PTR(pb, ((ps + pbv) * 3 + 1) * 8));
-                    kp = OFFSET_PTR(tb, pbo);
-                    pbp = 0; pi = 0;
-                    while pi < 8 {
-                        by = 0;
-                        if pi < pbn { by = AT_BYTE(kp, pi); };
-                        pbp = pbp * 256 + by;
-                        pi = pi + 1;
-                    }
+                    LOAD64_AT(pbp, OFFSET_PTR(sb, (pfx_base + pbv) * 8));
                         };
                     };
                     took = 1;
@@ -3709,14 +3701,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
                         LOAD64_AT(pa, OFFSET_PTR(sb, (src + a) * 8));
                     LOAD64_AT(pao, OFFSET_PTR(pb, ((ps + pa) * 3) * 8));
                     LOAD64_AT(pan, OFFSET_PTR(pb, ((ps + pa) * 3 + 1) * 8));
-                    kp = OFFSET_PTR(tb, pao);
-                    pap = 0; pi = 0;
-                    while pi < 8 {
-                        by = 0;
-                        if pi < pan { by = AT_BYTE(kp, pi); };
-                        pap = pap * 256 + by;
-                        pi = pi + 1;
-                    }
+                    LOAD64_AT(pap, OFFSET_PTR(sb, (pfx_base + pa) * 8));
                     };
                     took = 1;
                 };
@@ -3727,14 +3712,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64) {
                         LOAD64_AT(pbv, OFFSET_PTR(sb, (src + b) * 8));
                     LOAD64_AT(pbo, OFFSET_PTR(pb, ((ps + pbv) * 3) * 8));
                     LOAD64_AT(pbn, OFFSET_PTR(pb, ((ps + pbv) * 3 + 1) * 8));
-                    kp = OFFSET_PTR(tb, pbo);
-                    pbp = 0; pi = 0;
-                    while pi < 8 {
-                        by = 0;
-                        if pi < pbn { by = AT_BYTE(kp, pi); };
-                        pbp = pbp * 256 + by;
-                        pi = pi + 1;
-                    }
+                    LOAD64_AT(pbp, OFFSET_PTR(sb, (pfx_base + pbv) * 8));
                     };
                     took = 1;
                 };
@@ -3858,7 +3836,7 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
             let ys: u64 = node_get(st, fy, 1);
             if scratch_get(st, fb + 6) == 0 && scratch_get(st, fb + 7) == 0 && (xc != 0 || yc != 0) {
                 let base: u64 = st_get(st, 17);
-                let need: u64 = 2 * xc + 2 * yc;
+                let need: u64 = 3 * xc + 3 * yc;
                 if base + need > 8388608 {
                     st_set(st, 17, rootbase);
                     st_set(st, 125, 8388608);
@@ -3866,12 +3844,12 @@ fn cmp_values(st: ptr, x: u64, y: u64) -> i64 {
                     return 0;
                 };
                 if xc != 0 {
-                    sort_pair_idx(st, xs, xc, base, base + xc);
+                    sort_pair_idx(st, xs, xc, base, base + xc, base + 2 * xc);
                     sd64(scratch_buf(st), fb + 6, base);
                 };
                 if yc != 0 {
-                    sort_pair_idx(st, ys, yc, base + 2 * xc, base + 2 * xc + yc);
-                    sd64(scratch_buf(st), fb + 7, base + 2 * xc);
+                    sort_pair_idx(st, ys, yc, base + 3 * xc, base + 3 * xc + yc, base + 3 * xc + 2 * yc);
+                    sd64(scratch_buf(st), fb + 7, base + 3 * xc);
                 };
                 st_set(st, 17, base + need);
             };
@@ -8987,16 +8965,17 @@ fn eval_keys(st: ptr, val: u64, outsel: u64, sorted: u64) -> i32 {
     }
     if sorted != 0 {
         // muse 57215: stable merge sort (sort_pair_idx) replaces the
-        // O(pc^2) insertion sort; tmp region is [smark+pc, smark+2pc).
+        // O(pc^2) insertion sort; tmp region is [smark+pc, smark+2pc),
+        // prefix region [smark+2pc, smark+3pc) (muse 57385).
         let t: u64 = 0;
-        while t < pc {
+        while t < 2 * pc {
             if scratch_push(st, 0) == 0 {
                 st_set(st, 17, smark);
                 return 0;
             };
             t = t + 1;
         }
-        sort_pair_idx(st, ps, pc, smark, smark + pc);
+        sort_pair_idx(st, ps, pc, smark, smark + pc, smark + 2 * pc);
     };
     let mark2: u64 = list_len(st, 2);
     let j: u64 = 0;
