@@ -6780,7 +6780,7 @@ fn cpipe_push(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     sd64(scratch_buf(st), top + 3, outsel);
     sd64(scratch_buf(st), top + 4, list_len(st, outsel));
     sd64(scratch_buf(st), top + 5, st_get(st, 54));
-    sd64(scratch_buf(st), top + 7, 1024);
+    sd64(scratch_buf(st), top + 7, 0);
     st_set(st, 17, top + 20);
     return 1;
 }
@@ -6816,10 +6816,22 @@ fn cpipe_loop(st: ptr, base: u64) -> i32 {
             let s_skip: u64 = st_get(st, 72);
             let chunk: u64 = scratch_get(st, fb + 7);
             let skip: u64 = scratch_get(st, fb + 6);
+            // 56816: pull only what the outer budget still needs.
+            // Field 7 is the under-fill growth cap (0 on the first
+            // round), doubled from the actual pull after each
+            // under-fill so filtering RHS shapes still grow pulls
+            // geometrically instead of replaying tiny skips.
+            let produced0: u64 = list_len(st, 3) - s_mark;
             let remaining: u64 = chunk;
-            if s_n > list_len(st, 3) - s_mark && s_n - (list_len(st, 3) - s_mark) > remaining {
-                remaining = s_n - (list_len(st, 3) - s_mark);
+            if s_active != 0 && s_n > produced0 && s_n - produced0 > remaining {
+                remaining = s_n - produced0;
             };
+            if s_active != 0 && s_n <= produced0 {
+                st_set(st, 17, fb);
+                result = 1;
+                continue;
+            };
+            if remaining == 0 { remaining = 1024; };
             let mark: u64 = list_len(st, 3);
             sd64(scratch_buf(st), fb + 8, s_active);
             sd64(scratch_buf(st), fb + 9, s_mark);
@@ -6890,7 +6902,7 @@ fn cpipe_loop(st: ptr, base: u64) -> i32 {
             if st_get(st, 34) == 0 { i = i + 1; };
             sd64(scratch_buf(st), fb, 3);
         };
-        while i < items3 && rerr == 0 {
+        while i < items3 && rerr == 0 && (s_active3 == 0 || list_len(st, 3) < s_mark3 + s_n3 + items3) {
             let cfb3: u64 = cont_push(st, 3);
             if cfb3 == 4294967295 { return 0; };
             cont_set(st, cfb3, 5, base);
@@ -6934,7 +6946,7 @@ fn cpipe_loop(st: ptr, base: u64) -> i32 {
             continue;
         };
         sd64(scratch_buf(st), fb + 6, scratch_get(st, fb + 6) + items3);
-        let nchunk: u64 = scratch_get(st, fb + 7) * 2;
+        let nchunk: u64 = remaining3 * 2;
         if nchunk > 1048576 { nchunk = 1048576; };
         sd64(scratch_buf(st), fb + 7, nchunk);
         sd64(scratch_buf(st), fb, 0);
@@ -6995,20 +7007,25 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
     if nchains > 0 { state = list_get(st, 1, smark + c); };
     let skip: u64 = 0;
     let chunk: u64 = 8192;
-    if kind == 47 { chunk = 1024; };
+    if kind == 47 { chunk = 0; };
     let done: i32 = 0;
     while done == 0 {
         let s_active: u64 = 0; LOAD64_AT(s_active, OFFSET_PTR(st, 67 * 8));
         let s_mark: u64 = 0; LOAD64_AT(s_mark, OFFSET_PTR(st, 68 * 8));
         let s_n: u64 = 0; LOAD64_AT(s_n, OFFSET_PTR(st, 69 * 8));
         let s_skip: u64 = 0; LOAD64_AT(s_skip, OFFSET_PTR(st, 72 * 8));
-        if kind == 47 && s_n > list_len(st, 3) - s_mark && s_n - (list_len(st, 3) - s_mark) > chunk {
-            chunk = s_n - (list_len(st, 3) - s_mark);
+        // 56816: foreach pulls only the outer budget remainder,
+        // growing geometrically on under-fill (reduce keeps its
+        // fixed growth: it must scan the whole generator).
+        let pull: u64 = chunk;
+        if kind == 47 && s_active != 0 && s_n > list_len(st, 3) - s_mark && s_n - (list_len(st, 3) - s_mark) > pull {
+            pull = s_n - (list_len(st, 3) - s_mark);
         };
+        if pull == 0 { pull = 1024; };
         let mark: u64 = list_len(st, 3);
         st_set(st, 67, 1);
         st_set(st, 68, mark);
-        st_set(st, 69, chunk);
+        st_set(st, 69, pull);
         st_set(st, 70, 0);
         st_set(st, 72, skip);
         eval(st, ast_get(st, ast, 1), val, 3);
@@ -7026,7 +7043,7 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         st_set(st, 72, 0);
         let rerr: u64 = 0;
         let i: u64 = 0;
-        while i < items && rerr == 0 && nchains > 0 {
+        while i < items && rerr == 0 && nchains > 0 && (kind != 47 || s_active == 0 || list_len(st, 3) < s_mark + s_n + items) {
             let gv: u64 = list_get(st, 3, mark + i);
             let save_head: u64 = 0; LOAD64_AT(save_head, OFFSET_PTR(st, 59 * 8));
             let save_cnt_r: u64 = 0; LOAD64_AT(save_cnt_r, OFFSET_PTR(st, 60 * 8));
@@ -7088,9 +7105,9 @@ fn eval_reduce_chunked(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
             st_set(st, 34, gerr);
             return 0;
         };
-        if items < chunk { done = 1; };
+        if items < pull { done = 1; };
         skip = skip + items;
-        chunk = chunk * 2;
+        chunk = pull * 2;
         if chunk > 1048576 { chunk = 1048576; };
     }
     if nchains > 0 { list_push(st, 1, state); };
