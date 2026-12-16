@@ -3835,9 +3835,61 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
         };
     };
     if s_sorted == 0 && use_radix == 0 {
+    // muse 58251 candidate 5 (pricing 57954 segment 2): small-run
+    // insertion finish. Bottom-up merge spends its first log2(T)
+    // passes shuffling runs of length <= T through the full merge
+    // machinery (head reloads + ping-pong copies); a stable
+    // insertion sort of each length-T run in place replaces those
+    // passes with one local pass whose comparisons mostly decide
+    // on the prefix u64. Merge then starts at width T. Stability:
+    // shift only while cmp(prev, key) > 0, so equal keys keep
+    // input order, matching the merge path left-wins-ties rule.
+    let ins_t: u64 = 16;
+    let ins_lo: u64 = 0;
+    while ins_lo < pc {
+        let ins_hi: u64 = ins_lo + ins_t;
+        if ins_hi > pc { ins_hi = pc; };
+        let ins_i: u64 = ins_lo + 1;
+        while ins_i < ins_hi {
+            let ins_key: u64 = 0;
+            LOAD64_AT(ins_key, OFFSET_PTR(sb, (idx_base + ins_i) * 8));
+            let ins_kp: u64 = 0;
+            LOAD64_AT(ins_kp, OFFSET_PTR(sb, (pfx_base + ins_key) * 8));
+            let ins_ko: u64 = 0;
+            let ins_kn: u64 = 0;
+            LOAD64_AT(ins_ko, OFFSET_PTR(pb, ((ps + ins_key) * 3) * 8));
+            LOAD64_AT(ins_kn, OFFSET_PTR(pb, ((ps + ins_key) * 3 + 1) * 8));
+            let ins_j: u64 = ins_i;
+            let ins_go: u64 = 1;
+            while ins_j > ins_lo && ins_go != 0 {
+                let ins_pv: u64 = 0;
+                LOAD64_AT(ins_pv, OFFSET_PTR(sb, (idx_base + ins_j - 1) * 8));
+                let ins_pp: u64 = 0;
+                LOAD64_AT(ins_pp, OFFSET_PTR(sb, (pfx_base + ins_pv) * 8));
+                let ins_c: i64 = 0;
+                if ins_pp < ins_kp { ins_c = -1; };
+                if ins_pp > ins_kp { ins_c = 1; };
+                if ins_pp == ins_kp {
+                    let ins_po: u64 = 0;
+                    let ins_pn: u64 = 0;
+                    LOAD64_AT(ins_po, OFFSET_PTR(pb, ((ps + ins_pv) * 3) * 8));
+                    LOAD64_AT(ins_pn, OFFSET_PTR(pb, ((ps + ins_pv) * 3 + 1) * 8));
+                    ins_c = str_cmp_span(st, ins_po, ins_pn, ins_ko, ins_kn);
+                };
+                if ins_c > 0 {
+                    STORE64_AT(OFFSET_PTR(sb, (idx_base + ins_j) * 8), ins_pv);
+                    ins_j = ins_j - 1;
+                };
+                if ins_c <= 0 { ins_go = 0; };
+            }
+            STORE64_AT(OFFSET_PTR(sb, (idx_base + ins_j) * 8), ins_key);
+            ins_i = ins_i + 1;
+        }
+        ins_lo = ins_lo + ins_t;
+    }
     let src: u64 = idx_base;
     let dst: u64 = tmp_base;
-    let w: u64 = 1;
+    let w: u64 = ins_t;
     while w < pc {
         let lo: u64 = 0;
         while lo < pc {
