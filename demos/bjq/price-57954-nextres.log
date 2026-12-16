@@ -1,0 +1,195 @@
+NEXTRES57954 start load1=9.71
+n=50000 numorder q=length bin=asm min=0.3133 med=0.3899 sha=1833dec4f110 eq=True load1=9.8
+n=50000 numorder q=length bin=llvm min=0.0174 med=0.1024 sha=1833dec4f110 eq=True load1=9.8
+n=50000 numorder q=length bin=bjq min=0.0948 med=0.0971 sha=1833dec4f110 eq=True load1=9.8
+n=50000 numorder q=keys_unsorted|length bin=asm min=0.4004 med=0.5908 sha=1833dec4f110 eq=True load1=9.8
+n=50000 numorder q=keys_unsorted|length bin=llvm min=0.0958 med=0.1950 sha=1833dec4f110 eq=True load1=9.8
+n=50000 numorder q=keys_unsorted|length bin=bjq min=0.1002 med=0.1051 sha=1833dec4f110 eq=True load1=9.8
+n=50000 numorder q=keys|length bin=asm min=0.7854 med=1.0031 sha=1833dec4f110 eq=True load1=10.3
+n=50000 numorder q=keys|length bin=llvm min=0.1886 med=0.2041 sha=1833dec4f110 eq=True load1=10.3
+n=50000 numorder q=keys|length bin=bjq min=0.1053 med=0.1181 sha=1833dec4f110 eq=True load1=10.3
+n=50000 numorder q=keys bin=asm min=0.9854 med=1.4015 sha=d4700e791c48 eq=True load1=10.5
+n=50000 numorder q=keys bin=llvm min=0.1024 med=0.1142 sha=d4700e791c48 eq=True load1=10.5
+n=50000 numorder q=keys bin=bjq min=0.1024 med=0.2020 sha=d4700e791c48 eq=True load1=10.5
+n=50000 lexsorted q=length bin=asm min=0.2036 med=0.6051 sha=1833dec4f110 eq=True load1=10.2
+n=50000 lexsorted q=length bin=llvm min=0.0185 med=0.0213 sha=1833dec4f110 eq=True load1=10.2
+n=50000 lexsorted q=length bin=bjq min=0.0775 med=0.1036 sha=1833dec4f110 eq=True load1=10.2
+n=50000 lexsorted q=keys_unsorted|length bin=asm min=0.3177 med=0.5142 sha=1833dec4f110 eq=True load1=10.0
+n=50000 lexsorted q=keys_unsorted|length bin=llvm min=0.2811 med=0.3892 sha=1833dec4f110 eq=True load1=10.0
+n=50000 lexsorted q=keys_unsorted|length bin=bjq min=0.1072 med=0.1929 sha=1833dec4f110 eq=True load1=10.0
+n=50000 lexsorted q=keys|length bin=asm min=0.6064 med=0.6978 sha=1833dec4f110 eq=True load1=9.8
+n=50000 lexsorted q=keys|length bin=llvm min=0.0935 med=0.3199 sha=1833dec4f110 eq=True load1=9.8
+n=50000 lexsorted q=keys|length bin=bjq min=0.1037 med=0.2055 sha=1833dec4f110 eq=True load1=9.8
+n=50000 lexsorted q=keys bin=asm min=1.0042 med=1.1186 sha=d4700e791c48 eq=True load1=9.8
+n=50000 lexsorted q=keys bin=llvm min=0.0718 med=0.3744 sha=d4700e791c48 eq=True load1=9.8
+n=50000 lexsorted q=keys bin=bjq min=0.1058 med=0.1978 sha=d4700e791c48 eq=True load1=9.8
+n=50000 shuffled q=length bin=asm min=0.4031 med=0.6919 sha=1833dec4f110 eq=True load1=9.7
+n=50000 shuffled q=length bin=llvm min=0.0852 med=0.1005 sha=1833dec4f110 eq=True load1=9.7
+n=50000 shuffled q=length bin=bjq min=0.0982 med=0.1146 sha=1833dec4f110 eq=True load1=9.7
+n=50000 shuffled q=keys_unsorted|length bin=asm min=0.2982 med=0.4079 sha=1833dec4f110 eq=True load1=9.7
+n=50000 shuffled q=keys_unsorted|length bin=llvm min=0.0939 med=0.1003 sha=1833dec4f110 eq=True load1=9.7
+n=50000 shuffled q=keys_unsorted|length bin=bjq min=0.1788 med=0.2127 sha=1833dec4f110 eq=True load1=9.7
+n=50000 shuffled q=keys|length bin=asm min=1.1102 med=1.1180 sha=1833dec4f110 eq=True load1=9.3
+n=50000 shuffled q=keys|length bin=llvm min=0.1974 med=0.3030 sha=1833dec4f110 eq=True load1=9.3
+n=50000 shuffled q=keys|length bin=bjq min=0.2970 med=0.3854 sha=1833dec4f110 eq=True load1=9.3
+n=50000 shuffled q=keys bin=asm min=1.2147 med=1.4839 sha=d4700e791c48 eq=True load1=8.9
+n=50000 shuffled q=keys bin=llvm min=0.1117 med=0.2904 sha=d4700e791c48 eq=True load1=8.9
+n=50000 shuffled q=keys bin=bjq min=0.2750 med=0.4045 sha=d4700e791c48 eq=True load1=8.9
+n=50000 commonprefix q=length bin=asm min=0.7997 med=0.9003 sha=1833dec4f110 eq=True load1=8.8
+n=50000 commonprefix q=length bin=llvm min=0.1103 med=0.1973 sha=1833dec4f110 eq=True load1=8.8
+n=50000 commonprefix q=length bin=bjq min=0.1013 med=0.1042 sha=1833dec4f110 eq=True load1=8.8
+n=50000 commonprefix q=keys_unsorted|length bin=asm min=0.5056 med=0.9080 sha=1833dec4f110 eq=True load1=8.4
+n=50000 commonprefix q=keys_unsorted|length bin=llvm min=0.1074 med=0.3826 sha=1833dec4f110 eq=True load1=8.4
+n=50000 commonprefix q=keys_unsorted|length bin=bjq min=0.3987 med=0.4110 sha=1833dec4f110 eq=True load1=8.4
+n=50000 commonprefix q=keys|length bin=asm min=3.1874 med=3.9015 sha=1833dec4f110 eq=True load1=8.6
+n=50000 commonprefix q=keys|length bin=llvm min=0.6171 med=0.8964 sha=1833dec4f110 eq=True load1=8.6
+n=50000 commonprefix q=keys|length bin=bjq min=0.6086 med=0.8855 sha=1833dec4f110 eq=True load1=8.6
+n=50000 commonprefix q=keys bin=asm min=3.3276 med=4.5971 sha=19f6a2fdab1c eq=True load1=8.9
+n=50000 commonprefix q=keys bin=llvm min=0.6107 med=0.9035 sha=19f6a2fdab1c eq=True load1=8.9
+n=50000 commonprefix q=keys bin=bjq min=0.8180 med=0.9856 sha=19f6a2fdab1c eq=True load1=8.9
+n=100000 numorder q=length bin=asm min=0.6884 med=1.0008 sha=b80500a01f98 eq=True load1=9.3
+n=100000 numorder q=length bin=llvm min=0.2074 med=0.2878 sha=b80500a01f98 eq=True load1=9.3
+n=100000 numorder q=length bin=bjq min=0.2106 med=0.2895 sha=b80500a01f98 eq=True load1=9.3
+n=100000 numorder q=keys_unsorted|length bin=asm min=0.8852 med=0.9062 sha=b80500a01f98 eq=True load1=11.1
+n=100000 numorder q=keys_unsorted|length bin=llvm min=0.1155 med=0.1215 sha=b80500a01f98 eq=True load1=11.1
+n=100000 numorder q=keys_unsorted|length bin=bjq min=0.3050 med=0.3714 sha=b80500a01f98 eq=True load1=11.1
+n=100000 numorder q=keys|length bin=asm min=1.2928 med=1.6024 sha=b80500a01f98 eq=True load1=12.5
+n=100000 numorder q=keys|length bin=llvm min=0.1251 med=0.3982 sha=b80500a01f98 eq=True load1=12.5
+n=100000 numorder q=keys|length bin=bjq min=0.3939 med=0.8018 sha=b80500a01f98 eq=True load1=12.5
+n=100000 numorder q=keys bin=asm min=2.2794 med=2.6305 sha=d90d5b76e4ba eq=True load1=14.6
+n=100000 numorder q=keys bin=llvm min=0.2119 med=0.5857 sha=d90d5b76e4ba eq=True load1=14.6
+n=100000 numorder q=keys bin=bjq min=0.2890 med=0.3102 sha=d90d5b76e4ba eq=True load1=14.6
+n=100000 lexsorted q=length bin=asm min=1.0086 med=1.3069 sha=b80500a01f98 eq=True load1=16.9
+n=100000 lexsorted q=length bin=llvm min=0.1064 med=0.2006 sha=b80500a01f98 eq=True load1=16.9
+n=100000 lexsorted q=length bin=bjq min=0.1951 med=0.3846 sha=b80500a01f98 eq=True load1=16.9
+n=100000 lexsorted q=keys_unsorted|length bin=asm min=1.1143 med=1.5110 sha=b80500a01f98 eq=True load1=18.4
+n=100000 lexsorted q=keys_unsorted|length bin=llvm min=0.1931 med=0.1984 sha=b80500a01f98 eq=True load1=18.4
+n=100000 lexsorted q=keys_unsorted|length bin=bjq min=0.4937 med=0.6081 sha=b80500a01f98 eq=True load1=18.4
+n=100000 lexsorted q=keys|length bin=asm min=2.6075 med=3.2910 sha=b80500a01f98 eq=True load1=22.6
+n=100000 lexsorted q=keys|length bin=llvm min=0.5061 med=0.6000 sha=b80500a01f98 eq=True load1=22.6
+n=100000 lexsorted q=keys|length bin=bjq min=0.5087 med=0.5254 sha=b80500a01f98 eq=True load1=22.6
+n=100000 lexsorted q=keys bin=asm min=2.8125 med=3.1154 sha=d90d5b76e4ba eq=True load1=25.6
+n=100000 lexsorted q=keys bin=llvm min=0.5021 med=0.6189 sha=d90d5b76e4ba eq=True load1=25.6
+n=100000 lexsorted q=keys bin=bjq min=0.5182 med=1.0939 sha=d90d5b76e4ba eq=True load1=25.6
+n=100000 shuffled q=length bin=asm min=0.9102 med=1.0984 sha=b80500a01f98 eq=True load1=25.8
+n=100000 shuffled q=length bin=llvm min=0.4074 med=0.5990 sha=b80500a01f98 eq=True load1=25.8
+n=100000 shuffled q=length bin=bjq min=0.2111 med=0.4971 sha=b80500a01f98 eq=True load1=25.8
+n=100000 shuffled q=keys_unsorted|length bin=asm min=0.8198 med=1.4774 sha=b80500a01f98 eq=True load1=25.4
+n=100000 shuffled q=keys_unsorted|length bin=llvm min=0.1196 med=0.3104 sha=b80500a01f98 eq=True load1=25.4
+n=100000 shuffled q=keys_unsorted|length bin=bjq min=0.4928 med=0.5810 sha=b80500a01f98 eq=True load1=25.4
+n=100000 shuffled q=keys|length bin=asm min=4.4147 med=4.8952 sha=b80500a01f98 eq=True load1=28.3
+n=100000 shuffled q=keys|length bin=llvm min=0.6949 med=0.8913 sha=b80500a01f98 eq=True load1=28.3
+n=100000 shuffled q=keys|length bin=bjq min=1.2929 med=1.7065 sha=b80500a01f98 eq=True load1=28.3
+n=100000 shuffled q=keys bin=asm min=2.3082 med=3.8811 sha=d90d5b76e4ba eq=True load1=28.9
+n=100000 shuffled q=keys bin=llvm min=0.8026 med=0.9856 sha=d90d5b76e4ba eq=True load1=28.9
+n=100000 shuffled q=keys bin=bjq min=0.9847 med=1.0039 sha=d90d5b76e4ba eq=True load1=28.9
+n=100000 commonprefix q=length bin=asm min=2.3902 med=2.6896 sha=b80500a01f98 eq=True load1=31.0
+n=100000 commonprefix q=length bin=llvm min=0.9845 med=1.3055 sha=b80500a01f98 eq=True load1=31.0
+n=100000 commonprefix q=length bin=bjq min=0.6006 med=0.7958 sha=b80500a01f98 eq=True load1=31.0
+n=100000 commonprefix q=keys_unsorted|length bin=asm min=2.5101 med=3.4036 sha=b80500a01f98 eq=True load1=32.8
+n=100000 commonprefix q=keys_unsorted|length bin=llvm min=1.0206 med=1.0912 sha=b80500a01f98 eq=True load1=32.8
+n=100000 commonprefix q=keys_unsorted|length bin=bjq min=2.0999 med=2.8758 sha=b80500a01f98 eq=True load1=32.8
+n=100000 commonprefix q=keys|length bin=asm min=8.4764 med=10.9040 sha=b80500a01f98 eq=True load1=36.0
+n=100000 commonprefix q=keys|length bin=llvm min=2.4927 med=2.8892 sha=b80500a01f98 eq=True load1=36.0
+n=100000 commonprefix q=keys|length bin=bjq min=3.2932 med=4.8076 sha=b80500a01f98 eq=True load1=36.0
+n=100000 commonprefix q=keys bin=asm min=10.5916 med=13.0928 sha=8ed33fb7b210 eq=True load1=37.0
+n=100000 commonprefix q=keys bin=llvm min=3.1039 med=3.1108 sha=8ed33fb7b210 eq=True load1=37.0
+n=100000 commonprefix q=keys bin=bjq min=2.8052 med=2.8913 sha=8ed33fb7b210 eq=True load1=37.0
+DECOMP bin n order parse build sort print total_keys sort_share parse_ratio_vs_llvm sort_ratio_vs_llvm
+DECOMP asm 50000 numorder parse=0.3133 build=0.0872 sort=0.3850 print=0.2000 total=0.9854 sort_share=49.0%
+DECOMP llvm 50000 numorder parse=0.0174 build=0.0784 sort=0.0927 print=-0.0861 total=0.1024 sort_share=49.2%
+DECOMP bjq 50000 numorder parse=0.0948 build=0.0054 sort=0.0051 print=-0.0029 total=0.1024 sort_share=4.9%
+RATIO 50000 numorder parse_asm/llvm=18.05 sort_asm/llvm=4.15 keyslen_asm/bjq=7.46
+DECOMP asm 50000 lexsorted parse=0.2036 build=0.1141 sort=0.2887 print=0.3978 total=1.0042 sort_share=47.6%
+DECOMP llvm 50000 lexsorted parse=0.0185 build=0.2627 sort=-0.1877 print=-0.0216 total=0.0718 sort_share=-200.8%
+DECOMP bjq 50000 lexsorted parse=0.0775 build=0.0297 sort=-0.0035 print=0.0020 total=0.1058 sort_share=-3.4%
+RATIO 50000 lexsorted parse_asm/llvm=11.02 sort_asm/llvm=0.00 keyslen_asm/bjq=5.85
+DECOMP asm 50000 shuffled parse=0.4031 build=-0.1049 sort=0.8120 print=0.1046 total=1.2147 sort_share=73.1%
+DECOMP llvm 50000 shuffled parse=0.0852 build=0.0087 sort=0.1036 print=-0.0857 total=0.1117 sort_share=52.5%
+DECOMP bjq 50000 shuffled parse=0.0982 build=0.0806 sort=0.1182 print=-0.0220 total=0.2750 sort_share=39.8%
+RATIO 50000 shuffled parse_asm/llvm=4.73 sort_asm/llvm=7.84 keyslen_asm/bjq=3.74
+DECOMP asm 50000 commonprefix parse=0.7997 build=-0.2941 sort=2.6818 print=0.1402 total=3.3276 sort_share=84.1%
+DECOMP llvm 50000 commonprefix parse=0.1103 build=-0.0029 sort=0.5097 print=-0.0065 total=0.6107 sort_share=82.6%
+DECOMP bjq 50000 commonprefix parse=0.1013 build=0.2974 sort=0.2099 print=0.2094 total=0.8180 sort_share=34.5%
+RATIO 50000 commonprefix parse_asm/llvm=7.25 sort_asm/llvm=5.26 keyslen_asm/bjq=5.24
+DECOMP asm 100000 numorder parse=0.6884 build=0.1968 sort=0.4076 print=0.9866 total=2.2794 sort_share=31.5%
+DECOMP llvm 100000 numorder parse=0.2074 build=-0.0919 sort=0.0096 print=0.0868 total=0.2119 sort_share=7.7%
+DECOMP bjq 100000 numorder parse=0.2106 build=0.0944 sort=0.0888 print=-0.1049 total=0.2890 sort_share=22.6%
+RATIO 100000 numorder parse_asm/llvm=3.32 sort_asm/llvm=42.31 keyslen_asm/bjq=3.28
+DECOMP asm 100000 lexsorted parse=1.0086 build=0.1057 sort=1.4932 print=0.2050 total=2.8125 sort_share=57.3%
+DECOMP llvm 100000 lexsorted parse=0.1064 build=0.0867 sort=0.3130 print=-0.0040 total=0.5021 sort_share=61.8%
+DECOMP bjq 100000 lexsorted parse=0.1951 build=0.2986 sort=0.0150 print=0.0096 total=0.5182 sort_share=2.9%
+RATIO 100000 lexsorted parse_asm/llvm=9.48 sort_asm/llvm=4.77 keyslen_asm/bjq=5.13
+DECOMP asm 100000 shuffled parse=0.9102 build=-0.0904 sort=3.5949 print=-2.1065 total=2.3082 sort_share=81.4%
+DECOMP llvm 100000 shuffled parse=0.4074 build=-0.2878 sort=0.5753 print=0.1077 total=0.8026 sort_share=82.8%
+DECOMP bjq 100000 shuffled parse=0.2111 build=0.2816 sort=0.8001 print=-0.3081 total=0.9847 sort_share=61.9%
+RATIO 100000 shuffled parse_asm/llvm=2.23 sort_asm/llvm=6.25 keyslen_asm/bjq=3.41
+DECOMP asm 100000 commonprefix parse=2.3902 build=0.1199 sort=5.9664 print=2.1151 total=10.5916 sort_share=70.4%
+DECOMP llvm 100000 commonprefix parse=0.9845 build=0.0362 sort=1.4720 print=0.6112 total=3.1039 sort_share=59.1%
+DECOMP bjq 100000 commonprefix parse=0.6006 build=1.4993 sort=1.1932 print=-0.4880 total=2.8052 sort_share=36.2%
+RATIO 100000 commonprefix parse_asm/llvm=2.43 sort_asm/llvm=4.05 keyslen_asm/bjq=2.57
+PERF shuffled record rc=0 err=
+===PERF ASM shuffled===
+    11.95%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3725
+     9.13%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3731
+     7.63%  sajq-asm  sajq-asm              [.] sla__ld64_L_ENTRY
+     6.58%  sajq-asm  [kernel.kallsyms]     [k] smp_call_function_many_cond
+     3.44%  sajq-asm  [kernel.kallsyms]     [k] _raw_spin_unlock_irqrestore
+     1.73%  sajq-asm  [kernel.kallsyms]     [k] _raw_spin_unlock_irq
+     1.31%  sajq-asm  sajq-asm              [.] sla__st_get_L_ENTRY
+     1.31%  sajq-asm  [kernel.kallsyms]     [k] should_skip_vma
+     1.29%  sajq-asm  sajq-asm              [.] sla__sd64_L_ENTRY
+     1.28%  sajq-asm  [kernel.kallsyms]     [k] mt_find
+     1.23%  sajq-asm  sajq-asm              [.] sla__node_new_L_MERGE_11
+     1.17%  sajq-asm  sajq-asm              [.] sla__scratch_push_L_ENTRY
+     1.16%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3728
+     1.12%  sajq-asm  [kernel.kallsyms]     [k] clear_page_erms
+     1.11%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3722
+     1.01%  sajq-asm  [kernel.kallsyms]     [k] walk_page_range_mm
+     1.00%  sajq-asm  [kernel.kallsyms]     [k] page_vma_mapped_walk
+     0.97%  sajq-asm  sajq-asm              [.] sla__scratch_push_L_MERGE_38
+     0.96%  sajq-asm  [kernel.kallsyms]     [k] handle_softirqs
+     0.85%  sajq-asm  sajq-asm              [.] sla__decode_run_L_WHILE_BODY_281
+     0.83%  sajq-asm  sajq-asm              [.] sla__parse_object_L_WHILE_BODY_845
+     0.75%  sajq-asm  sajq-asm              [.] sla__skip_ws_L_ENTRY
+     0.72%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3713
+     0.72%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3697
+     0.68%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_WHILE_HEAD_3703
+     0.67%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3700
+     0.62%  sajq-asm  sajq-asm              [.] sla__bytes_eq_L_WHILE_BODY_2982
+     0.62%  sajq-asm  sajq-asm              [.] sla__dedupe_pairs_L_WHILE_BODY_696
+     0.61%  sajq-asm  [kernel.kallsyms]     [k] map_pte
+     0.56%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_MERGE_3715
+PERF commonprefix record rc=0 err=
+===PERF ASM commonprefix===
+    29.11%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_WHILE_BODY_3515
+     6.09%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3725
+     5.18%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3731
+     4.33%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_WHILE_HEAD_3514
+     3.69%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_MERGE_3520
+     3.59%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_MERGE_3523
+     3.24%  sajq-asm  sajq-asm              [.] sla__ld64_L_ENTRY
+     2.82%  sajq-asm  [kernel.kallsyms]     [k] smp_call_function_many_cond
+     2.33%  sajq-asm  [kernel.kallsyms]     [k] _raw_spin_unlock_irqrestore
+     1.78%  sajq-asm  sajq-asm              [.] sla__decode_run_L_WHILE_BODY_281
+     1.50%  sajq-asm  sajq-asm              [.] sla__dedupe_pairs_L_WHILE_BODY_696
+     1.04%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_ENTRY
+     1.01%  sajq-asm  [kernel.kallsyms]     [k] should_skip_vma
+     0.99%  sajq-asm  [kernel.kallsyms]     [k] mt_find
+     0.94%  sajq-asm  [kernel.kallsyms]     [k] _raw_spin_unlock_irq
+     0.89%  sajq-asm  [kernel.kallsyms]     [k] handle_softirqs
+     0.80%  sajq-asm  sajq-asm              [.] sla__bytes_eq_L_WHILE_BODY_2982
+     0.74%  sajq-asm  [kernel.kallsyms]     [k] clear_page_erms
+     0.74%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_THEN_3518
+     0.64%  sajq-asm  [kernel.kallsyms]     [k] walk_page_range_mm
+     0.63%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3722
+     0.58%  sajq-asm  sajq-asm              [.] sla__st_get_L_ENTRY
+     0.58%  sajq-asm  [kernel.kallsyms]     [k] page_vma_mapped_walk
+     0.55%  sajq-asm  sajq-asm              [.] sla__sd64_L_ENTRY
+     0.54%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3719
+     0.52%  sajq-asm  sajq-asm              [.] sla__sort_pair_idx_L_THEN_3700
+     0.51%  sajq-asm  sajq-asm              [.] sla__node_new_L_MERGE_11
+     0.51%  sajq-asm  sajq-asm              [.] sla__str_cmp_span_L_THEN_3521
+     0.49%  sajq-asm  sajq-asm              [.] sla__decode_run_L_SC_MERGE_286
+     0.46%  sajq-asm  sajq-asm              [.] sla__region_L_ENTRY
+NEXTRES57954_DONE load1=35.05
