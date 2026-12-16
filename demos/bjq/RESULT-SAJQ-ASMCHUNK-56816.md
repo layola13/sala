@@ -105,4 +105,34 @@ path this segment does not touch).
 - k2000 M500 asm 18.5s vs GT 3.6s: genuine per-eval asm floor
   (~16us/RHS eval), not chunked-pull waste; unchanged by this segment.
 - pipe-multi-5000 remains GT-unjudged (pre-existing).
-- depth-gate-54972 result appended below before push.
+- depth-gate-54972 rerun result appended below (supersedes the
+  no-disk-evidence attempts voided in sent 56968).
+
+## Depth-gate rerun (2026-12-16 evening, pid 2957426)
+
+The first depth-gate attempts this segment left no output on disk;
+their in-round readings (36/97, 54/97) were voided (sent 56968) and
+are superseded by this rerun. Rerun: depth-gate-54972.py detached
+pid 2957426, output demos/bjq/depth-gate-56816.out (103 lines,
+44928 bytes, md5 0cd1d6d7ce67bce1476e421ea1055104, finished
+20:25 CST). 97 cells classified on both backends:
+
+- MATCH 91/97 per backend (llvm and asm identical tallies)
+- REJECT-MATCH 3/97 per backend
+- GUARD-RC5(GT-rejects) 2/97: print-1000001 and tojson-len-1000001
+  (GT rc -11 SIGSEGV; sajq rc5 explicit, empty output) — the
+  registered guard pattern, unchanged from the ewd gate
+- DIFF 1/97: walk-obj-9000 — GT TIMEOUT (unjudged); sajq llvm and
+  asm both rc0, output 54001, sha 26c9e0de023a14d3 identical across
+  backends and equal to the merge-deep-9000 model value. The gate
+  SUMMARY counts fails=2 for this one cell (expected GUARD-RC5 on
+  both backends); residuals=0. Not claimed as a pass: GT-unjudged
+  cell with model-consistent sajq output, left to muse ruling,
+  same handling as the ewd GT-side residuals (56794).
+- merge-deep-9000, the ewd gate's GT-OOM fail, MATCHes in this run
+  (harness GT-SLOW model-GT note).
+
+Net vs the ewd gate (c2ba8b7, fails=2 merge-deep-9000 GT-OOM):
+same fail count, different cell; the 56816 chunked-pipe change
+introduces no new depth-gate diffs. The one DIFF is a GT timeout
+on a cell sajq now completes with the model value.
