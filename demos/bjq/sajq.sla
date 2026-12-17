@@ -3756,7 +3756,10 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
     // inputs from short shuffled runs at equal orderedness).
     // Radix when lmax <= 20 (wins or neutral even shuffled), or
     // orderedness >= 0.88 with (lmax <= 36, or orderedness >=
-    // 0.97, or lag-cpl >= lmax - 4). Small inputs (pc < 4096)
+    // 0.97 with lmax <= 48, or lag-cpl >= lmax - 4). The runs
+    // band (0.88 <= orderedness < 0.97) with lmax > 48 routes
+    // merge, and orderedness >= 0.97 with lmax > 48 must pass
+    // the lag test (muse 58648 ruling A). Small inputs (pc < 4096)
     // keep the previous cap24 rule so sampling cost stays
     // negligible. The presorted scan above already returned
     // identity for fully sorted inputs.
@@ -3865,8 +3868,8 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
             if g_tot > 0 && g_max * 100 >= g_tot * 88 { g_ord88 = 1; };
             if g_tot > 0 && g_max * 100 >= g_tot * 97 { g_ord97 = 1; };
             if g_ord88 != 0 && lmax <= 36 { use_radix = 1; };
-            if g_ord97 != 0 { use_radix = 1; };
-            if g_ord88 != 0 && use_radix == 0 {
+            if g_ord97 != 0 && lmax <= 48 { use_radix = 1; };
+            if g_ord88 != 0 && use_radix == 0 && (lmax <= 48 || g_ord97 != 0) {
                 let g_lag: u64 = 64;
                 let g_lplan: u64 = 160;
                 let g_lstep: u64 = (pc - g_lag) / g_lplan;
