@@ -618,6 +618,65 @@ unsigned long num_parse(const char *src, unsigned long len)
             }
         }
     }
+    /* muse 59199: decimal fast path. Grammar: -?digits(.digits)?
+     * ([eE][+-]?digits)? with at most 15 significant digits and
+     * a decimal exponent in [-22, 22]. The mantissa (< 2^53) and
+     * the power of ten are both exact doubles, so one IEEE
+     * multiply/divide is correctly rounded, bit-identical to
+     * strtod. Anything outside falls through to strtod. */
+    {
+        unsigned long i = 0;
+        int neg = 0;
+        if (i < len && src[i] == '-') { neg = 1; i++; }
+        unsigned long long mant = 0;
+        int sig = 0;
+        long frac_digits = 0;
+        int seen_dot = 0;
+        int ok = 1;
+        int any_digit = 0;
+        for (; i < len; i++) {
+            char c = src[i];
+            if (c >= '0' && c <= '9') {
+                any_digit = 1;
+                if (mant != 0 || c != '0') sig++;
+                if (sig > 15) { ok = 0; break; }
+                mant = mant * 10 + (unsigned long long)(c - '0');
+                if (seen_dot) frac_digits++;
+            } else if (c == '.' && !seen_dot) {
+                seen_dot = 1;
+            } else {
+                break;
+            }
+        }
+        long exp10 = -frac_digits;
+        if (ok && any_digit && i < len && (src[i] == 'e' || src[i] == 'E')) {
+            i++;
+            int eneg = 0;
+            if (i < len && (src[i] == '+' || src[i] == '-')) { eneg = src[i] == '-'; i++; }
+            long e = 0;
+            int edig = 0;
+            for (; i < len; i++) {
+                char c = src[i];
+                if (c < '0' || c > '9') { ok = 0; break; }
+                edig++;
+                e = e * 10 + (c - '0');
+                if (e > 1000) { ok = 0; break; }
+            }
+            if (!edig) ok = 0;
+            exp10 += eneg ? -e : e;
+        }
+        if (ok && any_digit && i == len && exp10 >= -22 && exp10 <= 22) {
+            static const double pow10tab[23] = {
+                1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
+                1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17,
+                1e18, 1e19, 1e20, 1e21, 1e22
+            };
+            double d = (double)mant;
+            if (exp10 >= 0) d = d * pow10tab[exp10];
+            else d = d / pow10tab[-exp10];
+            return double_to_bits(neg ? -d : d);
+        }
+    }
     char buf[160];
     if (len < sizeof(buf)) {
         memcpy(buf, src, len); buf[len] = '\0';
