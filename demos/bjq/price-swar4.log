@@ -1,0 +1,6 @@
+load (6.20703125, 9.517578125, 10.9580078125)
+len-ints eq True llvm_swar4_over_main 0.93 asm 0.926 load 6.1
+len-floats eq True llvm_swar4_over_main 0.937 asm 0.99 load 6.3
+len-bigints eq True llvm_swar4_over_main 0.909 asm 0.896 load 6.6
+len-expfloats eq True llvm_swar4_over_main 1.039 asm 1.083 load 6.6
+DONE

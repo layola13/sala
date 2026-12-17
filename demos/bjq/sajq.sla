@@ -751,19 +751,24 @@ fn parse_number(st: ptr) -> u64 {
     if p < len && AT_BYTE(inbuf, p) >= 49 && AT_BYTE(inbuf, p) <= 57 {
         // muse 59199: SWAR digit run, 8 bytes per step. Byte b is
         // a digit iff ((b^0x30)+0x76)|(b^0x30) has no high bit.
-        // muse 59199: byte steps first; SWAR only once the run
-        // proves long (4 digits), short tokens never pay for it.
-        let r9: u64 = 0;
-        while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) && r9 < 4 { p = p + 1; r9 = r9 + 1; }
-        if r9 == 4 {
+        // muse 59393: SWAR4 digit run, 4 bytes per step, then
+        // SWAR8 for long runs, byte loop for the tail. Byte b
+        // is a digit iff ((b^0x30)+0x76)|(b^0x30) has no high
+        // bit. Constants: 0x30303030=808464432,
+        // 0x76767676=1987475062, 0x01010101=16843009.
+        while p + 4 <= len {
+            let w9: u64 = 0; LOAD64_AT(w9, OFFSET_PTR(inbuf, p));
+            let d9: u64 = (w9 & 4294967295) ^ 808464432;
+            if ((((d9 + 1987475062) | d9) >> 7) & 16843009) != 0 { break; };
+            p = p + 4;
             while p + 8 <= len {
-                let w9: u64 = 0; LOAD64_AT(w9, OFFSET_PTR(inbuf, p));
-                let d9: u64 = w9 ^ 3472328296227680304;
-                if ((((d9 + 8536140394893047414) | d9) >> 7) & 72340172838076673) != 0 { break; };
+                let w8: u64 = 0; LOAD64_AT(w8, OFFSET_PTR(inbuf, p));
+                let d8: u64 = w8 ^ 3472328296227680304;
+                if ((((d8 + 8536140394893047414) | d8) >> 7) & 72340172838076673) != 0 { break; };
                 p = p + 8;
             }
-            while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) { p = p + 1; }
         }
+        while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) { p = p + 1; }
     };
     if p == start || (p == start + 1 && AT_BYTE(inbuf, start) == 45) {
         STORE64_AT(OFFSET_PTR(st, 34 * 8), 5);
@@ -777,19 +782,24 @@ fn parse_number(st: ptr) -> u64 {
             let _t22: u64 = 0; LOAD64_AT(_t22, OFFSET_PTR(st, 35 * 8));
             return _t22;
         };
-        // muse 59199: byte steps first; SWAR only once the run
-        // proves long (4 digits), short tokens never pay for it.
-        let r9: u64 = 0;
-        while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) && r9 < 4 { p = p + 1; r9 = r9 + 1; }
-        if r9 == 4 {
+        // muse 59393: SWAR4 digit run, 4 bytes per step, then
+        // SWAR8 for long runs, byte loop for the tail. Byte b
+        // is a digit iff ((b^0x30)+0x76)|(b^0x30) has no high
+        // bit. Constants: 0x30303030=808464432,
+        // 0x76767676=1987475062, 0x01010101=16843009.
+        while p + 4 <= len {
+            let w9: u64 = 0; LOAD64_AT(w9, OFFSET_PTR(inbuf, p));
+            let d9: u64 = (w9 & 4294967295) ^ 808464432;
+            if ((((d9 + 1987475062) | d9) >> 7) & 16843009) != 0 { break; };
+            p = p + 4;
             while p + 8 <= len {
-                let w9: u64 = 0; LOAD64_AT(w9, OFFSET_PTR(inbuf, p));
-                let d9: u64 = w9 ^ 3472328296227680304;
-                if ((((d9 + 8536140394893047414) | d9) >> 7) & 72340172838076673) != 0 { break; };
+                let w8: u64 = 0; LOAD64_AT(w8, OFFSET_PTR(inbuf, p));
+                let d8: u64 = w8 ^ 3472328296227680304;
+                if ((((d8 + 8536140394893047414) | d8) >> 7) & 72340172838076673) != 0 { break; };
                 p = p + 8;
             }
-            while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) { p = p + 1; }
         }
+        while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) { p = p + 1; }
     };
     if p < len && (AT_BYTE(inbuf, p) == 101 || AT_BYTE(inbuf, p) == 69) {
         p = p + 1;
@@ -799,19 +809,24 @@ fn parse_number(st: ptr) -> u64 {
             let _t23: u64 = 0; LOAD64_AT(_t23, OFFSET_PTR(st, 35 * 8));
             return _t23;
         };
-        // muse 59199: byte steps first; SWAR only once the run
-        // proves long (4 digits), short tokens never pay for it.
-        let r9: u64 = 0;
-        while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) && r9 < 4 { p = p + 1; r9 = r9 + 1; }
-        if r9 == 4 {
+        // muse 59393: SWAR4 digit run, 4 bytes per step, then
+        // SWAR8 for long runs, byte loop for the tail. Byte b
+        // is a digit iff ((b^0x30)+0x76)|(b^0x30) has no high
+        // bit. Constants: 0x30303030=808464432,
+        // 0x76767676=1987475062, 0x01010101=16843009.
+        while p + 4 <= len {
+            let w9: u64 = 0; LOAD64_AT(w9, OFFSET_PTR(inbuf, p));
+            let d9: u64 = (w9 & 4294967295) ^ 808464432;
+            if ((((d9 + 1987475062) | d9) >> 7) & 16843009) != 0 { break; };
+            p = p + 4;
             while p + 8 <= len {
-                let w9: u64 = 0; LOAD64_AT(w9, OFFSET_PTR(inbuf, p));
-                let d9: u64 = w9 ^ 3472328296227680304;
-                if ((((d9 + 8536140394893047414) | d9) >> 7) & 72340172838076673) != 0 { break; };
+                let w8: u64 = 0; LOAD64_AT(w8, OFFSET_PTR(inbuf, p));
+                let d8: u64 = w8 ^ 3472328296227680304;
+                if ((((d8 + 8536140394893047414) | d8) >> 7) & 72340172838076673) != 0 { break; };
                 p = p + 8;
             }
-            while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) { p = p + 1; }
         }
+        while p < len && (AT_BYTE(inbuf, p) >= 48 && AT_BYTE(inbuf, p) <= 57) { p = p + 1; }
     };
     if scalar_delim_ok(st, p) == 0 { STORE64_AT(OFFSET_PTR(st, 34 * 8), 5); };
     STORE64_AT(OFFSET_PTR(st, 2 * 8), p);
