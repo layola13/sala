@@ -3755,7 +3755,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
     // pairs at lag 64 (rank-proximity proxy separating near-sorted
     // inputs from short shuffled runs at equal orderedness).
     // Radix when lmax <= 20 (wins or neutral even shuffled), or
-    // orderedness >= 0.88 with (lmax <= 40, or orderedness >=
+    // orderedness >= 0.88 with (lmax <= 36, or orderedness >=
     // 0.97, or lag-cpl >= lmax - 4). Small inputs (pc < 4096)
     // keep the previous cap24 rule so sampling cost stays
     // negligible. The presorted scan above already returned
@@ -3767,9 +3767,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
     if pc >= 4096 {
         if lmax <= 20 { use_radix = 1; };
         if lmax > 20 {
-            let g_samp: u64 = pc / 8;
-            if g_samp > 1024 { g_samp = 1024; };
-            if g_samp < 128 { g_samp = 128; };
+            let g_samp: u64 = 160;
             let g_step: u64 = pc / g_samp;
             if g_step == 0 { g_step = 1; };
             let g_asc: u64 = 0;
@@ -3792,7 +3790,21 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                     LOAD64_AT(g_an, OFFSET_PTR(pb, ((ps + g_i) * 3 + 1) * 8));
                     LOAD64_AT(g_bo, OFFSET_PTR(pb, ((ps + g_i + 1) * 3) * 8));
                     LOAD64_AT(g_bn, OFFSET_PTR(pb, ((ps + g_i + 1) * 3 + 1) * 8));
-                    g_c = str_cmp_span(st, g_ao, g_an, g_bo, g_bn);
+                    let g_lim0: u64 = g_an;
+                    if g_bn < g_lim0 { g_lim0 = g_bn; };
+                    let g_pos0: u64 = 8;
+                    let g_eq0: u64 = 1;
+                    while g_pos0 < g_lim0 && g_eq0 != 0 {
+                        let g_ba0: u64 = AT_BYTE(OFFSET_PTR(tb, g_ao), g_pos0);
+                        let g_bb0: u64 = AT_BYTE(OFFSET_PTR(tb, g_bo), g_pos0);
+                        if g_ba0 < g_bb0 { g_c = 0 - 1; g_eq0 = 0; };
+                        if g_ba0 > g_bb0 { g_c = 1; g_eq0 = 0; };
+                        if g_ba0 == g_bb0 { g_pos0 = g_pos0 + 1; };
+                    }
+                    if g_eq0 != 0 {
+                        if g_an < g_bn { g_c = 0 - 1; };
+                        if g_an > g_bn { g_c = 1; };
+                    };
                 };
                 if g_c < 0 { g_asc = g_asc + 1; };
                 if g_c > 0 { g_desc = g_desc + 1; };
@@ -3801,20 +3813,69 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
             let g_tot: u64 = g_asc + g_desc;
             let g_max: u64 = g_asc;
             if g_desc > g_max { g_max = g_desc; };
+            if g_tot > 0 && g_max * 100 >= g_tot * 80 && g_max * 100 < g_tot * 97 {
+                let g_step2: u64 = pc / 512;
+                if g_step2 == 0 { g_step2 = 1; };
+                g_asc = 0;
+                g_desc = 0;
+                let g_i2: u64 = g_step2 / 2;
+                while g_i2 + 1 < pc {
+                    let g_ap2: u64 = 0;
+                    let g_bp2: u64 = 0;
+                    LOAD64_AT(g_ap2, OFFSET_PTR(sb, (pfx_base + g_i2) * 8));
+                    LOAD64_AT(g_bp2, OFFSET_PTR(sb, (pfx_base + g_i2 + 1) * 8));
+                    let g_c2: i64 = 0;
+                    if g_ap2 < g_bp2 { g_c2 = 0 - 1; };
+                    if g_ap2 > g_bp2 { g_c2 = 1; };
+                    if g_ap2 == g_bp2 {
+                        let g_ao3: u64 = 0;
+                        let g_an3: u64 = 0;
+                        let g_bo3: u64 = 0;
+                        let g_bn3: u64 = 0;
+                        LOAD64_AT(g_ao3, OFFSET_PTR(pb, ((ps + g_i2) * 3) * 8));
+                        LOAD64_AT(g_an3, OFFSET_PTR(pb, ((ps + g_i2) * 3 + 1) * 8));
+                        LOAD64_AT(g_bo3, OFFSET_PTR(pb, ((ps + g_i2 + 1) * 3) * 8));
+                        LOAD64_AT(g_bn3, OFFSET_PTR(pb, ((ps + g_i2 + 1) * 3 + 1) * 8));
+                        let g_lim3: u64 = g_an3;
+                        if g_bn3 < g_lim3 { g_lim3 = g_bn3; };
+                        let g_pos3: u64 = 8;
+                        let g_eq3: u64 = 1;
+                        while g_pos3 < g_lim3 && g_eq3 != 0 {
+                            let g_ba3: u64 = AT_BYTE(OFFSET_PTR(tb, g_ao3), g_pos3);
+                            let g_bb3: u64 = AT_BYTE(OFFSET_PTR(tb, g_bo3), g_pos3);
+                            if g_ba3 < g_bb3 { g_c2 = 0 - 1; g_eq3 = 0; };
+                            if g_ba3 > g_bb3 { g_c2 = 1; g_eq3 = 0; };
+                            if g_ba3 == g_bb3 { g_pos3 = g_pos3 + 1; };
+                        }
+                        if g_eq3 != 0 {
+                            if g_an3 < g_bn3 { g_c2 = 0 - 1; };
+                            if g_an3 > g_bn3 { g_c2 = 1; };
+                        };
+                    };
+                    if g_c2 < 0 { g_asc = g_asc + 1; };
+                    if g_c2 > 0 { g_desc = g_desc + 1; };
+                    g_i2 = g_i2 + g_step2;
+                }
+                g_tot = g_asc + g_desc;
+                g_max = g_asc;
+                if g_desc > g_max { g_max = g_desc; };
+            };
             let g_ord88: u64 = 0;
             let g_ord97: u64 = 0;
             if g_tot > 0 && g_max * 100 >= g_tot * 88 { g_ord88 = 1; };
             if g_tot > 0 && g_max * 100 >= g_tot * 97 { g_ord97 = 1; };
-            if g_ord88 != 0 && lmax <= 40 { use_radix = 1; };
+            if g_ord88 != 0 && lmax <= 36 { use_radix = 1; };
             if g_ord97 != 0 { use_radix = 1; };
             if g_ord88 != 0 && use_radix == 0 {
                 let g_lag: u64 = 64;
-                let g_lstep: u64 = (pc - g_lag) / g_samp;
+                let g_lplan: u64 = 160;
+                let g_lstep: u64 = (pc - g_lag) / g_lplan;
                 if g_lstep == 0 { g_lstep = 1; };
                 let g_lsum: u64 = 0;
                 let g_lcnt: u64 = 0;
                 let g_j: u64 = 0;
-                while g_j + g_lag < pc {
+                let g_lgo: u64 = 1;
+                while g_j + g_lag < pc && g_lgo != 0 {
                     let g_ao2: u64 = 0;
                     let g_an2: u64 = 0;
                     let g_bo2: u64 = 0;
@@ -3835,9 +3896,12 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                     }
                     g_lsum = g_lsum + g_pos;
                     g_lcnt = g_lcnt + 1;
+                    if lmax >= 4 && g_lsum >= (lmax - 4) * g_lplan { g_lgo = 0; };
+                    if lmax >= 4 && g_lcnt < g_lplan && g_lsum + lmax * (g_lplan - g_lcnt) < (lmax - 4) * g_lplan { g_lgo = 0; };
                     g_j = g_j + g_lstep;
                 }
-                if g_lcnt > 0 && lmax >= 4 && g_lsum >= (lmax - 4) * g_lcnt { use_radix = 1; };
+                if g_lcnt > 0 && lmax >= 4 && g_lsum >= (lmax - 4) * g_lplan { use_radix = 1; };
+                if g_lcnt >= g_lplan && lmax >= 4 && g_lsum >= (lmax - 4) * g_lcnt { use_radix = 1; };
             };
         };
     };
