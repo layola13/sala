@@ -3653,6 +3653,107 @@ fn scalar_cmp(st: ptr, x: u64, y: u64, tx: u64) -> i64 {
 // Stable bottom-up merge sort of pair indices 0..pc-1 by key span,
 // written into scratch idx_base (tmp_base is merge scratch). Left
 // run wins ties, matching obj_sorted_pair rank semantics.
+fn guard_v2_extra(st: ptr, pb: ptr, sb: ptr, tb: ptr, ps: u64, pfx_base: u64, pc: u64, lmax: u64, g_ord88: u64) -> u64 {
+    let use_radix: u64 = 0;
+        // muse 58872 guard v2 (forced-route pricing price5/6):
+        // meanrun branch. Estimated mean run length from the
+        // sampled orderedness share, meanrun = tot/(tot-max);
+        // radix wins at meanrun >= 48 with lmax <= 64
+        // (runs32/64-cp54), merge wins below it (runs8/16-cp54)
+        // and at lmax 126 (runs32-cp120).
+        if g_ord88 != 0 && lmax <= 64 {
+            // Exact descent count (the 160-sample estimate is
+            // too noisy at the meanrun 48 boundary: runs32
+            // sampled share straddles the threshold). One
+            // full adjacency pass with the presorted-scan
+            // comparator, only on this branch.
+            // 2048 sampled adjacencies: descent fraction
+            // separates meanrun 32 (breaks ~64) from 65
+            // (breaks ~32) with wide margin at threshold
+            // meanrun 40, at ~2k span compares (a 25k scan
+            // cost 17% on runs8-cp54: asm span compares on
+            // shared-prefix keys are microseconds each).
+            let m_desc: u64 = 0;
+            let m_asc: u64 = 0;
+            let m_step: u64 = pc / 2048;
+            if m_step == 0 { m_step = 1; };
+            // Odd step: an even step aliases with power-of-two
+            // run lengths (step 48 sampled only chunk starts on
+            // runs8/runs16, counting zero descents).
+            if m_step % 2 == 0 { m_step = m_step + 1; };
+            let m_i: u64 = m_step / 2;
+            while m_i + 1 < pc {
+                let m_ap: u64 = 0;
+                let m_bp: u64 = 0;
+                LOAD64_AT(m_ap, OFFSET_PTR(sb, (pfx_base + m_i) * 8));
+                LOAD64_AT(m_bp, OFFSET_PTR(sb, (pfx_base + m_i + 1) * 8));
+                let m_c: i64 = 0;
+                if m_ap < m_bp { m_c = 0 - 1; };
+                if m_ap > m_bp { m_c = 1; };
+                if m_ap == m_bp {
+                    let m_ao: u64 = 0;
+                    let m_an: u64 = 0;
+                    let m_bo: u64 = 0;
+                    let m_bn: u64 = 0;
+                    LOAD64_AT(m_ao, OFFSET_PTR(pb, ((ps + m_i) * 3) * 8));
+                    LOAD64_AT(m_an, OFFSET_PTR(pb, ((ps + m_i) * 3 + 1) * 8));
+                    LOAD64_AT(m_bo, OFFSET_PTR(pb, ((ps + m_i + 1) * 3) * 8));
+                    LOAD64_AT(m_bn, OFFSET_PTR(pb, ((ps + m_i + 1) * 3 + 1) * 8));
+                    m_c = str_cmp_span(st, m_ao, m_an, m_bo, m_bn);
+                };
+                if m_c > 0 { m_desc = m_desc + 1; };
+                if m_c < 0 { m_asc = m_asc + 1; };
+                m_i = m_i + m_step;
+            }
+            let m_min: u64 = m_desc;
+            if m_asc < m_min { m_min = m_asc; };
+            let m_pairs: u64 = m_desc + m_asc;
+            // meanrun >= 40 iff break fraction <= 1/40
+                        if m_pairs > 0 && m_min * 40 <= m_pairs { use_radix = 1; };
+        };
+        // muse 58872 guard v2: small-pc shuffled band. At
+        // pc*lmax <= 1300000 radix wins even shuffled when the
+        // lag-64 mean common prefix reaches lmax/2 (cp26 pc
+        // 20000 0.659 vs pc 50000 1.04; cp54 pc 16384 0.753
+        // vs pc 32768 1.285); mixedlen-style low lag-cpl
+        // inputs stay merge.
+        if pc * lmax <= 1300000 && pc > 64 {
+            let h_lag: u64 = 64;
+            let h_plan: u64 = 160;
+            let h_step: u64 = (pc - h_lag) / h_plan;
+            if h_step == 0 { h_step = 1; };
+            let h_sum: u64 = 0;
+            let h_cnt: u64 = 0;
+            let h_j: u64 = 0;
+            while h_j + h_lag < pc {
+                let h_ao: u64 = 0;
+                let h_an: u64 = 0;
+                let h_bo: u64 = 0;
+                let h_bn: u64 = 0;
+                LOAD64_AT(h_ao, OFFSET_PTR(pb, ((ps + h_j) * 3) * 8));
+                LOAD64_AT(h_an, OFFSET_PTR(pb, ((ps + h_j) * 3 + 1) * 8));
+                LOAD64_AT(h_bo, OFFSET_PTR(pb, ((ps + h_j + h_lag) * 3) * 8));
+                LOAD64_AT(h_bn, OFFSET_PTR(pb, ((ps + h_j + h_lag) * 3 + 1) * 8));
+                let h_lim: u64 = h_an;
+                if h_bn < h_lim { h_lim = h_bn; };
+                let h_pos: u64 = 0;
+                let h_eq: u64 = 1;
+                while h_pos < h_lim && h_eq != 0 {
+                    let h_ba: u64 = AT_BYTE(OFFSET_PTR(tb, h_ao), h_pos);
+                    let h_bb: u64 = AT_BYTE(OFFSET_PTR(tb, h_bo), h_pos);
+                    if h_ba == h_bb { h_pos = h_pos + 1; };
+                    if h_ba != h_bb { h_eq = 0; };
+                }
+                h_sum = h_sum + h_pos;
+                h_cnt = h_cnt + 1;
+                h_j = h_j + h_step;
+            }
+            if h_cnt > 0 && h_sum * 2 >= lmax * h_cnt { use_radix = 1; };
+        };
+
+    return use_radix;
+}
+
 fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_base: u64, cnt_base: u64) {
     // muse 57385 candidates 1+2+3 (pricing 57326): (1) inline access
     // via hoisted bases + LOAD64_AT/STORE64_AT with merge head caching,
@@ -3916,6 +4017,10 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                 if g_lcnt > 0 && lmax >= 4 && g_lsum >= (lmax - 4) * g_lplan { use_radix = 1; };
                 if g_lcnt >= g_lplan && lmax >= 4 && g_lsum >= (lmax - 4) * g_lcnt { use_radix = 1; };
             };
+            // muse 58872 guard v2 (forced-route pricing price5/6),
+            // kept in a cold helper so the sort hot body layout
+            // stays put (asm layout variance on runs8-cp54).
+            if use_radix == 0 && guard_v2_extra(st, pb, sb, tb, ps, pfx_base, pc, lmax, g_ord88) != 0 { use_radix = 1; };
         };
     };
     if s_sorted == 0 && use_radix != 0 {
