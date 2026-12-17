@@ -3812,6 +3812,16 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                 if g_c < 0 { g_asc = g_asc + 1; };
                 if g_c > 0 { g_desc = g_desc + 1; };
                 g_i = g_i + g_step;
+                // muse 58748: early exit once shuffled is certain
+                // (max share < 70% after 64 samples cannot reach the
+                // 88% radix band; remaining samples would only add
+                // compare cost on the merge path).
+                let g_t1: u64 = g_asc + g_desc;
+                if g_t1 >= 64 {
+                    let g_m1: u64 = g_asc;
+                    if g_desc > g_m1 { g_m1 = g_desc; };
+                    if g_m1 * 100 < g_t1 * 70 { g_i = pc; };
+                };
             }
             let g_tot: u64 = g_asc + g_desc;
             let g_max: u64 = g_asc;
