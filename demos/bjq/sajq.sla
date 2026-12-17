@@ -3956,8 +3956,13 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                     if lmax >= 4 && g_lcnt < g_lplan && g_lsum + lmax * (g_lplan - g_lcnt) < (lmax - 4) * g_lplan { g_lgo = 0; };
                     g_j = g_j + g_lstep;
                 }
-                if g_lcnt > 0 && lmax >= 4 && g_lsum >= (lmax - 4) * g_lplan { use_radix = 1; };
-                if g_lcnt >= g_lplan && lmax >= 4 && g_lsum >= (lmax - 4) * g_lcnt { use_radix = 1; };
+                // muse 59065: long-prefix tighten. price6 cp120
+                // (lmax 126) forced merge never loses (1.108/
+                // 1.051/0.995) while cp84 (lmax 90) radix still
+                // wins 0.961, so cap sampled radix branches at
+                // lmax <= 96; longer prefixes take merge.
+                if g_lcnt > 0 && lmax >= 4 && lmax <= 96 && g_lsum >= (lmax - 4) * g_lplan { use_radix = 1; };
+                if g_lcnt >= g_lplan && lmax >= 4 && lmax <= 96 && g_lsum >= (lmax - 4) * g_lcnt { use_radix = 1; };
             };
             // muse 58748 residuals: lag-fail shapes split by mean
             // run length, which the 160-sample orderedness cannot
@@ -4024,8 +4029,8 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                 let m_tot: u64 = m_asc + m_desc;
                 let m_brk: u64 = m_asc;
                 if m_desc < m_brk { m_brk = m_desc; };
-                if m_brk == 0 { use_radix = 1; };
-                if m_brk > 0 && m_tot * 3 >= lmax * 2 * m_brk { use_radix = 1; };
+                if m_brk == 0 && lmax <= 96 { use_radix = 1; };
+                if m_brk > 0 && lmax <= 96 && m_tot * 3 >= lmax * 2 * m_brk { use_radix = 1; };
             };
         };
     };
