@@ -1,0 +1,10 @@
+cell sajq_llvm sajq_asm bjq ratio_llvm ratio_asm out_eq
+identity-arr200k 0.1050 0.8006 0.1001 1.049 8.000 True
+add-arr200k 0.1124 0.5228 0.0118 9.544 44.409 True
+map-select 0.4172 4.9930 0.5142 0.811 9.710 True
+sort-arr 0.4890 5.2982 0.1927 2.538 27.493 True
+keys-obj50k 0.0900 0.4077 0.0248 3.624 16.416 True
+tojson-deep 0.0017 0.0028 0.0020 0.886 1.441 True
+str-ops 0.0081 0.1242 0.0120 0.679 10.379 True
+groupby 1.1997 17.1082 1.9938 0.602 8.581 True
+BENCH_DONE
