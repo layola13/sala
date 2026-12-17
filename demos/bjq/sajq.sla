@@ -3780,6 +3780,7 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
         let b_lplan: u64 = 160;
         let b_lstep: u64 = (pc - b_lag) / b_lplan;
         if b_lstep == 0 { b_lstep = 1; };
+        if b_lstep % 2 == 0 { b_lstep = b_lstep + 1; };
         let b_lsum: u64 = 0;
         let b_lcnt: u64 = 0;
         let b_j: u64 = 0;
@@ -3923,6 +3924,9 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                 let g_lplan: u64 = 160;
                 let g_lstep: u64 = (pc - g_lag) / g_lplan;
                 if g_lstep == 0 { g_lstep = 1; };
+                // muse 58872: odd step so lag samples cycle run
+                // phases instead of phase-locking to run length.
+                if g_lstep % 2 == 0 { g_lstep = g_lstep + 1; };
                 let g_lsum: u64 = 0;
                 let g_lcnt: u64 = 0;
                 let g_j: u64 = 0;
@@ -3965,12 +3969,20 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
             // (metrics-58740 + price-58740: 19/19 shapes routed
             // to their priced winner).
             if g_ord88 != 0 && use_radix == 0 {
-                let m_step: u64 = pc / 2048;
-                if m_step == 0 { m_step = 1; };
+                // muse 58872 price5: stride sampling aliased with
+                // run length (pc=100000 step 48 never lands on a
+                // runs8/runs32 boundary, breaks read 0, radix
+                // misrouted; fradix/fmerge 1.160 and 1.215).
+                // Sample 32 blocks of 64 consecutive adjacencies
+                // spread over the array instead.
                 let m_asc: u64 = 0;
                 let m_desc: u64 = 0;
-                let m_i: u64 = m_step / 2;
-                while m_i + 1 < pc {
+                let m_blk: u64 = 0;
+                while m_blk < 32 {
+                let m_i: u64 = (pc / 32) * m_blk + pc / 64;
+                let m_end: u64 = m_i + 64;
+                if m_end + 1 >= pc { m_end = pc - 1; };
+                while m_i < m_end {
                     let m_ap: u64 = 0;
                     let m_bp: u64 = 0;
                     LOAD64_AT(m_ap, OFFSET_PTR(sb, (pfx_base + m_i) * 8));
@@ -4005,7 +4017,9 @@ fn sort_pair_idx(st: ptr, ps: u64, pc: u64, idx_base: u64, tmp_base: u64, pfx_ba
                     };
                     if m_c < 0 { m_asc = m_asc + 1; };
                     if m_c > 0 { m_desc = m_desc + 1; };
-                    m_i = m_i + m_step;
+                    m_i = m_i + 1;
+                }
+                m_blk = m_blk + 1;
                 }
                 let m_tot: u64 = m_asc + m_desc;
                 let m_brk: u64 = m_asc;
