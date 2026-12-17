@@ -597,6 +597,27 @@ static unsigned long double_to_bits(double x)
 /* Parse a validated JSON number token to f64 bits. */
 unsigned long num_parse(const char *src, unsigned long len)
 {
+    /* muse 58979: integer fast path. Tokens reaching here are
+     * validated JSON numbers; a sign plus 1..15 digits converts
+     * exactly through unsigned accumulation (15 digits < 2^53),
+     * bit-identical to strtod. Everything else falls through. */
+    if (len >= 1 && len <= 16) {
+        unsigned long i = 0;
+        int neg = 0;
+        if (src[0] == '-') { neg = 1; i = 1; }
+        if (i < len && len - i <= 15) {
+            unsigned long long v = 0;
+            int ok = 1;
+            for (; i < len; i++) {
+                if (src[i] < '0' || src[i] > '9') { ok = 0; break; }
+                v = v * 10 + (unsigned long long)(src[i] - '0');
+            }
+            if (ok) {
+                double d = (double)v;
+                return double_to_bits(neg ? -d : d);
+            }
+        }
+    }
     char buf[160];
     if (len < sizeof(buf)) {
         memcpy(buf, src, len); buf[len] = '\0';
