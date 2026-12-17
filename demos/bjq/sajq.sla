@@ -12133,6 +12133,34 @@ fn eval_rec(st: ptr, ast: u64, val: u64, outsel: u64) -> i32 {
         let acc: u64 = 0; LOAD64_AT(acc, OFFSET_PTR(st, 35 * 8));
         let cstart45: u64 = 0; LOAD64_AT(cstart45, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 1) * 8));
         let ccount45: u64 = 0; LOAD64_AT(ccount45, OFFSET_PTR(OFFSET_PTR(st, 4096), (val * 4 + 2) * 8));
+        // muse 58872: all-number fast path. Sequential num_binop
+        // accumulation in element order is exactly the combine_binop
+        // chain semantics (null seed yields the first element), so
+        // results are bit-identical; mixed inputs fall through.
+        if ccount45 > 0 {
+            let allnum45: u64 = 1;
+            let j45: u64 = 0;
+            while j45 < ccount45 && allnum45 != 0 {
+                let e45: u64 = ld64(childs_buf(st), cstart45 + j45);
+                if t45 == 6 { e45 = ld64(pairs_buf(st), (cstart45 + j45) * 3 + 2); };
+                let et45: u64 = 0; LOAD64_AT(et45, OFFSET_PTR(OFFSET_PTR(st, 4096), (e45 * 4 + 0) * 8));
+                if et45 != 3 { allnum45 = 0; };
+                j45 = j45 + 1;
+            }
+            if allnum45 != 0 {
+                let e045: u64 = ld64(childs_buf(st), cstart45);
+                if t45 == 6 { e045 = ld64(pairs_buf(st), cstart45 * 3 + 2); };
+                let bits45: u64 = num_bits_of(st, e045);
+                let k45: u64 = 1;
+                while k45 < ccount45 {
+                    let ek45: u64 = ld64(childs_buf(st), cstart45 + k45);
+                    if t45 == 6 { ek45 = ld64(pairs_buf(st), (cstart45 + k45) * 3 + 2); };
+                    bits45 = num_binop(0, bits45, num_bits_of(st, ek45));
+                    k45 = k45 + 1;
+                }
+                return list_push(st, outsel, make_computed(st, bits45));
+            };
+        };
         let i45: u64 = 0;
         while i45 < ccount45 {
             let elem45: u64 = ld64(childs_buf(st), cstart45 + i45);
