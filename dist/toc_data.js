@@ -463,6 +463,11 @@ var TOC = [
     "t": "Security Hardening: Secure Wipe, Constant Time, and Hardware Mitigations",
     "f": "content/03_sa_asm/12_security_hardening.html",
     "c": []
+   },
+   {
+    "t": "Contracts at the SA Layer: Capability, Fails, Requires/Ensures",
+    "f": "content/03_sa_asm/13_contracts.html",
+    "c": []
    }
   ]
  },

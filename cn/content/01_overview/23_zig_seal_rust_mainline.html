@@ -8,6 +8,7 @@
 <body>
 <div class="topic-header">入门指南 &gt; SLA 编译器：Zig 版与 Rust 版并行；封存的是 SAB</div>
 
+<div class="note">口径更新（2026-12-23，用户裁定）：SA 主线实现已切换到 <strong>OCaml</strong>（ocaml-sci 核心/STD、ocaml-to-sa 前端、ococ 目标）。Zig 与 Rust 实现为<strong>备用/裁判</strong>——冻结 oracle 与对拍基线，不是主线。下文决定保留为历史。</div>
 <div class="note">更正（2026-12-05）：本页 2026-11-19 版称「Rust 版为唯一主线，Zig 版封存于 tag 0.1.9」，该口径是错的，已撤回。正确口径：封存的是 SAB（2026-11-15，用户裁定，tag <code>sab-sealed-2026-11-15</code>）；Zig 实现（<code>sa_plugin_sla</code>）与 Rust 实现（<code>layola13/sla</code>）是两条并行独立线，都在开发。tag <code>0.1.9</code> 是 Zig 实现的一个历史版本标记，不是封存标记。</div>
 
 <h2>一、两条并行线，各在开发</h2>

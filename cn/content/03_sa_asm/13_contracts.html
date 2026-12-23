@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>SA 底层契约：能力、失败、requires/ensures</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA 汇编与 SAB &gt; SA 底层契约</div>
+<h1>SA 底层契约：能力、失败、requires/ensures</h1>
+
+<div class="note">状态：<strong>已定版</strong>（2026-12-23）。契约语义下沉 SA 底层。前端只把自己的语法映射到 SA；凡降到 SA 的前端免费享用契约检查，手写 SA 直接用同一套原语。</div>
+
+<h2>1. 原则：事实推导，承诺显式写</h2>
+<p>三种契约共用一套底座——<code>assume</code>（登记已证明事实，带来源标签）与 <code>assert</code>（运行时检查）——由 SA 检查器（Referee）在生成物上核对，不信任前端自报。上层情况层出不穷、无法杜绝，只有底层坚守检查才是真理。</p>
+<ul>
+<li><strong>能力 capability</strong>（函数碰了什么：FS、NET、ENV……）：事实。sa_std 的 extern 登记一次，检查器编译时沿调用图向上传播能力集。内部函数不标注。</li>
+<li><strong>失败 fails</strong>（函数会怎么失败）：事实。extern 登记失败集，检查器同样推导每函数失败集；未处理失败冒泡到入口响亮拒绝。</li>
+<li><strong>requires/ensures</strong>（函数承诺什么）：意图，机器猜不到。只在需要承诺处显式写属性宏：</li>
+</ul>
+<pre><code>@requires(i &lt; n)
+@ensures(result &lt; n)
+fn next(i: u64, n: u64) -&gt; u64 {
+    (i + 1) % n
+}</code></pre>
+<p>契约可写可不写：承诺处写，写了就证明；不写的地方能力与失败照样推导检查。</p>
+
+<h2>2. 边界声明一次，不是每函数标注</h2>
+<pre><code>@capability(fs = read:/data, net = none)
+fn main() { load_config() }   // 边界：只写这一处
+
+fn load_config() -&gt; Config { read_file() }  // 推导
+fn read_file() -&gt; String { ... }            // 推导</code></pre>
+<p><code>read_file</code> 若偷加 socket 调用，推导把 NET 沿调用链收费，与 <code>net = none</code> 冲突，编译拒绝并指出调用链——不用任何人改标注。能力令牌线性：只能移动，不可复制或二次使用；间接调用无双令牌拒绝。<code>assume</code> 来源必须追溯到入口策略或上层契约，伪造来源、用户宏生成 <code>assume</code> 一律拒。检查默认全开，存量未标注代码靠调用图推导加入口策略授予 root 过，无 opt-in 开关。</p>
+
+<h2>3. dump-cap 审计表</h2>
+<p>像 dump-sa 一样，编译可倒出推导契约表，人读机读两份：</p>
+<pre><code>main            {fs:read:/data}        入口声明覆盖 OK
+load_config     {fs:read}             &lt;- read_file
+read_file       {fs:read}             &lt;- sa_fs_read
+fetch_remote    {net}                 &lt;- socket_connect  超出入口 REJECT</code></pre>
+<p>每函数列能力集、失败集与收费调用链。这是给 AI 编程的反馈面：生成、dump、读哪个函数越界及原因、改、重编，0 越界为闸。写的人不用记标注规则，负担在检查器。</p>
+
+<h2>4. SA 本身支持</h2>
+<pre><code>@next:
+    assume i &lt; n          ; source=contract:next:1
+    ...
+    assert result &lt; n</code></pre>
+<p>前端属性宏只是把 <code>@requires(i &lt; n)</code> 翻译成这行 assume。SLA、psa、gsa、tsa、esa、rsa 各映射各的语法到同一 SA 底座，一个检查器验全部，新前端零成本享用契约证明。语义在共同底层实现一次，前端只做映射——这正是 SA 冻结、前端可换的根本原因。</p>
+
+<h2>5. 粒度对比</h2>
+<table>
+<tr><th>系统</th><th>粒度</th><th>标注负担</th></tr>
+<tr><td>Deno 权限</td><td>整个进程，启动一张票</td><td>零，但进程内无隔离</td></tr>
+<tr><td>SA 契约</td><td>入口边界，内部推导；同进程多边界</td><td>边界一次；承诺只写需要处</td></tr>
+<tr><td>Blood needs/fails/provide</td><td>每个函数签名</td><td>每函数写，效应沿签名传染</td></tr>
+</table>
+<p>契约保证这份源码编出的程序只做声明的事，不防逆向改二进制——改过的程序不再是这个程序，任何语言都一样。运行时 assert 复核抬高 patch 成本；签名、完整性哈希、OS 沙箱是另一层。</p>
+
+<h2>6. 实现语言口径</h2>
+<p>SA 主线实现切换到 <strong>OCaml</strong>（ocaml-sci 核心/STD、ocaml-to-sa 前端、ococ 目标）。Zig 与 Rust 实现为<strong>备用/裁判</strong>：冻结 oracle 与对拍基线，不是主线。新语义含本契约层先落 OCaml 主线。</p>
+
+</body>
+</html>

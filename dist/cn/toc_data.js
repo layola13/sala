@@ -463,6 +463,11 @@ var TOC = [
     "t": "安全硬化：安全清零、恒定时间与硬件缓解",
     "f": "content/03_sa_asm/12_security_hardening.html",
     "c": []
+   },
+   {
+    "t": "SA 底层契约：能力、失败、requires/ensures",
+    "f": "content/03_sa_asm/13_contracts.html",
+    "c": []
    }
   ]
  },

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Contracts at the SA Layer: Capability, Fails, Requires/Ensures</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA Assembly and SAB &gt; Contracts at the SA Layer</div>
+<h1>Contracts at the SA Layer: Capability, Fails, Requires/Ensures</h1>
+
+<div class="note">Status: <strong>decided</strong> (2026-12-23). Contract semantics live at the SA bottom layer. Frontends only map their syntax onto SA; every frontend that lowers to SA inherits contract checking for free, and hand-written SA uses the same primitives directly.</div>
+
+<h2>1. The Principle: Facts Are Inferred, Promises Are Written</h2>
+<p>Three kinds of contract share one substrate — <code>assume</code> (register a proven fact, with a source tag) and
+<code>assert</code> (a runtime check) — verified by the SA checker (Referee) on the generated code, not trusted from the frontend.
+Upper layers vary endlessly and cannot be exhaustively prevented from mis-generating; only bottom-layer checking is truth.</p>
+<ul>
+<li><strong>Capability</strong> (what a function touches: FS, NET, ENV, ...): a fact. Externs in sa_std register their capability
+once; the checker propagates capability sets up the call graph at compile time. No per-function annotation.</li>
+<li><strong>Fails</strong> (how a function can fail): a fact. Externs register their failure set; the checker infers each
+function's failure set the same way. Unhandled failures reaching the entry are rejected loudly.</li>
+<li><strong>Requires/Ensures</strong> (what a function promises): intent, which no checker can guess. Written explicitly,
+only where a promise is wanted, as attribute macros in the frontend:</li>
+</ul>
+<pre><code>@requires(i &lt; n)
+@ensures(result &lt; n)
+fn next(i: u64, n: u64) -&gt; u64 {
+    (i + 1) % n
+}</code></pre>
+<p>Contracts are optional: write them where a promise matters, omit them elsewhere. Written contracts are proven;
+unwritten code is still capability- and fails-checked by inference.</p>
+
+<h2>2. Boundary Declaration, Not Per-Function Annotation</h2>
+<p>Capability is declared once at the boundary — the entry point or plugin interface:</p>
+<pre><code>@capability(fs = read:/data, net = none)
+fn main() { load_config() }   // boundary: declared once
+
+fn load_config() -&gt; Config { read_file() }  // inferred
+fn read_file() -&gt; String { ... }            // inferred</code></pre>
+<p>If <code>read_file</code> later gains a socket call, inference charges NET up the chain, it conflicts with
+<code>net = none</code>, and compilation is rejected with the offending call chain named — nobody edits annotations.
+Capability tokens are linear: they move, cannot be copied or reused. Indirect calls without a token pair are rejected.
+<code>assume</code> provenance must trace to entry policy or an upper contract; forged sources and user macros generating
+<code>assume</code> are rejected. Checking is on by default, including for existing unannotated code, whose capability
+is derived from the call graph and granted root at the entry policy. There is no opt-in switch.</p>
+
+<h2>3. dump-cap: The Audit Table</h2>
+<p>Like <code>dump-sa</code>, compilation can dump the inferred contract table, human- and machine-readable:</p>
+<pre><code>main            {fs:read:/data}        entry declaration covers OK
+load_config     {fs:read}             &lt;- read_file
+read_file       {fs:read}             &lt;- sa_fs_read
+fetch_remote    {net}                 &lt;- socket_connect  exceeds entry REJECT</code></pre>
+<p>Each function lists its capability set, failure set, and the call chain that charged it. This is the feedback
+surface for AI-written code: generate, dump, read which function exceeds the boundary and why, fix, recompile —
+zero excess is the gate. No annotation rules need to be memorised by the writer; the burden sits on the checker.</p>
+
+<h2>4. SA Itself Supports It</h2>
+<p>The primitives are SA-level, not frontend sugar. Hand-written SA uses them directly:</p>
+<pre><code>@next:
+    assume i &lt; n          ; source=contract:next:1
+    ...
+    assert result &lt; n</code></pre>
+<p>Frontend attribute macros merely translate <code>@requires(i &lt; n)</code> into this <code>assume</code>.
+SLA, psa, gsa, tsa, esa, rsa — each maps its own syntax onto the same SA substrate, one checker verifies all of them,
+and a new frontend inherits contract proof at zero cost. Semantics are implemented once at the common bottom layer;
+frontends only map. That is why SA is frozen and frontends are replaceable.</p>
+
+<h2>5. Granularity Compared</h2>
+<table>
+<tr><th>System</th><th>Granularity</th><th>Annotation burden</th></tr>
+<tr><td>Deno permissions</td><td>Whole process, one ticket at launch</td><td>None, but no isolation inside the process</td></tr>
+<tr><td>SA contracts</td><td>Entry boundary, inference inside; multiple boundaries per process</td><td>Once at the boundary; promises only where wanted</td></tr>
+<tr><td>Blood needs/fails/provide</td><td>Every function signature</td><td>Every function; effects propagate through signatures</td></tr>
+</table>
+<p>Contract checking guarantees that the program compiled from this source does only what was declared.
+It does not defend against someone reverse-engineering and patching the binary — that modified program is no
+longer this program, in any language. Runtime <code>assert</code> re-checks raise patching cost; signing,
+integrity hashes, and OS sandboxes are a separate layer.</p>
+
+<h2>6. Implementation Language Calibre</h2>
+<p>The SA mainline implementation is <strong>OCaml</strong> (ocaml-sci core/STD, ocaml-to-sa frontend, ococ target).
+The Zig and Rust implementations are <strong>backup / referee</strong>: frozen oracles and cross-check baselines,
+not the mainline. New semantics — including this contract layer — land in the OCaml mainline first.</p>
+
+</body>
+</html>
