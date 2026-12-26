@@ -60,9 +60,8 @@ Copy（按元素的 Copy 判定逐层递归，嵌套元组逐层展开）。全 
 移动后再读源报 <code>UseAfterMove</code>。含数组的元组保持移动语义
 （数组不参与 Copy 判定），复用同样报 <code>UseAfterMove</code>。</p>
 
-<h2>借用类型 &amp;T 与解引用 *</h2>
-<p><code>&amp;T</code> 表示借用视图。当前版本中 <code>&amp;self</code>/<code>&amp;T</code> 同时覆盖读写约定，
-由 SA Referee 在 lowering 后判定读写冲突。解引用使用前缀 <code>*</code>，
+<h2>借用类型 &amp;T / &amp;mut T 与解引用 *</h2>
+<p><code>&amp;T</code> 表示借用视图；<code>&amp;mut T</code>/<code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关），由 SA Referee 在 lowering 后判定读写冲突。解引用使用前缀 <code>*</code>，
 以下取自 <code>demos/rosetta/102_raii_guard/main.sla</code>：</p>
 <pre><code>fn inspect(counter: &amp;Mutex&lt;i32&gt;, skip: bool) -&gt; i32 {
     let guard = counter.lock().unwrap();

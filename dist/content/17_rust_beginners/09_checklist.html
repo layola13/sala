@@ -28,8 +28,8 @@ the lesson.</p>
 <ul>
 <li>☐ Pass a struct with a <code>String</code> field into a function by value, and explain what happened to the caller's binding.</li>
 <li>☐ Deliberately use a value after moving it; read the <code>UseAfterMove</code> diagnostic and name the identifier it reports.</li>
-<li>☐ Write <code>read</code> and <code>modify</code> over <code>&amp;i32</code> and explain why no <code>&amp;mut</code> is needed — and who judges <code>Locked_Read</code> vs <code>Locked_Mut</code>.</li>
-<li>☐ Explain why changing a reader function into a writer does not change its callers in SLA, and would in Rust.</li>
+<li>☐ Write <code>read</code> and <code>modify</code> over <code>&amp;i32</code> and explain <code>&amp;mut</code> in SLA only (SA unchanged, field-stored hole open) — and who judges <code>Locked_Read</code> vs <code>Locked_Mut</code>.</li>
+<li>☐ Explain how declaring <code>&amp;mut</code> in SLA states exclusivity while SA stays unchanged.</li>
 </ul>
 
 <h2>Copy, Clone, and Derive</h2>

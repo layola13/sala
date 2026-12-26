@@ -16,7 +16,7 @@
 <h2>动手前的三个判断</h2>
 <ol>
 <li><b>表层兼容 ≠ 语义兼容。</b>SLA 的目标是让大量 Rust 代码原样解析通过并在 lowering 期静默吸收冗余声明，
-    但语义层始终不同（可变性反向、<code>&amp;self</code> 当前涵盖读写、无 proc-macro）。
+    但语义层始终不同（可变性反向、<code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）、无 proc-macro）。
     对比文档明确把它列为常见误解：「Sla 兼容 Rust 语法」仅指表层（Phase 1 约 70%）。</li>
 <li><b>运行时性能不是卖点。</b>2026-10-22 实测：Rust release 的 native/WASM 运行时中位数分别快约
     1.47×/1.44×（不含 matmul 异常点），常规源码冷编译 Rust 更快；热编译在大型源码上 Rust 仍快，但小 WASM 项目差距消失甚至反转；但双方都取体积最优配置后，典型 SLA WASM 负载约为 Rust 的 1/5（matmul 例外）。迁移理由不应建立在运行时或编译速度上，
@@ -31,7 +31,7 @@
 <table>
 <tr><th>#</th><th>Rust 写法</th><th>SLA 改写</th><th>说明</th></tr>
 <tr><td>1</td><td><code>let mut x = ...;</code></td><td><code>let x = ...;</code></td><td>去掉 <code>mut</code>。<code>let mut</code> 永久不接受，SLA 的 <code>let</code> 默认可变</td></tr>
-<tr><td>2</td><td><code>&amp;mut T</code> / <code>&amp;mut self</code></td><td><code>&amp;T</code> / <code>&amp;self</code></td><td>Phase 1 未识别 <code>&amp;mut</code>，需手工去 <code>mut</code>；内部可变性用 <code>Cell</code>/<code>RefCell</code></td></tr>
+<tr><td>2</td><td><code>&amp;mut T</code> / <code>&amp;mut self</code></td><td><code>&amp;mut T</code> / <code>&amp;mut self</code>（保留）</td><td>已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）；真正共享的内部可变性才用 <code>Cell</code>/<code>RefCell</code></td></tr>
 <tr><td>3</td><td><code>'a</code> / <code>'static</code></td><td>直接删掉</td><td>lifetime 仅解析不落语义</td></tr>
 <tr><td>4</td><td><code>pub</code> / <code>pub(crate)</code></td><td>直接删掉</td><td>SA 默认全部链接器可见</td></tr>
 <tr><td>5</td><td><code>where T: Bound</code></td><td>保留或删除均可</td><td>解析后约束只用于单态化时的 trait 方法查找</td></tr>
@@ -73,8 +73,7 @@ impl Counter {
         self.value.set(current + 1);
     }
 }</code></pre>
-<p>注意方法签名是 <code>&amp;self</code> 而非 <code>&amp;mut self</code>：
-SLA 当前的 <code>&amp;self</code> 同时覆盖读与写两种用途，由 Referee 兜底。</p>
+<p>注意：这个历史示例把方法签名写成 <code>&amp;self</code>；今天 <code>&amp;mut self</code> 已可用且更推荐，用来显式表达独占借用契约（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））。</p>
 
 <h3>② <code>Drop</code> guard 展开成显式顺序</h3>
 <pre><code>// Rust（101_custom_drop，节选）
@@ -192,7 +191,7 @@ No-fallback sweep 58/69、Y/shared-lowering 72%、Direct SAB fallback-removal 88
 
 <h2>收尾检查清单</h2>
 <ol>
-<li>全文搜 <code>mut</code>：删掉 <code>let mut</code> 与 <code>&amp;mut</code>，内部可变性换 <code>Cell</code>/<code>RefCell</code></li>
+<li>全文搜 <code>mut</code>：删掉 <code>let mut</code>（永久不接受）；保留 <code>&amp;mut</code>（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））；真正共享的内部可变性换 <code>Cell</code>/<code>RefCell</code></li>
 <li>删掉所有 lifetime 标注与 <code>pub</code> 修饰</li>
 <li><code>use …</code> 全部换成 <code>@import "…"</code>；宏调用的 <code>!</code> 后缀全部去掉</li>
 <li><code>panic!("…")</code> 改为 <code>panic(数值码)</code></li>

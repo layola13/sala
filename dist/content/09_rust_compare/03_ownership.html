@@ -16,7 +16,7 @@ while SLA hands this to SA's Referee bitmask verifier. This page compares the tw
 <h2>The Two Checking Models</h2>
 <table>
 <tr><th>Dimension</th><th>Rust borrow checker</th><th>SA Referee (behind SLA)</th></tr>
-<tr><td>How read/write are distinguished</td><td>Type system: <code>&amp;T</code> read-only, <code>&amp;mut T</code> exclusive write</td><td>Only one syntax, <code>&amp;</code>; dynamically determined from whether there is a store after the borrowed view
+<tr><td>How read/write are distinguished</td><td>Type system: <code>&amp;T</code> read-only, <code>&amp;mut T</code> exclusive write</td><td>SA: only one syntax, <code>&amp;</code>, dynamically determined from whether there is a store after the borrowed view; SLA layer: <code>&amp;mut</code> added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)
 as <code>Locked_Read</code> / <code>Locked_Mut</code></td></tr>
 <tr><td>Ownership transfer</td><td>Implicit move on assignment/argument passing</td><td><code>^x</code> prefix explicitly declares it (in most scenarios you can rely on automatic moves)</td></tr>
 <tr><td>Resource release</td><td><code>Drop</code> trait</td><td>Compiler implicitly injects <code>!</code>, not written on the user surface</td></tr>
@@ -32,7 +32,7 @@ these are <b>design target values</b>, not measured benchmark reports.</p>
 <p>SA's ownership contract consists of five symbols: <code>= &amp; ^ ! *</code>. The SLA user surface directly touches three of them:</p>
 <table>
 <tr><th>Rust spelling</th><th>SLA spelling</th><th>Difference notes</th></tr>
-<tr><td><code>&amp;x</code> / <code>&amp;mut x</code></td><td><code>&amp;x</code></td><td>Creates a borrowed view, automatically unlocked at the end of scope; read/write are dynamically determined by the Referee, not distinguished at the syntax level</td></tr>
+<tr><td><code>&amp;x</code> / <code>&amp;mut x</code></td><td><code>&amp;x</code> / <code>&amp;mut x</code> (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td><td>Creates a borrowed view, automatically unlocked at the end of scope; exclusivity of <code>&amp;mut</code> is checked in the SLA layer, SA Referee as backstop</td></tr>
 <tr><td>Implicit move (<code>let b = a;</code>)</td><td><code>let b = ^a;</code></td><td>SLA explicitly marks the transfer with the <code>^</code> prefix; method calls automatically borrow/automatically move according to the receiver signature</td></tr>
 <tr><td><code>impl Drop</code> / manual release</td><td>No counterpart</td><td><code>!</code> is implicitly injected by the compiler after live-variable analysis at branch merge points; it is not written in source code</td></tr>
 </table>
@@ -57,24 +57,22 @@ let b = ^a;             // ^ 前缀 = Move
 <table>
 <tr><th>Red line</th><th>Corresponding design principle</th></tr>
 <tr><td>Do not give up <code>^</code></td><td>The core physical input of the five-symbol contract + affine state machine; removing it collapses SA's verification model</td></tr>
-<tr><td>Do not introduce <code>mut</code></td><td>Shared read vs exclusive write is dynamically decided by the Referee in the runtime context, <b>not distinguished at the syntax level</b>;
-<code>&amp;mut</code> is a redundant declaration here, and “one fewer prefix = a lower LLM error rate”</td></tr>
+<tr><td><code>let mut</code> never; <code>&amp;mut</code> SLA-only</td><td>At the SA level shared read vs exclusive write is dynamically decided by the Referee; <code>&amp;mut</code> has been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed), so signatures can state the exclusive-borrow contract explicitly</td></tr>
 </table>
 <p>There is also a common worry about <code>^</code> — will it clash with Rust's XOR? The answer is no:
 SLA's <code>^x</code> is a <b>prefix</b> unary operator, while Rust's <code>a ^ b</code> is an <b>infix</b> binary operator,
 and the two are in different parser contexts and can coexist (see the <a href="02_syntax_matrix.html">Syntax Comparison Matrix (Measured)</a> page for the parsing rules).</p>
 
-<h2>Three Phases of Mutability</h2>
-<p>The core conclusion of the mutability decision (v0.2 finalized, 2026-06-15) is: <code>let mut</code> will never be introduced;
-<code>&amp;mut</code> is introduced according to <b>engineering trigger conditions</b>, rather than immediately.</p>
+<h2>Mutability: <code>&amp;mut</code> Added to SLA Only</h2>
+<p>Update (approved 2026-12-25): <code>&amp;mut T</code>/<code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); batches 1–2 landed (parameters, locals, receivers, reborrow, inter-parameter). <code>let mut</code> will never be introduced. The historical phased plan (v0.2, 2026-06-15) is kept below for the record.</p>
 <table>
-<tr><th>Item</th><th>Phase 1 (current)</th><th>Phase 2 (before the sa3d ECS launch)</th></tr>
+<tr><th>Item</th><th>Phase 1 (historical)</th><th>Now (Phase 2 landed in SLA layer)</th></tr>
 <tr><td><code>let x = 5</code> binding mutability</td><td>Mutable by default (unchanged)</td><td>Mutable by default (unchanged)</td></tr>
 <tr><td><code>const x = 5</code> binding</td><td>Immutable (unchanged)</td><td>Immutable (unchanged)</td></tr>
 <tr><td><code>let mut x = 5</code> spelling</td><td><b>Not introduced</b></td><td><b>Not introduced</b></td></tr>
-<tr><td><code>&amp;self</code> in impl/trait</td><td><b>Covers read and write</b> (current convention)</td><td>Read only; writes require <code>&amp;mut self</code></td></tr>
-<tr><td><code>&amp;mut T</code> borrow type</td><td>Not introduced</td><td>Introduced</td></tr>
-<tr><td>Trait method <code>&amp;mut self</code></td><td>Not introduced</td><td>Introduced (forced contract)</td></tr>
+<tr><td><code>&amp;self</code> in impl/trait</td><td><b>Covered read and write</b> (historical convention)</td><td><code>&amp;mut self</code> states exclusive borrow explicitly (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td></tr>
+<tr><td><code>&amp;mut T</code> borrow type</td><td>Not introduced then</td><td>Introduced (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td></tr>
+<tr><td>Trait method <code>&amp;mut self</code></td><td>Not introduced then</td><td>Introduced (exclusive-borrow contract, SLA layer only)</td></tr>
 <tr><td>Impact on lowered SA</td><td>None</td><td>Zero impact (still degrades to SA <code>&amp;</code>)</td></tr>
 <tr><td>Impact on existing SLA code</td><td>Zero changes</td><td>Write-method signatures change to <code>&amp;mut self</code>, migrated automatically by tooling</td></tr>
 <tr><td>Rust surface compatibility</td><td>About 70%</td><td>About 85%</td></tr>
@@ -86,7 +84,7 @@ The hard trigger for Phase 2 is that the ECS parallel scheduler needs static rea
 while <code>render_sys</code> reads <code>Pos</code>, the scheduler must know this to decide on serialization; if both are written as
 <code>&amp;Pos</code> it can only conservatively serialize everything. A migration tool <code>sa migrate sla-add-mut</code> will be provided alongside
 to scan function bodies for write operations and automatically change signatures.</p>
-<div class="note"><span class="label">Note</span>Introducing <code>&amp;mut</code> in Phase 2 is not a philosophical turn —
+<div class="note"><span class="label">Note</span>Adding <code>&amp;mut</code> to the SLA layer is not a philosophical turn — SA is unchanged;
 the Referee at SA's physical layer still dynamically determines read/write; introducing it only supplements static information for the ECS scheduler.
 Only in Phase 3 (when a library ecosystem has formed) will borrow errors be upgraded to precise errors at the SLA source level.</div>
 
@@ -107,21 +105,19 @@ Only in Phase 3 (when a library ecosystem has formed) will borrow errors be upgr
 <table>
 <tr><th>Rust spelling</th><th>Current SLA equivalent</th></tr>
 <tr><td><code>let mut x = 5;</code></td><td><code>let x = 5;</code></td></tr>
-<tr><td><code>fn inc(&amp;mut self)</code></td><td><code>fn inc(&amp;self)</code></td></tr>
-<tr><td><code>&amp;mut x</code></td><td><code>&amp;x</code></td></tr>
+<tr><td><code>fn inc(&amp;mut self)</code></td><td><code>fn inc(&amp;mut self)</code> (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td></tr>
+<tr><td><code>&amp;mut x</code></td><td><code>&amp;mut x</code> (exclusive borrow, SLA layer)</td></tr>
 <tr><td><code>impl Drop for T</code></td><td>No counterpart; cleanup is managed by the compiler</td></tr>
 <tr><td><code>'a</code> lifetime annotations</td><td>Just delete them (parsed but ignored)</td></tr>
 </table>
-<div class="warning"><span class="label">Warning</span>The easiest pitfall when migrating from Rust is treating
-<code>&amp;T</code> as read-only: under SLA's current convention it covers both read and write, and you cannot tell from the signature whether a method will change state.
-This gap of “signatures do not express mutability” will only close after Phase 2 introduces <code>&amp;mut self</code>.</div>
+<div class="warning"><span class="label">Warning</span><code>&amp;mut self</code> now states mutability in the signature (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)); older code written with plain <code>&amp;self</code> may still write through the borrow, so do not assume a legacy <code>&amp;self</code> method is read-only.</div>
 
 <h2>Key Points of This Page</h2>
 <ul>
 <li>Both sides give guarantees of no UAF/double-free/leaks/use-after-move; the difference is in the verification mechanism and verifier size.</li>
-<li>SLA has only one borrowing syntax, with read/write dynamically determined by the Referee; this is the physical basis for the “do not introduce mut” red line.</li>
+<li>SA has only one borrowing syntax, with read/write dynamically determined by the Referee; SLA has added <code>&amp;mut</code> on top (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)).</li>
 <li><code>^</code> makes ownership transfer explicit and does not conflict with Rust's infix XOR.</li>
-<li><code>let mut</code> will never be introduced; <code>&amp;mut T</code>/<code>&amp;mut self</code> are Phase 2 engineering-trigger items.</li>
+<li><code>let mut</code> will never be introduced; <code>&amp;mut T</code>/<code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed).</li>
 <li>Differences at the macro level often affect porting effort more than ownership does; see the <a href="04_macros.html">Macros and Metaprogramming Compared</a> page.</li>
 </ul>
 <div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/09_rust_compare/03_ownership.html">中文版</a></div>

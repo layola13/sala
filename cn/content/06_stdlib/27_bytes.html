@@ -19,7 +19,7 @@ layola13/sla）。它在 SLA 层给出 CPython <code>bytes</code> 的语义：
     data: Vec&lt;u8&gt;,
 }</code></pre>
 
-<p><strong>值语义。</strong>SLA 没有 <code>&amp;mut</code>，所以每个“修改型”
+<p><strong>值语义。</strong>尽管 <code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变），本 API 仍保持值语义，所以每个“修改型”
 操作都收 <code>&amp;Bytes</code> 并返回一个全新的 <code>Bytes</code>，
 参数本身永不被改动。唯一例外是 psa 载体原语
 <code>__psa_bytes_set_h</code>（见下），它为 psa 运行时而存在，

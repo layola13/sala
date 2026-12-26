@@ -2,17 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>没有 &amp;mut 是设计而非缺失：一种借用类型，读写由 Referee 判定</title>
+<title>&amp;mut 仅限 SLA：SA 层读写由 Referee 判定</title>
 <link rel="stylesheet" href="../../assets/help.css">
 </head>
 <body class="topic">
-<div class="topic-header">与 Rust 对比 &gt; 没有 &amp;mut 是设计而非缺失</div>
-<h1>没有 &amp;mut 是设计而非缺失：一种借用类型，读写由 Referee 判定</h1>
+<div class="topic-header">与 Rust 对比 &gt; &amp;mut 仅限 SLA</div>
+<h1>&amp;mut 仅限 SLA：SA 层读写由 Referee 判定</h1>
 
-<p>Sla 没有 <code>&amp;mut</code>，这是有意的设计决定，不是缺失的功能：只有一种借用类型
-<code>&amp;T</code>，同时覆盖读和写，读/写权限由 SA Referee 按借用视图背后实际的
-load/store 指令判定（<code>Locked_Read</code> / <code>Locked_Mut</code>）。这一页的结论都
-来自实际编译运行过的程序，不是设计草图。工具链：<code>sa 0.1.9</code> +
+<p>更新（2026-12-25 批准）：<code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）；批次 1–2 已落地（参数、局部变量、接收者、reborrow、参数间）。SA 本身不变：SA 层仍只有一种借用形式，读/写权限由 SA Referee 按借用视图背后实际的 load/store 指令判定（<code>Locked_Read</code> / <code>Locked_Mut</code>）。下文实测程序早于 <code>&amp;mut</code>，说明普通 <code>&amp;T</code> 代码仍可工作；新代码可用 <code>&amp;mut</code> 显式表达独占性。这一页的结论都来自实际编译运行过的程序，不是设计草图。工具链：<code>sa 0.1.9</code> +
 <code>sa_plugin_sla 2b65a1dd</code>，2026-11-20 验证。Demo：
 <code>sa_plugin_sla/demos/mut_compare/</code>（01_borrow_read_write、
 02_spawn_boundary）。下文代码块均为这些 demo 文件的摘录；完整文件（含 import）在 demo 目录中，是已验证的工件。</p>
@@ -59,8 +56,8 @@ Sla 不需要 <code>Cell</code> / <code>RefCell</code>。<code>Cell</code> / <co
 <table>
 <tr><th></th><th>Rust</th><th>Sla</th></tr>
 <tr><td>读函数签名</td><td><code>read(&amp;i32)</code></td><td><code>read(&amp;i32)</code></td></tr>
-<tr><td>写函数签名</td><td><code>modify(&amp;mut i32)</code></td><td><code>modify(&amp;i32)</code></td></tr>
-<tr><td>读实现改成写</td><td>签名必须改成 <code>&amp;mut</code>，所有调用方跟着改</td><td>签名不变，只改函数体</td></tr>
+<tr><td>写函数签名</td><td><code>modify(&amp;mut i32)</code></td><td>现推荐 <code>modify(&amp;mut i32)</code>；历史 demo 用 <code>modify(&amp;i32)</code></td></tr>
+<tr><td>读实现改成写</td><td>签名必须改成 <code>&amp;mut</code>，所有调用方跟着改</td><td>声明 <code>&amp;mut</code> 表达独占性（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））；旧普通 <code>&amp;</code> 代码仍可工作</td></tr>
 <tr><td>谁判定读/写</td><td>类型系统，在签名处</td><td>SA Referee，按实际 load/store 指令</td></tr>
 </table>
 
@@ -76,7 +73,7 @@ load（<code>Locked_Read</code>）还是也被 store（<code>Locked_Mut</code>�
 该形式由 demo 01（<code>modify_binop</code>）覆盖，现在 check、test、运行都通过。</p>
 
 <h2>任务边界：借用不得跨界</h2>
-<p>只有一种借用类型，不等于借用可以去任何地方。借用不得跨越任务边界——被借用的
+<p>有借用，不等于借用可以去任何地方。借用不得跨越任务边界——被借用的
 位置在派生任务的栈上，而派生任务可能比它活得久。两种派生形态都在检查期被拒绝：</p>
 <pre><code>// Sla —— `go` 形态：检查期拒绝
 fn modify(value: &amp;i32) -&gt; void {
@@ -199,25 +196,18 @@ rustc 1.100.0 以 <code>E0597</code>（<code>number</code> 活得不够久：spa
 <p><code>await</code> 在两侧实现里仍以优先级 6 解析操作数——两次修复都有意未动
 它，需要单独裁决。</p>
 
-<h2>仍属 Phase 2 的部分</h2>
-<p>这一页不改变
-<a href="03_ownership.html">所有权与借用：Referee 对比 borrow checker</a>
-里的分阶段计划。唯一仍然需要 <code>&amp;mut</code> 的场景是静态读写集合：ECS 并行调度器
-必须在运行前知道 <code>move_sys</code> 写 <code>Pos</code> 的同时 <code>render_sys</code> 是否在读
-<code>Pos</code>。那是 Phase 2 的工程触发条件，不是上面这些程序的缺口——这一页的每个
-场景，Referee 在运行时都已正确判定。</p>
-<div class="warning"><span class="label">注意</span>从 Rust 迁移时最容易踩的坑，是把
-<code>&amp;T</code> 当成只读：在 Sla 现行约定下它同时覆盖读和写，从签名上看不出一个方法会不会改状态。
-“签名不表达可变性”这一缺口，要等 Phase 2 引入 <code>&amp;mut self</code> 才会合上。</div>
+<h2>Phase 2 已在 SLA 层落地</h2>
+<p><code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关），静态读写集合（如 ECS 并行调度器判断 <code>move_sys</code> 写 <code>Pos</code> 时 <code>render_sys</code> 是否在读）有了显式签名形式。见<a href="03_ownership.html">所有权与借用：Referee 对比 borrow checker</a>。</p>
+<div class="warning"><span class="label">注意</span><code>&amp;mut self</code> 现在能在签名上表达可变性（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））；旧的普通 <code>&amp;self</code> 方法仍可能通过借用写入，不要假设它们只读。</div>
 
 <h2>本页要点</h2>
 <ul>
-<li>Sla 没有 <code>&amp;mut</code> 是设计：<code>&amp;T</code> 同时覆盖读和写，SA Referee 按实际指令判定 <code>Locked_Read</code> / <code>Locked_Mut</code>。</li>
-<li>把 Rust 的 <code>&amp;mut</code> 例子直译过来不需要 <code>Cell</code> / <code>RefCell</code>；实现从读改写时签名保持稳定。</li>
+<li><code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）；SA 层仍由 Referee 按实际指令判定 <code>Locked_Read</code> / <code>Locked_Mut</code>。</li>
+<li>把 Rust 的 <code>&amp;mut</code> 例子直译过来不需要 <code>Cell</code> / <code>RefCell</code>；旧普通 <code>&amp;</code> 签名保持稳定，新代码可声明 <code>&amp;mut</code>（仅限 SLA 层，SA 不变）。</li>
 <li><code>*value = *value + 10</code> 自解析器修复 <code>sa_plugin_sla 1d3b850c</code> 起被接受。</li>
 <li>借用不得跨越任务边界：<code>go</code> 形态与 <code>thread::spawn</code> 闭包形态都在检查期被拒绝；闭包形态在 <code>2b65a1dd</code> 之前是真实漏洞。</li>
 <li>跨任务传递靠所有权转移（channel）或 <code>Arc</code> + 锁——实测精确：channel 交接 50 轮、Mutex 计数器 1000、并行读各 1000000；RwLock 混合 28 次中 22 次出 200（6 次 panic，code 17）。</li>
-<li>Phase 2 的 <code>&amp;mut</code> 仍留给 ECS 调度器的静态读写集合；见<a href="03_ownership.html">所有权页</a>。</li>
+<li>Phase 2 的 <code>&amp;mut</code> 已在 SLA 层落地（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））；见<a href="03_ownership.html">所有权页</a>。</li>
 <li>两个缺陷在 Rust 实现里同样存在（解析器/检查器从 Zig 版移植时把缺陷也带了过去），并以同样形态修复（<code>26b5137f</code>、<code>b06c05ee</code>）；demo 在两侧二进制上都验证通过。</li>
 </ul>
 </body>

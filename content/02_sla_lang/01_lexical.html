@@ -47,8 +47,7 @@ fn main() -&gt; i32 {
 <tr><td>Binding and conversion</td><td><code>let</code>, <code>const</code>, <code>var</code>, <code>mut</code>, <code>as</code>, <code>dyn</code>, <code>async</code>, <code>await</code></td></tr>
 </table>
 
-<div class="note"><span class="label">Note</span><code>mut</code> is reserved by the lexer, but per the current design decision
-(Phase 1), <code>&amp;mut T</code>/<code>&amp;mut self</code> have not yet been introduced, and the <code>let mut x</code> spelling will never be introduced.
+<div class="note"><span class="label">Note</span><code>mut</code> is reserved by the lexer. <code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed. The <code>let mut x</code> spelling will never be introduced.
 See the Ownership and Lifetimes page for details.</div>
 
 <h2>Literals</h2>

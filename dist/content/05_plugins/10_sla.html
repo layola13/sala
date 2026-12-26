@@ -41,7 +41,7 @@ and uses compiler-managed lifetime cleanup by default — user-facing <code>.sla
 
 <div class="note"><span class="label">Note</span>This plugin's <code>docs/</code> directory holds over a hundred documents
 (architecture, the SAB pipeline, roadmap status, benchmarks, the language specification, a tutorial series, etc.); the repository is authoritative for all of them.
-Known limitations include: <code>&amp;mut T</code> not yet introduced (currently <code>&amp;self</code> covers reads and writes, with the SA Referee as backstop),
+Known limitations include: <code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed. Other limitations include
 some language features still taking compatibility fallback paths, and not all <code>demos/rosetta</code> samples passing end to end.</div>
 <div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/05_plugins/10_sla.html">中文版</a></div>
 <footer class="copyright">© 2026 layola13 · SA / SLA Help Documentation · Please credit the source when reposting<br>The SA compiler (<a href="https://github.com/layola13/sci">sci</a>) is released under the Apache License 2.0, with copyright held by the authors listed in NOTICE; the plugins and upstream components mentioned in this documentation remain under their respective original licenses.</footer>

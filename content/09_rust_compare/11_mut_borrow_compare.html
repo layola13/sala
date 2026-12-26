@@ -2,18 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>No &amp;mut by Design: One Borrow Type, Referee-Judged Read/Write</title>
+<title>&amp;mut in SLA Only: Referee-Judged Read/Write at the SA Level</title>
 <link rel="stylesheet" href="../../assets/help.css">
 </head>
 <body class="topic">
-<div class="topic-header">Comparison with Rust &gt; No &amp;mut by Design: One Borrow Type, Referee-Judged Read/Write</div>
-<h1>No &amp;mut by Design: One Borrow Type, Referee-Judged Read/Write</h1>
+<div class="topic-header">Comparison with Rust &gt; &amp;mut in SLA Only: Referee-Judged Read/Write at the SA Level</div>
+<h1>&amp;mut in SLA Only: Referee-Judged Read/Write at the SA Level</h1>
 
-<p>SLA has no <code>&amp;mut</code>. That is a deliberate design decision, not a missing
-feature: one borrow type, <code>&amp;T</code>, covers both read and write, and the SA
-Referee judges <code>Locked_Read</code> / <code>Locked_Mut</code> from the actual load/store
-instructions behind the borrow. This page proves the claim with programs that
-were actually compiled and run — not with a design sketch. Toolchain:
+<p>Update (approved 2026-12-25): <code>&amp;mut</code> has been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); batches 1–2 landed (parameters, locals, receivers, reborrow, inter-parameter). SA itself is unchanged: at the SA level there is still one borrow form, and the SA Referee judges <code>Locked_Read</code> / <code>Locked_Mut</code> from the actual load/store instructions behind the borrow. The measured programs below predate <code>&amp;mut</code> and show that plain <code>&amp;T</code> code still works; new code may state exclusivity with <code>&amp;mut</code>. This page proves the claim with programs that were actually compiled and run — not with a design sketch. Toolchain:
 <code>sa 0.1.9</code> + <code>sa_plugin_sla 2b65a1dd</code>, verified 2026-11-20.
 Demos: <code>sa_plugin_sla/demos/mut_compare/</code> (01_borrow_read_write,
 02_spawn_boundary). Code blocks below are excerpts from those demo files; the full
@@ -62,13 +58,13 @@ toll-booth you must pass through to mutate through a borrow.</p>
 <table>
 <tr><th></th><th>Rust</th><th>SLA</th></tr>
 <tr><td>Read function signature</td><td><code>read(&amp;i32)</code></td><td><code>read(&amp;i32)</code></td></tr>
-<tr><td>Write function signature</td><td><code>modify(&amp;mut i32)</code></td><td><code>modify(&amp;i32)</code></td></tr>
-<tr><td>Changing read into a writer</td><td>Signature must change to <code>&amp;mut</code>, and every caller changes with it</td><td>Signature unchanged; only the body changes</td></tr>
+<tr><td>Write function signature</td><td><code>modify(&amp;mut i32)</code></td><td><code>modify(&amp;mut i32)</code> preferred now; historical demo used <code>modify(&amp;i32)</code></td></tr>
+<tr><td>Changing read into a writer</td><td>Signature must change to <code>&amp;mut</code>, and every caller changes with it</td><td>Declare <code>&amp;mut</code> to state exclusivity (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)); legacy plain-<code>&amp;</code> code keeps working</td></tr>
 <tr><td>Who decides read vs write</td><td>The type system, at the signature</td><td>The SA Referee, from the actual load/store instructions</td></tr>
 </table>
 
-<h2>Why One Signature Is Enough</h2>
-<p>The permission is not declared; it is observed. After lowering, the Referee
+<h2>Why the Historical One-Signature Form Worked</h2>
+<p>Historically the permission was not declared; it was observed. Today <code>&amp;mut</code> (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)) lets signatures declare exclusivity explicitly. After lowering, the Referee
 sees whether the borrowed view is only loaded from (<code>Locked_Read</code>) or also
 stored to (<code>Locked_Mut</code>). The signature therefore stays stable when an
 implementation changes from reading to writing, and no annotation has to be
@@ -83,7 +79,7 @@ so the binary operator folded into the operand and the expression parsed as
 is covered by demo 01 (<code>modify_binop</code>) and now checks, tests, and runs.</p>
 
 <h2>The Spawn Boundary: Borrows Do Not Cross Tasks</h2>
-<p>One borrow type does not mean borrows go everywhere. A borrow must not cross
+<p>Borrowing does not mean borrows go everywhere. A borrow must not cross
 a task boundary — the borrowed place lives on the spawning task's stack, and
 the spawned task may outlive it. Both spawn forms reject this at check time:</p>
 <pre><code>// SLA — `go` form: rejected at check
@@ -222,26 +218,18 @@ rejects the inline form outright, with no capture-precision escape hatch.</p>
 implementations — deliberately untouched by either fix; it needs its own
 ruling.</p>
 
-<h2>What Stays Phase 2</h2>
-<p>Nothing on this page changes the phased plan in
-<a href="03_ownership.html">Ownership and Borrowing: Referee vs the Borrow Checker</a>.
-The one case that still needs <code>&amp;mut</code> is a static read/write set: an ECS
-parallel scheduler must know, before running, whether <code>move_sys</code> writes
-<code>Pos</code> while <code>render_sys</code> reads it. That is an engineering trigger for
-Phase 2, not a gap in the programs above — every case on this page is already
-decided correctly by the Referee at run time.</p>
-<div class="warning"><span class="label">Warning</span>The easiest pitfall when migrating from Rust is treating
-<code>&amp;T</code> as read-only: under SLA's current convention it covers both read and write, and you cannot tell from the signature whether a method will change state.
-This gap of “signatures do not express mutability” will only close after Phase 2 introduces <code>&amp;mut self</code>.</div>
+<h2>Phase 2 Landed in the SLA Layer</h2>
+<p><code>&amp;mut</code> has been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed), giving static read/write sets (e.g. an ECS parallel scheduler knowing whether <code>move_sys</code> writes <code>Pos</code> while <code>render_sys</code> reads it) an explicit signature form. See <a href="03_ownership.html">Ownership and Borrowing: Referee vs the Borrow Checker</a>.</p>
+<div class="warning"><span class="label">Warning</span><code>&amp;mut self</code> now expresses mutability in the signature (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)); legacy plain-<code>&amp;self</code> methods may still write through the borrow, so do not assume they are read-only.</div>
 
 <h2>Key Points of This Page</h2>
 <ul>
-<li>SLA has no <code>&amp;mut</code> by design: <code>&amp;T</code> covers read and write, and the SA Referee judges <code>Locked_Read</code> / <code>Locked_Mut</code> from the actual instructions.</li>
-<li>The direct translation of a Rust <code>&amp;mut</code> example needs no <code>Cell</code> / <code>RefCell</code>; signatures stay stable when an implementation starts writing.</li>
+<li><code>&amp;mut</code> has been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); at the SA level the Referee still judges <code>Locked_Read</code> / <code>Locked_Mut</code> from the actual instructions.</li>
+<li>The direct translation of a Rust <code>&amp;mut</code> example needs no <code>Cell</code> / <code>RefCell</code>; legacy plain-<code>&amp;</code> signatures stay stable, while new code can declare <code>&amp;mut</code> (SLA layer only; SA unchanged).</li>
 <li><code>*value = *value + 10</code> is accepted since the parser fix in <code>sa_plugin_sla 1d3b850c</code>.</li>
 <li>Borrows do not cross task boundaries: the <code>go</code> form and the <code>thread::spawn</code> closure form are both rejected at check time; the closure form was a genuine hole until <code>2b65a1dd</code>.</li>
 <li>Values cross tasks by ownership transfer (channels) or by <code>Arc</code> + locks — measured exact: channel handoff 50 rounds, Mutex counter 1000, parallel reads 1000000 each; RwLock mix 200 in 22 of 28 runs (6 runs panic, code 17).</li>
-<li>Phase 2 <code>&amp;mut</code> is still reserved for the ECS scheduler's static read/write sets; see the <a href="03_ownership.html">ownership page</a>.</li>
+<li>Phase 2 <code>&amp;mut</code> has landed in the SLA layer (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)); see the <a href="03_ownership.html">ownership page</a>.</li>
 <li>Both defects existed in the Rust implementation too (the parser/checker were ported from Zig including the bugs) and were fixed there by the same shapes (<code>26b5137f</code>, <code>b06c05ee</code>); the demos verify green on both binaries.</li>
 </ul>
 </body>

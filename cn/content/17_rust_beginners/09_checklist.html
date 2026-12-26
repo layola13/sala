@@ -23,8 +23,8 @@
 <ul>
 <li>☐ 把一个带 <code>String</code> 字段的结构体按值传入函数，并解释调用方的绑定发生了什么。</li>
 <li>☐ 故意在移动之后使用一个值；读 <code>UseAfterMove</code> 诊断，并指出它报告的标识符。</li>
-<li>☐ 在 <code>&amp;i32</code> 上写 <code>read</code> 与 <code>modify</code>，并解释为什么不需要 <code>&amp;mut</code>——以及谁判定 <code>Locked_Read</code> 与 <code>Locked_Mut</code>。</li>
-<li>☐ 解释为什么在 SLA 里把读者函数改成写者不会牵动它的调用方，而在 Rust 里会。</li>
+<li>☐ 在 <code>&amp;i32</code> 上写 <code>read</code> 与 <code>modify</code>，并解释 <code>&amp;mut</code> 仅限 SLA（SA 不变，field-stored 洞未关）——以及谁判定 <code>Locked_Read</code> 与 <code>Locked_Mut</code>。</li>
+<li>☐ 解释在 SLA 里声明 <code>&amp;mut</code> 如何表达独占性而 SA 保持不变。</li>
 </ul>
 
 <h2>Copy、Clone 与 Derive</h2>

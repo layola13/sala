@@ -11,9 +11,9 @@
 
 <p>这一页如实列出 SLA 当前尚未稳定或刻意不做的部分：可变性写法、聚合/枚举/derive/for-in/async 的降低覆盖、no-fallback 进度以及 rosetta 示例树的真实状态。读完可以避免把「计划中」当成「已保证」。</p>
 
-<h2>可变性：<code>&amp;mut</code> 未引入</h2>
+<h2>可变性：<code>&amp;mut</code> 已加入，仅限 SLA</h2>
 
-<p>按 rust_surface_compat_report_cn.md 的 v0.2 修订，Phase 1 阶段不引入任何 <code>mut</code> 写法；SLA 的 <code>&amp;self</code> 约定同时覆盖 Rust 的 <code>&amp;self</code> 与 <code>&amp;mut self</code>，由 SA Referee 在降低后兜底（<code>demos/rosetta/59_method_counter</code> 等示例已验证）。<code>&amp;mut T</code>/<code>&amp;mut self</code> 计划在后续阶段引入；<code>let mut</code> 则永久不引入——它与 SLA「<code>let</code> 默认可变」的现状冲突。不要在代码里使用这些写法。</p>
+<p><code>&amp;mut T</code> / <code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变）：独占性在 SLA 层检查，lowering 到现有 SA 形式（批次 1–2 已落地：参数、局部变量、接收者、reborrow、参数间）。已知未关的洞：field-stored <code>&amp;mut</code> 仍可能悬垂，尚未关闭。<code>let mut</code> 则永久不引入——它与 SLA「<code>let</code> 默认可变」冲突。（历史注：Phase 1 阶段不引入任何 <code>mut</code> 写法，<code>&amp;self</code> 同时覆盖读写，由 SA Referee 在降低后兜底。）</p>
 
 <h2>direct SAB 尚未全覆盖的表面</h2>
 

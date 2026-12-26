@@ -67,18 +67,35 @@ let final_v = v.push(10).push(20);
 <div class="note"><span class="label">Note</span>The premise of chained calls is that the method returns the receiver type or a new object.
 If a method consumes the receiver by value and does not return it, the chain ends there.</div>
 
-<h2>&amp;self covers reads and writes; &amp;mut not yet introduced</h2>
-<p>The design decision of the current version (Phase 1) is:</p>
+<h2><code>&amp;mut</code> has been added to SLA (SLA layer only; SA unchanged)</h2>
+<p>Approved on 2026-12-25: SLA has added <code>&amp;mut T</code> / <code>&amp;mut self</code> as an exclusive
+(mutable) borrow. This is an <b>SLA-layer feature only</b> — <b>SA itself is unchanged</b> and has no
+<code>&amp;mut</code> form; exclusivity is checked in the SLA layer and the borrow lowers to the existing
+SA forms, where the SA Referee remains the backstop.</p>
 <ul>
-<li><code>&amp;self</code>/<code>&amp;T</code> <b>cover both reads and writes</b>: write methods are also declared with <code>&amp;self</code>;
-measured demos (such as <code>fn inc(&amp;self)</code> in <code>demos/rosetta/59_method_counter/main.sla</code>
-executing <code>self.value.set(current + 1)</code> internally) all work normally;</li>
-<li>Read/write is not enforced at the SLA source layer at compile time; after lowering, the SA Referee dynamically judges
-<code>Locked_Read</code>/<code>Locked_Mut</code> from the store operations;</li>
-<li><code>&amp;mut T</code>/<code>&amp;mut self</code> belong to the Phase 2 plan; the trigger is the ECS parallel scheduler needing static read/write sets;
-an automated migration tool will be provided then;</li>
+<li><b>Landed so far (batches 1–2):</b> <code>&amp;mut</code> on parameters, locals and method receivers,
+reborrowing, and inter-parameter exclusivity checking;</li>
+<li><b>Known open hole:</b> a <code>&amp;mut</code> stored into a struct field (field-stored <code>&amp;mut</code>)
+can still dangle — that case is <b>not yet closed</b>, so do not rely on field-stored <code>&amp;mut</code>
+being sound yet;</li>
+<li><code>&amp;self</code>/<code>&amp;T</code> remain available and existing code keeps working; write
+methods may now declare <code>&amp;mut self</code> to state the exclusive-borrow contract explicitly;</li>
 <li>The <code>let mut x = ...</code> spelling will never be introduced — SLA's <code>let</code> is mutable by default, and <code>const</code> is immutable.</li>
 </ul>
+<h3>Unified rule (2026-12-26): returning <code>&amp;mut</code> is temporarily forbidden</h3>
+<p>Returning a mutable borrow is <b>temporarily forbidden</b>. This narrows cross-function ownership
+verification, but by itself it does <b>not</b> guarantee overall correctness.</p>
+<ul>
+<li><code>&amp;mut</code> may be a function parameter, but it must not escape that call;</li>
+<li>Returning a mutable borrow directly or indirectly is forbidden, including wrapped in a struct,
+generic, or container;</li>
+<li>Ownership transfer, borrow conflicts, loop back-edges, and lifetime checks remain strict;</li>
+<li>Code that cannot be proven safe is rejected outright — never silently downgraded.</li>
+</ul>
+<p>Business-semantics correctness still requires runtime regression testing; a 274/274 compile pass
+alone does not establish safety. Correctness comes first; returning <code>&amp;mut</code> is frozen
+until a later version, after speed is stable.</p>
+
 
 <h2>Replace semantics for place-to-place assignment</h2>
 <p>When the right-hand side of an assignment is a <b>deep handle value read out of a place</b> (whose type drop plan is <code>.buffer</code> — a String or a scalar-element Vec;
@@ -134,8 +151,8 @@ the source address is recomputed from the existing field/index/deref address for
 <table>
 <tr><th>Rust spelling</th><th>Current SLA equivalent</th></tr>
 <tr><td><code>let mut x = 5;</code></td><td><code>let x = 5;</code></td></tr>
-<tr><td><code>fn inc(&amp;mut self)</code></td><td><code>fn inc(&amp;self)</code></td></tr>
-<tr><td><code>&amp;mut x</code></td><td><code>&amp;x</code></td></tr>
+<tr><td><code>fn inc(&amp;mut self)</code></td><td><code>fn inc(&amp;mut self)</code> (SLA layer; lowers to existing SA forms)</td></tr>
+<tr><td><code>&amp;mut x</code></td><td><code>&amp;mut x</code> (exclusive borrow, checked in the SLA layer)</td></tr>
 <tr><td><code>Drop::drop / impl Drop</code></td><td>No counterpart; resource types are handled through sa_std's release contracts and managed cleanup</td></tr>
 </table>
 

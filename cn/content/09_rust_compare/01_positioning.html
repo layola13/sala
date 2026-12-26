@@ -42,8 +42,7 @@ LLVM bitcode 的语言的成果（当前为受限子集，覆盖率数字见来�
 <code>&amp;x</code> 创建借用视图，<code>^x</code> 显式转移所有权；<code>!</code>（释放）由编译器隐式注入，用户不写。
 Rust 则是隐式 move 加 <code>Drop</code> trait。</li>
 <li><b>不做跨函数生命周期推断</b>：Rust 强制 <code>'a</code> 标注；Sla 解析但丢弃，跨函数借用安全走“前端责任制”。</li>
-<li><b>读/写不在语法层区分</b>：Rust 用 <code>&amp;T</code>/<code>&amp;mut T</code> 区分；Sla 只有 <code>&amp;</code>，
-由 SA Referee 动态判定（详见<a href="03_ownership.html">所有权与借用</a>）。</li>
+<li><b>读/写区分只在 SLA 层</b>：Rust 用 <code>&amp;T</code>/<code>&amp;mut T</code> 区分；SLA 已加入 <code>&amp;mut T</code>（仅限 SLA 层，SA 不变，field-stored 洞未关），SA 层仍由 SA Referee 动态判定（详见<a href="03_ownership.html">所有权与借用</a>）。</li>
 <li><b>验证器极小</b>：Rust 借用检查相关代码约 200K 行；SA Referee 目标 ≤2500 行，可形式化证明（Coq / FPGA 烧录为路线）。</li>
 <li><b>零信任包管理</b>：<code>sa pkg</code> 采用 URL 去中心命名空间、SHA-256 钉版、模块级 <code>grants</code>
 权限账本、严禁二进制分发、内建 X 光扫描与审判台确权；cargo 是中心化 SemVer + 进程级权限模型。</li>
@@ -95,7 +94,7 @@ native/WASM 运行时中位数分别快约 1.47×/1.44×（不含 matmul 异常�
 <tr><th>常见说法</th><th>实际情况</th></tr>
 <tr><td>“Sla 是 Rust 的简化版”</td><td>不是。Sla 是 SA 的高级前端，与 Rust 处在不同抽象层</td></tr>
 <tr><td>“Sla 生态要从 0 开始攒好几年”</td><td>bc2sa 让 Sla 可以消费 Rust/C++ 生态；覆盖率提升路线见来源文档快照</td></tr>
-<tr><td>“Sla 兼容 Rust 语法”</td><td>仅表层（Phase 1 约 70%）。语义层始终不同：可变性反向、<code>&amp;self</code> 涵盖读写、无 proc-macro</td></tr>
+<tr><td>“Sla 兼容 Rust 语法”</td><td>仅表层（Phase 1 约 70%）。语义层始终不同：可变性反向、<code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）、无 proc-macro</td></tr>
 <tr><td>“Sla 比 Rust 快”</td><td>不成立。Rust release 在多数负载上更快；SLA 只在 sort/hashmap 等少数场景领先。见<a href="09_performance.html">性能实测</a></td></tr>
 <tr><td>“Sla 的 async 不能用”</td><td>async/await 已实测可跑（<code>tests/test_unit_async_await.sla</code>）；缺的是 tokio 等价的 runtime 生态</td></tr>
 <tr><td>“Sla 没有增量编译”</td><td>SA 增量编译已落地（<code>sci/src/cli.zig</code>）</td></tr>

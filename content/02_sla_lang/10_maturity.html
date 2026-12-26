@@ -63,7 +63,7 @@ associated functions/methods/index sugar expanded into imported SA macro fragmen
 
 <h2>Known language-level limitations</h2>
 <ul>
-<li><code>&amp;mut T</code>/<code>&amp;mut self</code> not yet introduced (Phase 2 plan); currently <code>&amp;self</code> covers both reads and writes, with the SA Referee as backstop;</li>
+<li><code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed.</li>
 <li>No <code>drop</code> keyword/function; lifetime cleanup is fully managed;</li>
 <li>The <code>demos/rosetta</code> tree is a sample set compared against Rust reference implementations; not all of it passes end to end, and it must be verified individually as needed;</li>
 <li>SAB v4 does not keep the per-instruction original <code>.sa</code> text; use <code>sa sla sab disasm</code> for debugging.</li>

@@ -20,7 +20,7 @@ The type itself is one struct:</p>
     data: Vec&lt;u8&gt;,
 }</code></pre>
 
-<p><strong>Value semantics.</strong> SLA has no <code>&amp;mut</code>, so every
+<p><strong>Value semantics.</strong> Although <code>&amp;mut</code> has been added to SLA (SLA layer only; SA unchanged), this API keeps value semantics, so every
 “mutating” operation takes <code>&amp;Bytes</code> and returns a fresh
 <code>Bytes</code>; the argument is never modified. The single exception is the
 psa-carrier primitive <code>__psa_bytes_set_h</code> (see below), which exists for

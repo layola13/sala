@@ -42,8 +42,7 @@ that can produce LLVM bitcode (currently a restricted subset; see the source doc
 <code>&amp;x</code> creates a borrowed view, <code>^x</code> explicitly transfers ownership; <code>!</code> (release) is implicitly injected by the compiler and is not written by the user.
 Rust, by contrast, uses implicit move plus the <code>Drop</code> trait.</li>
 <li><b>No cross-function lifetime inference</b>: Rust forces <code>'a</code> annotations; SLA parses but discards them, and cross-function borrowing safety follows a “frontend responsibility” model.</li>
-<li><b>Read/write are not distinguished at the syntax level</b>: Rust distinguishes them with <code>&amp;T</code>/<code>&amp;mut T</code>; SLA has only <code>&amp;</code>,
-decided dynamically by the SA Referee (see the <a href="03_ownership.html">Ownership and Borrowing: Referee vs the Borrow Checker</a> page).</li>
+<li><b>Read/write distinction lives in the SLA layer only</b>: Rust distinguishes them with <code>&amp;T</code>/<code>&amp;mut T</code>; SLA has now added <code>&amp;mut T</code> (SLA layer only; SA unchanged, field-stored hole open), while at the SA level read/write is still decided dynamically by the SA Referee (see the <a href="03_ownership.html">Ownership and Borrowing: Referee vs the Borrow Checker</a> page).</li>
 <li><b>An extremely small verifier</b>: Rust's borrow-checking-related code is about 200K lines; the SA Referee targets ≤2500 lines and can be formally proven (Coq / FPGA programming is on the roadmap).</li>
 <li><b>Zero-trust package management</b>: <code>sa pkg</code> uses URL-based decentralized namespaces, SHA-256 pinning, module-level <code>grants</code>
 permission ledgers, a strict ban on binary distribution, and built-in X-ray scanning and tribunal-based rights confirmation; cargo uses a centralized SemVer + process-level permission model.</li>
@@ -95,7 +94,7 @@ See the <a href="09_performance.html">SLA vs Rust vs Go Performance Measurements
 <tr><th>Common claim</th><th>Reality</th></tr>
 <tr><td>“SLA is a simplified version of Rust”</td><td>No. SLA is a high-level frontend for SA, at a different abstraction layer from Rust</td></tr>
 <tr><td>“The SLA ecosystem has to be built from 0 over several years”</td><td>bc2sa lets SLA consume the Rust/C++ ecosystem; see the source document snapshot for the coverage improvement roadmap</td></tr>
-<tr><td>“SLA is compatible with Rust syntax”</td><td>Only at the surface (Phase 1 about 70%). The semantic layer is always different: reversed mutability, <code>&amp;self</code> covers read and write, no proc-macro</td></tr>
+<tr><td>“SLA is compatible with Rust syntax”</td><td>Only at the surface (Phase 1 about 70%). The semantic layer is always different: reversed mutability, <code>&amp;mut</code> added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed), no proc-macro</td></tr>
 <tr><td>“SLA is faster than Rust”</td><td>Not true. Rust release is faster on most loads; SLA leads only in a few scenarios such as sort/hashmap. See the <a href="09_performance.html">SLA vs Rust vs Go Performance Measurements (native / WASM / compilation / networking)</a> page</td></tr>
 <tr><td>“SLA's async cannot be used”</td><td>async/await has been measured to run (<code>tests/test_unit_async_await.sla</code>); what is missing is a tokio-equivalent runtime ecosystem</td></tr>
 <tr><td>“SLA has no incremental compilation”</td><td>SA incremental compilation has landed (<code>sci/src/cli.zig</code>)</td></tr>

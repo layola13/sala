@@ -22,8 +22,8 @@
 <h3>Q：按值传参后调用者的值还能用吗？</h3>
 <p><code>x: T</code> 形式的参数是拥有型/值参数。对标量与类似拷贝的值没有影响；对拥有的资源值应视为所有权转移。需要保留时改用借用形参 <code>x: &amp;T</code> 或返回值。显式移动运算符是 <code>^expr</code>。</p>
 
-<h3>Q：为什么没有 <code>&amp;mut</code> 和生命周期标注？</h3>
-<p>这是底层 SA 语言的设计决定：共享读与独占写由 SA Referee 在运行时上下文中用位掩码动态判定（写入借用视图时标记为独占，冲突直接 Trap），跨函数借用图追踪则由前端负责。SLA 当前阶段不引入任何 <code>mut</code> 写法，<code>&amp;self</code> 同时覆盖读与写的场景。</p>
+<h3>Q：有 <code>&amp;mut</code> 吗？为什么没有生命周期标注？</h3>
+<p><code>&amp;mut T</code> / <code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变）：独占性在 SLA 层检查，lowering 到现有 SA 形式（批次 1–2 已落地：参数、局部变量、接收者、reborrow、参数间）。已知未关的洞：field-stored <code>&amp;mut</code> 仍可能悬垂，尚未关闭。SA 层仍没有 <code>&amp;mut</code> 形式：共享读与独占写由 SA Referee 在运行时上下文中用位掩码动态判定（写入借用视图时标记为独占，冲突直接 Trap），跨函数借用图追踪则由前端负责——所以没有生命周期标注。</p>
 
 <div class="note"><span class="label">注意</span>多个可写别名不应假设被允许。别名约束来自所有权/借用追踪、内部可变性类型的运行时检查以及 SA 验证。</div>
 

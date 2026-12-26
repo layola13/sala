@@ -30,7 +30,7 @@
 </ul>
 
 <h2>后端：成熟度前提</h2>
-<p>编译器本身还在收敛（见 <a href="../02_sla_lang/10_maturity.html">特性成熟度总表</a>，撰写时快照）：<code>sa sla check</code> 306/313、<code>sa sla build-exe</code> 239/313（约 76%）。未进入 direct 路径的日常特性包括 for-in 集合迭代（Phase 6）、枚举 payload / match 提取与 @derive（Phase 5）；async/await 状态机只覆盖线性 await 序列，跨 async fn 边界的嵌套 await 双后端同挂（Phase 8 部分完成），executor 仍是轮询宏。含义：以后端十万行级的规模写 SLA，会在长尾特性上反复撞 UnsupportedSabDirectFeature（大声失败、不静默回退，这点是好的）；且并发设计应定死线程 + mpsc 模型，不要押注 async。另：SLA 尚无 &amp;mut（&amp;self 兼读写、SA Referee 兜底），大型工程的借用纪律与 Rust 不同，需要在试点里验证人体工学。</p>
+<p>编译器本身还在收敛（见 <a href="../02_sla_lang/10_maturity.html">特性成熟度总表</a>，撰写时快照）：<code>sa sla check</code> 306/313、<code>sa sla build-exe</code> 239/313（约 76%）。未进入 direct 路径的日常特性包括 for-in 集合迭代（Phase 6）、枚举 payload / match 提取与 @derive（Phase 5）；async/await 状态机只覆盖线性 await 序列，跨 async fn 边界的嵌套 await 双后端同挂（Phase 8 部分完成），executor 仍是轮询宏。含义：以后端十万行级的规模写 SLA，会在长尾特性上反复撞 UnsupportedSabDirectFeature（大声失败、不静默回退，这点是好的）；且并发设计应定死线程 + mpsc 模型，不要押注 async。另：&amp;mut 已加入 SLA（仅限 SLA 层，SA 不变；批次 1–2 已落地，field-stored &amp;mut 洞未关），大型工程的借用纪律更接近 Rust，人体工学仍需在试点里验证。</p>
 
 <h2>前端：不具备</h2>
 <p>SA 生态的前端故事是 SAX（见 <a href="../07_ui/01_overview.html">SAX 是什么与开发模型</a>）：.sax 编译为 app.wasm + airlock.js（WASM↔DOM 桥）+ index.html，react 插件给 React 风格写法、mui 插件给 Material 组件库。其官方定位是<b>纯界面工程</b>：静态占位数据、交互只做状态切换，样本 codex_ui 是把一个 React 界面用 SAX 重画界面皮，不含业务逻辑。而 CXU 前端是真应用：Monaco 代码编辑器、xterm 终端渲染、three.js、marked、git-diff 视图、虚拟化列表、53 处 WebSocket 流式状态机、localStorage 持久化、Web Worker、canvas——这些在 SAX/WASM 生态里没有对应物，airlock 桥在 token 流式高频更新下的表现也未经验证。前端重构的前提是先把 SAX 从「界面方言」长成「应用框架」（状态管理、路由、编辑器/终端级重组件、组件生态），那是独立于补 std 的另一个数量级工程。<b>裁决：前端不排期；SAX 只适合新界面实验。</b></p>

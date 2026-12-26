@@ -35,8 +35,7 @@ the official error-code document, and the regression records in the <code>sa_plu
 the <code>for in</code> protocol, <code>async/await</code>, parts of the collections std metadata, etc.) took the SA compatibility fallback path,
 with significantly higher compilation time; since 2026-09-28 the compatibility fallback has been removed and uncovered features fail explicitly, and since 2026-11-15 SAB has been sealed as an opt-in
 optimization path with SA text as the default production path — this item is historical explanation only.</li>
-<li><code>&amp;mut T</code> / <code>&amp;mut self</code> have not yet been introduced (Phase 2 plan);
-currently <code>&amp;self</code> covers both reading and writing, backed by the SA Referee.</li>
+<li><code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed.</li>
 <li>The <code>demos/rosetta</code> tree does not all pass end-to-end; please verify each one individually.</li>
 <li>SAB v4 does not retain per-instruction original text, so <code>.sa</code> source cannot be restored from a <code>.sab</code>.</li>
 </ul>

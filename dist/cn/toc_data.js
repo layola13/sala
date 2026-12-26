@@ -251,7 +251,7 @@ var TOC = [
     "c": []
    },
    {
-    "t": "没有 &mut 是设计而非缺失：一种借用类型，读写由 Referee 判定",
+    "t": "&mut 仅限 SLA：SA 层读写由 Referee 判定",
     "f": "content/09_rust_compare/11_mut_borrow_compare.html",
     "c": []
    }

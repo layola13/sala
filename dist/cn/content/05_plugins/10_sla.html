@@ -41,7 +41,7 @@ SLA 语言的语法、类型与所有权规则见「SLA 语言参考」章节，
 
 <div class="note"><span class="label">注意</span>本插件的 <code>docs/</code> 目录有上百篇文档
 （架构、SAB 管线、路线图状态、基准测试、语言规范、教程系列等），全部以仓库为准。
-已知局限包括：<code>&amp;mut T</code> 尚未引入（当前由 <code>&amp;self</code> 覆盖读写、SA Referee 兜底）、
+已知局限包括：<code>&amp;mut T</code> / <code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变）：独占性在 SLA 层检查，lowering 到现有 SA 形式（批次 1–2 已落地：参数、局部变量、接收者、reborrow、参数间）。已知未关的洞：field-stored <code>&amp;mut</code> 仍可能悬垂，尚未关闭。其他局限包括
 部分语言特性仍走兼容回退路径、<code>demos/rosetta</code> 样例并非全部可端到端通过。</div>
 <div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../../content/05_plugins/10_sla.html">English version</a></div>
 <footer class="copyright">© 2026 layola13 · SA / SLA 帮助文档 · 转载请注明出处<br>SA 编译器（<a href="https://github.com/layola13/sci">sci</a>）为 Apache License 2.0 授权发布，版权归 NOTICE 所列作者所有；本文档提及的各插件与上游组件遵循各自原始许可证。</footer>

@@ -11,9 +11,9 @@
 
 <p>This page honestly lists the parts of SLA that are not yet stable or are deliberately not done: mutability forms, lowering coverage for aggregates/enums/derive/for-in/async, no-fallback progress, and the real state of the rosetta example tree. After reading it, you can avoid mistaking “planned” for “guaranteed”.</p>
 
-<h2>Mutability: <code>&amp;mut</code> Not Introduced</h2>
+<h2>Mutability: <code>&amp;mut</code> Added to SLA Only</h2>
 
-<p>Per the v0.2 revision of rust_surface_compat_report_cn.md, the Phase 1 stage introduces no <code>mut</code> form at all; SLA's <code>&amp;self</code> convention covers both Rust's <code>&amp;self</code> and <code>&amp;mut self</code>, backed after lowering by the SA Referee (examples such as <code>demos/rosetta/59_method_counter</code> have verified this). <code>&amp;mut T</code>/<code>&amp;mut self</code> are planned for a later stage; <code>let mut</code>, by contrast, will never be introduced — it conflicts with SLA's current “<code>let</code> is mutable by default”. Do not use these forms in code.</p>
+<p><code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed. <code>let mut</code>, by contrast, will never be introduced — it conflicts with SLA's “<code>let</code> is mutable by default”. (Historical note: the Phase 1 stage introduced no <code>mut</code> form and <code>&amp;self</code> covered both reads and writes, backed after lowering by the SA Referee.)</p>
 
 <h2>Surfaces Not Yet Fully Covered by direct SAB</h2>
 

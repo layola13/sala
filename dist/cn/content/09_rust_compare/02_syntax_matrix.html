@@ -21,7 +21,7 @@
 <table>
 <tr><th>特性</th><th>Rust 写法</th><th>Sla 写法（当前）</th><th>差异说明</th></tr>
 <tr><td>变量绑定</td><td><code>let x = 1;</code> 默认不可变 / <code>let mut x = 1;</code></td><td><code>let x = 1;</code> 默认可变 / <code>const x = 1;</code></td><td>默认可变性<b>反向</b>；<code>let mut</code> 永久不引入</td></tr>
-<tr><td>引用类型</td><td><code>&amp;T</code> / <code>&amp;mut T</code> 严格区分</td><td>仅 <code>&amp;T</code></td><td>Phase 1 下 <code>&amp;T</code> 涵盖读写，由 SA Referee 兜底</td></tr>
+<tr><td>引用类型</td><td><code>&amp;T</code> / <code>&amp;mut T</code> 严格区分</td><td><code>&amp;T</code> / <code>&amp;mut T</code>（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））</td><td>独占性在 SLA 层检查，lowering 到现有 SA 形式，SA Referee 兜底</td></tr>
 <tr><td>移动语义</td><td>隐式 move</td><td>显式 <code>^x</code></td><td>SA 五符号契约的一部分；多数场景也可依赖自动移动</td></tr>
 <tr><td>借用释放</td><td>隐式 <code>Drop</code> trait</td><td>编译器隐式注入 <code>!</code>（用户不写）</td><td>Sla 不提供 <code>drop</code>，不能 <code>impl Drop</code></td></tr>
 <tr><td>结构体</td><td><code>struct S { ... }</code></td><td><code>struct S { ... }</code></td><td>写法一致</td></tr>
@@ -46,16 +46,16 @@
 <blockquote>让大量 Rust 代码能在 Sla 中原样解析通过，编译器在 lowering 期把 Rust 表面的冗余声明
 （lifetime / pub / where）静默吸收成 SA 的隐式行为。</blockquote>
 <p>这样 LLM 或人类可以直接粘贴 Rust 风格代码，Sla 编译器扮演“翻译器 + 智能筛选器”，同时保留 SA 的全部安全约束。
-按 2026-06-15 的评估口径：<b>Phase 1 约 70%</b> 表层兼容（<code>let mut x</code>、<code>&amp;mut T</code>、
-<code>&amp;mut self</code> 都需手工去 mut）；<b>Phase 2 约 85%</b>（引入 <code>&amp;mut T</code>/<code>&amp;mut self</code> 后，
+按历史 2026-06-15 评估口径：<b>Phase 1 约 70%</b> 表层兼容（<code>let mut x</code>、<code>&amp;mut T</code>、
+<code>&amp;mut self</code> 都需手工去 mut）；<b>Phase 2 约 85%</b>（引入 <code>&amp;mut T</code>/<code>&amp;mut self</code> 后——现已已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）——
 <code>let mut</code> 仍永久不引入）。语义上对标的是 “Rust safe 单线程子集 − Drop trait − 完整生命周期 − proc-macro”。</p>
 
 <h2>静默吸收：解析但语义置空</h2>
 <table>
 <tr><th>Rust 语法</th><th>Sla 处理</th><th>理由</th></tr>
 <tr><td><code>let mut x = ...</code></td><td><b>永久不接受</b></td><td>Sla 的 <code>let</code> 已默认可变，<code>mut</code> 反而沉默误导</td></tr>
-<tr><td><code>&amp;mut T</code></td><td>Phase 1 不引入；Phase 2（sa3d ECS 启动前）引入</td><td>当前 <code>&amp;T</code> 涵盖读写</td></tr>
-<tr><td><code>fn foo(&amp;mut self)</code></td><td>Phase 1 未识别（需手工去 mut）；Phase 2 作为独立独占借用契约引入</td><td>同上</td></tr>
+<tr><td><code>&amp;mut T</code></td><td>现已已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）</td><td>独占借用在 SLA 层检查</td></tr>
+<tr><td><code>fn foo(&amp;mut self)</code></td><td>现已识别为独占借用契约（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））</td><td>同上</td></tr>
 <tr><td><code>'a</code> / <code>'static</code></td><td>解析但不落到语义</td><td>SA 不做跨函数借用图</td></tr>
 <tr><td><code>pub</code> / <code>pub(crate)</code></td><td>解析丢弃</td><td>SA 默认全部链接器可见</td></tr>
 <tr><td><code>unsafe { ... }</code> / <code>unsafe fn</code></td><td>解析丢弃；涉及裸指针时要求包在 <code>@ffi_wrapper</code> 内</td><td>Sla 用函数级隔离替代块级 unsafe</td></tr>
@@ -80,7 +80,7 @@
 <tr><td><code>if let</code> / <code>while let</code> / <code>let else</code></td><td>已加入</td><td>desugar 到 <code>match</code></td></tr>
 <tr><td><code>match</code> 多枝 <code>|</code>、守卫 <code>if</code>、<code>@</code> 绑定、<code>..=</code> 范围、<code>..</code> 通配</td><td>扩展现有 match</td><td>—</td></tr>
 <tr><td><code>impl Trait for T</code></td><td><code>trait</code> + <code>impl</code></td><td>只做单态化静态分发</td></tr>
-<tr><td><code>Self / self / &amp;self</code></td><td>已可用（UFCS 已有）</td><td><code>&amp;self</code> 同时覆盖 Rust 的 <code>&amp;self</code> 与 <code>&amp;mut self</code></td></tr>
+<tr><td><code>Self / self / &amp;self / &amp;mut self</code></td><td>已可用（UFCS 已有）</td><td><code>&amp;mut self</code> 显式表达独占借用契约（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））</td></tr>
 <tr><td>字符字面量 <code>'a'</code>、数字后缀 <code>1u32</code> / <code>1.5f64</code></td><td>已加入</td><td>字符与 lifetime 用 lexer lookahead 区分</td></tr>
 </table>
 
@@ -88,7 +88,7 @@
 <table>
 <tr><th>表面写法</th><th>实际语义</th><th>给开发者的承诺</th></tr>
 <tr><td><code>let mut x</code></td><td><b>永久不接受</b></td><td>Sla 与 Rust 默认可变性反向</td></tr>
-<tr><td><code>&amp;T</code></td><td>当前涵盖读写两种用途</td><td>lowering 后始终为 SA <code>&amp;</code>，Referee 物理层不变</td></tr>
+<tr><td><code>&amp;T</code> / <code>&amp;mut T</code></td><td><code>&amp;mut T</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）</td><td>lowering 后始终为 SA <code>&amp;</code>，Referee 物理层不变</td></tr>
 <tr><td><code>Drop</code> trait</td><td>不支持</td><td>仍由编译器隐式注入 <code>!</code>；用户不能写 <code>impl Drop</code></td></tr>
 <tr><td><code>'a</code> 标注</td><td>仅解析</td><td>跨函数借用安全由前端责任制承担，不做检查</td></tr>
 <tr><td><code>unsafe</code> 块</td><td>退化为“声明意图”</td><td>真正的指针下行只允许 <code>@ffi_wrapper</code> 函数级；块内裸指针操作要求外层函数标 <code>@ffi_wrapper</code> 否则报错</td></tr>
@@ -102,7 +102,7 @@
 <li><code>Drop</code> trait；隐式 GC / unwind / panic catch</li>
 <li>完整 NLL / Polonius 式生命周期推断</li>
 <li>proc-macro 与 <code>macro_rules!</code> 任意复杂展开（保留 Sla 卫生宏；<code>println!</code> 等走 hard-coded 路径）</li>
-<li><code>&amp;mut</code> 在 lowered SA 中作为独立类型存在——Phase 2 会在源码层引入 <code>&amp;mut T</code>，但 lowering 后仍是 SA <code>&amp;</code></li>
+<li><code>&amp;mut</code> 在 lowered SA 中作为独立类型存在——<code>&amp;mut T</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关），lowering 后仍是 SA <code>&amp;</code></li>
 </ul>
 
 <h2>^ 和 ! 的精确解析规则</h2>

@@ -37,8 +37,8 @@ and Rust's infix binary XOR belong to different parser contexts and do not confl
 <table>
 <tr><th>Rust syntax</th><th>SLA handling</th><th>Reason</th></tr>
 <tr><td><code>let mut x = ...</code></td><td><b>Never accepted</b> (<code>let</code> is already mutable by default)</td><td>Reversed relative to SLA's current state; <code>mut</code> is misleading instead</td></tr>
-<tr><td><code>&amp;mut T</code> borrow type</td><td>Not introduced in Phase 1; introduced in Phase 2 (before sa3d ECS)</td><td>Currently <code>&amp;T</code> already covers read and write</td></tr>
-<tr><td><code>fn foo(&amp;mut self)</code></td><td>Not recognized in Phase 1 (mut must be removed manually); introduced in Phase 2 as a separate exclusive-borrow contract</td><td>Same as above</td></tr>
+<tr><td><code>&amp;mut T</code> borrow type</td><td>Now added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)</td><td>Exclusive borrow checked in the SLA layer</td></tr>
+<tr><td><code>fn foo(&amp;mut self)</code></td><td>Now recognized as an exclusive-borrow contract (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td><td>Same as above</td></tr>
 <tr><td><code>'a</code> / <code>'static</code> lifetime</td><td>Parsed but not carried into semantics</td><td>SA does not build a cross-function borrow graph</td></tr>
 <tr><td><code>pub</code> / <code>pub(crate)</code></td><td>Parsed and discarded</td><td>SA defaults to everything being linker-visible</td></tr>
 <tr><td><code>unsafe { ... }</code> / <code>unsafe fn</code></td><td>Parsed and discarded; when raw pointers are involved, the code must be wrapped in <code>@ffi_wrapper</code></td><td>Function-level isolation replaces block-level unsafe</td></tr>
@@ -69,7 +69,7 @@ and Rust's infix binary XOR belong to different parser contexts and do not confl
 <tr><td><code>using module</code> static extension</td><td>Explicitly enables module-level method-style calls</td><td>Only effective inside the <code>using</code> scope; ambiguity is a direct error</td></tr>
 <tr><td><code>type Alias = A &amp; B &amp; { ... }</code></td><td>Expanded to a flat field layout</td><td>Pure frontend alias</td></tr>
 <tr><td><code>@overload</code> operator block</td><td>Static dispatch limited to <code>+ - * /</code></td><td>Only effective inside the <code>@overload</code> scope</td></tr>
-<tr><td><code>Self / self / &amp;self</code></td><td>Already usable; UFCS already exists</td><td>Currently <code>&amp;self</code> covers both read and write, backed by the Referee</td></tr>
+<tr><td><code>Self / self / &amp;self / &amp;mut self</code></td><td>Already usable; UFCS already exists</td><td><code>&amp;mut self</code> added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed), backed by the Referee</td></tr>
 <tr><td><code>enum Variant { A, B(T), C{x:int} }</code></td><td>Sum type; match destructuring is lowered as <code>[tag|payload]</code></td><td>—</td></tr>
 <tr><td>Character literals <code>'a'</code>, numeric suffixes <code>1u32 / 1.5f64</code></td><td>Added to the lexicon</td><td>Characters and lifetimes are distinguished by lexer lookahead</td></tr>
 <tr><td>String literals → <code>&amp;str</code> / <code>String</code></td><td>Requires sa_std to provide the fat-pointer layout</td><td>—</td></tr>
@@ -80,8 +80,7 @@ and Rust's infix binary XOR belong to different parser contexts and do not confl
 <table>
 <tr><th>Surface</th><th>Actual semantics</th></tr>
 <tr><td><code>let mut x</code></td><td><b>Never accepted</b>; SLA's <code>let</code> is mutable by default</td></tr>
-<tr><td><code>&amp;T</code></td><td><b>Currently covers both read and write uses</b>; after lowering it is always SA's <code>&amp;</code>, with the physical layer backed by the Referee.
-It is distinguished only after Phase 2 introduces <code>&amp;mut T</code></td></tr>
+<tr><td><code>&amp;T</code> / <code>&amp;mut T</code></td><td><code>&amp;mut T</code> is now added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); after lowering both are SA's <code>&amp;</code>, with the physical layer backed by the Referee</td></tr>
 <tr><td><code>Drop</code> trait</td><td><b>Not supported</b>; users cannot write <code>impl Drop</code>; release is still implicitly injected by the compiler</td></tr>
 <tr><td><code>'a</code> annotations</td><td>Parsed only; cross-function borrowing safety follows the frontend responsibility model, with no checking</td></tr>
 <tr><td><code>unsafe</code> blocks</td><td>Degrade to a “declaration of intent”; real raw-pointer descent is allowed only at the <code>@ffi_wrapper</code> function level,
@@ -93,8 +92,7 @@ otherwise a compile-time error</td></tr>
 <h2>Category 4: Explicitly Refused</h2>
 <ul>
 <li>The <code>let mut x</code> spelling (permanently refused)</li>
-<li><code>&amp;mut</code> as a separate type — <b>corrected in v0.2</b>: Phase 2 (before the sa3d ECS launch) will introduce
-    <code>&amp;mut T</code> / <code>&amp;mut self</code>, for the ECS scheduler's static read/write sets</li>
+<li><code>&amp;mut</code> as a separate type in lowered SA — <code>&amp;mut T</code>/<code>&amp;mut self</code> are now added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)</li>
 <li>The <code>Drop</code> trait</li>
 <li>Implicit GC / unwind / panic catch</li>
 <li>Full NLL / Polonius lifetime inference</li>
@@ -121,8 +119,8 @@ the report recommends that the parser treat a <code>!</code> immediately adjacen
 <p>The pragmatic targets given in the report (snapshot framing of 2026-06-15, not a commitment):</p>
 <table>
 <tr><th>Phase</th><th>Rust surface compatibility</th><th>Key actions</th></tr>
-<tr><td>Phase 1 (current at the time)</td><td>≈ <b>70%</b></td><td><code>let mut x</code> / <code>&amp;mut T</code> / <code>&amp;mut self</code> all need manual removal of <code>mut</code>; convention that <code>&amp;self</code> covers read and write</td></tr>
-<tr><td>Phase 2 (before the sa3d ECS launch)</td><td>≈ <b>85%</b></td><td>Introduce <code>&amp;mut T</code> / <code>&amp;mut self</code>; <code>let mut</code> is still never introduced</td></tr>
+<tr><td>Phase 1 (historical)</td><td>≈ <b>70%</b></td><td><code>let mut x</code> / <code>&amp;mut T</code> / <code>&amp;mut self</code> all needed manual removal of <code>mut</code>; convention that <code>&amp;self</code> covered read and write</td></tr>
+<tr><td>Phase 2 (landed in SLA layer)</td><td>≈ <b>85%</b></td><td><code>&amp;mut T</code> / <code>&amp;mut self</code> added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); <code>let mut</code> is still never introduced</td></tr>
 <tr><td>Semantic layer (long term)</td><td colspan="2">≈ Rust safe single-threaded subset − Drop trait − full lifetimes − proc-macro</td></tr>
 </table>
 <p>The corresponding implementation order is ranked by ROI into six Phases: ① lexical/type table expansion → ② silently absorbed syntax +

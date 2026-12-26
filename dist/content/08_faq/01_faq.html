@@ -22,8 +22,8 @@
 <h3>Q: After passing by value, can the caller still use its value?</h3>
 <p>A parameter of the form <code>x: T</code> is an owning/value parameter. It has no effect on scalars and copy-like values; for owned resource values, treat it as an ownership transfer. To keep the value, use a borrowing parameter <code>x: &amp;T</code> or a return value instead. The explicit move operator is <code>^expr</code>.</p>
 
-<h3>Q: Why are there no <code>&amp;mut</code> and no lifetime annotations?</h3>
-<p>This is a design decision of the underlying SA language: shared reads and exclusive writes are decided dynamically by the SA Referee in the runtime context using bit masks (a borrowing view is marked exclusive when written, and a conflict traps directly), while cross-function borrow-graph tracking is the frontend's responsibility. At its current stage SLA introduces no <code>mut</code> form at all, and <code>&amp;self</code> covers both reading and writing scenarios.</p>
+<h3>Q: Is there <code>&amp;mut</code>? Why no lifetime annotations?</h3>
+<p><code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed. At the SA level there is still no <code>&amp;mut</code> form: shared reads and exclusive writes are decided dynamically by the SA Referee in the runtime context using bit masks (a borrowing view is marked exclusive when written, and a conflict traps directly), while cross-function borrow-graph tracking is the frontend's responsibility — hence no lifetime annotations.</p>
 
 <div class="note"><span class="label">Note</span>Multiple writable aliases should not be assumed to be allowed. Alias constraints come from ownership/borrow tracking, runtime checks of interior-mutability types, and SA verification.</div>
 

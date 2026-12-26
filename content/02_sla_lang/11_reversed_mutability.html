@@ -335,7 +335,7 @@ runtime library; it adds no SA instructions (SA stays frozen).</p>
 <tr><td>F2 Mutating an owner while a same-thread future still holds its borrow</td><td>The borrow-origin check registers only borrow-typed variables; borrows inside a <code>future&lt;T&gt;</code> are unregistered, and join2's concurrent borrows are likewise unchecked</td><td>A borrow-carrying future counts as a view of its owner until awaited or dropped; read vs write is distinguished via the signature's existing param_may_write</td></tr>
 <tr><td>F3 RwLock intermittent panic under mixed load</td><td>Reported as measured 6 panics in 28 runs (code 17); no fix line yet <em>(measurement not yet reproduced by us — review note)</em></td><td>The sync runtime reuses its park queue, so this must be fixed first</td></tr>
 </table>
-<p>Basis: this documentation's "No &amp;mut by Design" and "Ownership and borrowing" chapters,
+<p>Basis: this documentation's "&amp;mut in SLA Only: Referee-Judged Read/Write" and "Ownership and borrowing" chapters,
 and the Rust checker's check_spawn_guard.rs, check_go.rs and check_borrow_origin.rs on main —
 source reading only, not compile-verified; verification programs are in Appendix A.</p>
 

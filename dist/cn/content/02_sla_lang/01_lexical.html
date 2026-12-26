@@ -47,8 +47,7 @@ fn main() -&gt; i32 {
 <tr><td>绑定与转换</td><td><code>let</code>、<code>const</code>、<code>var</code>、<code>mut</code>、<code>as</code>、<code>dyn</code>、<code>async</code>、<code>await</code></td></tr>
 </table>
 
-<div class="note"><span class="label">注意</span><code>mut</code> 已被词法器保留，但按当前设计决策
-（Phase 1）<code>&amp;mut T</code>/<code>&amp;mut self</code> 尚未引入，<code>let mut x</code> 写法永久不引入。
+<div class="note"><span class="label">注意</span><code>mut</code> 已被词法器保留。<code>&amp;mut T</code> / <code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变）：独占性在 SLA 层检查，lowering 到现有 SA 形式（批次 1–2 已落地：参数、局部变量、接收者、reborrow、参数间）。已知未关的洞：field-stored <code>&amp;mut</code> 仍可能悬垂，尚未关闭。<code>let mut x</code> 写法永久不引入。
 详见「所有权与生命周期」一页。</div>
 
 <h2>字面量</h2>

@@ -80,8 +80,7 @@ avoiding direct mishandling of alloc roots.</div>
 <div class="note"><span class="label">Further reading</span>In scenarios where “ownership is handed to a definite container”, <code>^</code> has a verifiable form <code>transfer &lt;container&gt;, &lt;value&gt;</code>: it lets the Referee check the target container and record the ownership transfer, filling the gap that a bare <code>^</code> cannot see where the value goes. See the <a href="09_ownership_transfer.html">transfer: Visible Ownership Transfer</a> page for details.</div>
 
 <div class="note"><span class="label">Note</span>The SA syntax level has no <code>&amp;mut</code>;
-the Referee infers an exclusive write borrow from whether a <code>store</code> appears after the borrow. At the SLA language level,
-<code>&amp;mut T</code> has also not yet been introduced, and <code>&amp;self</code> currently covers both reading and writing.</div>
+the Referee infers an exclusive write borrow from whether a <code>store</code> appears after the borrow. At the SLA language level, <code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed.</div>
 
 <h2>Capability Mask (CapabilityMask)</h2>
 <p>The Referee tracks the state of each register with a bit mask, and all checks are O(1) bit operations. The mask is stored as a <code>u16</code>:</p>

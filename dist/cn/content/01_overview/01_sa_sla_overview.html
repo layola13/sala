@@ -40,8 +40,7 @@ opt-in（<code>--test-backend sab</code> 或 <code>sab</code> 按名命令）时
 启用，其未覆盖特性一律响亮报错、无静默回退。</p>
 <div class="note"><span class="label">注意</span>用户面 <code>.sla</code> 代码不需要手写释放：
 Sla 使用编译器托管的生命周期清理。生成的 <code>.sa</code> 里仍可能出现 <code>!</code> 指令，
-那是 SA 的所有权原语，不代表你需要在 Sla 里写它。另外 <code>&amp;mut T</code> /
-<code>&amp;mut self</code> 尚未引入，当前 <code>&amp;self</code> 同时覆盖读写。</div>
+那是 SA 的所有权原语，不代表你需要在 Sla 里写它。另外 <code>&amp;mut T</code> / <code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变）：独占性在 SLA 层检查，lowering 到现有 SA 形式（批次 1–2 已落地：参数、局部变量、接收者、reborrow、参数间）。已知未关的洞：field-stored <code>&amp;mut</code> 仍可能悬垂，尚未关闭。</div>
 
 <h2>体系结构总览</h2>
 <table>

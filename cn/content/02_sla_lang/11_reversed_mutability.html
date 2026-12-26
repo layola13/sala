@@ -264,7 +264,7 @@ Chan 发送普通 T 为所有权转移，无需锁，通道互等死锁不在本
 <tr><td>F2 同线程 future 持借用期间修改所有者</td><td>借用来源检查只登记借用类型的变量，<code>future&lt;T&gt;</code> 内部借用未登记，join2 并发借用同样不查</td><td>携带借用的 future 视为其所有者的视图，直到被 await 或丢弃；结合签名已有的 param_may_write 区分只读与可写</td></tr>
 <tr><td>F3 RwLock 混合负载间歇 panic</td><td>原文称实测 28 次中 6 次 panic（码 17），尚无修复线<em>（该实测我方尚未复现——评审注记）</em></td><td>sync 运行时复用其 park queue，须先修复</td></tr>
 </table>
-<p>依据：帮助文档「No &amp;mut by Design」「所有权与借用」两章，及 layola13/sla main 分支
+<p>依据：帮助文档「&amp;mut 仅限 SLA：读写由 Referee 判定」「所有权与借用」两章，及 layola13/sla main 分支
 check_spawn_guard.rs、check_go.rs、check_borrow_origin.rs。仅阅读代码，未编译验证；验证程序见附录 A。</p>
 
 <h3>完整示例：并发转账</h3>

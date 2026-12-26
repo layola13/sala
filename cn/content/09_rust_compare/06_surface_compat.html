@@ -37,8 +37,8 @@ SLA 的 <code>let</code> 默认可变，<code>const</code> 才是不可变。而
 <table>
 <tr><th>Rust 语法</th><th>SLA 的处理</th><th>理由</th></tr>
 <tr><td><code>let mut x = ...</code></td><td><b>永久不接受</b>（<code>let</code> 已默认可变）</td><td>与 SLA 现状反向，<code>mut</code> 反而误导</td></tr>
-<tr><td><code>&amp;mut T</code> 借用类型</td><td>Phase 1 不引入；Phase 2（sa3d ECS 之前）引入</td><td>当前 <code>&amp;T</code> 已涵盖读写</td></tr>
-<tr><td><code>fn foo(&amp;mut self)</code></td><td>Phase 1 未识别（需手工去 <code>mut</code>）；Phase 2 作为独立独占借用契约引入</td><td>同上</td></tr>
+<tr><td><code>&amp;mut T</code> 借用类型</td><td>现已已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）</td><td>独占借用在 SLA 层检查</td></tr>
+<tr><td><code>fn foo(&amp;mut self)</code></td><td>现已识别为独占借用契约（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））</td><td>同上</td></tr>
 <tr><td><code>'a</code> / <code>'static</code> lifetime</td><td>解析但不落到语义</td><td>SA 不做跨函数借用图</td></tr>
 <tr><td><code>pub</code> / <code>pub(crate)</code></td><td>解析丢弃</td><td>SA 默认全部链接器可见</td></tr>
 <tr><td><code>unsafe { ... }</code> / <code>unsafe fn</code></td><td>解析丢弃；涉及裸指针时要求包在 <code>@ffi_wrapper</code> 内</td><td>用函数级隔离替代块级 unsafe</td></tr>
@@ -69,7 +69,7 @@ SLA 的 <code>let</code> 默认可变，<code>const</code> 才是不可变。而
 <tr><td><code>using module</code> 静态扩展</td><td>显式启用模块级 method-style 调用</td><td>只在 <code>using</code> 作用域内生效，歧义直接报错</td></tr>
 <tr><td><code>type Alias = A &amp; B &amp; { ... }</code></td><td>展开为扁平字段布局</td><td>纯前端别名</td></tr>
 <tr><td><code>@overload</code> 操作符块</td><td>限定 <code>+ - * /</code> 的静态分发</td><td>只在 <code>@overload</code> 作用域内生效</td></tr>
-<tr><td><code>Self / self / &amp;self</code></td><td>已可用；UFCS 已有</td><td>当前 <code>&amp;self</code> 同时覆盖读写，由 Referee 兜底</td></tr>
+<tr><td><code>Self / self / &amp;self / &amp;mut self</code></td><td>已可用；UFCS 已有</td><td><code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关），由 Referee 兜底</td></tr>
 <tr><td><code>enum Variant { A, B(T), C{x:int} }</code></td><td>sum-type，match 解构按 <code>[tag|payload]</code> lowering</td><td>—</td></tr>
 <tr><td>字符字面量 <code>'a'</code>、数字后缀 <code>1u32 / 1.5f64</code></td><td>加入词法</td><td>字符与 lifetime 用 lexer lookahead 区分</td></tr>
 <tr><td>字符串字面量 → <code>&amp;str</code> / <code>String</code></td><td>需 sa_std 给出胖指针布局</td><td>—</td></tr>
@@ -80,8 +80,7 @@ SLA 的 <code>let</code> 默认可变，<code>const</code> 才是不可变。而
 <table>
 <tr><th>表面</th><th>实际语义</th></tr>
 <tr><td><code>let mut x</code></td><td><b>永久不接受</b>；SLA 的 <code>let</code> 默认可变</td></tr>
-<tr><td><code>&amp;T</code></td><td><b>当前涵盖读和写两种用途</b>；lowered 之后始终是 SA 的 <code>&amp;</code>，物理层由 Referee 兜底。
-Phase 2 引入 <code>&amp;mut T</code> 后才区分</td></tr>
+<tr><td><code>&amp;T</code> / <code>&amp;mut T</code></td><td><code>&amp;mut T</code> 现已已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）；lowered 之后两者都是 SA 的 <code>&amp;</code>，物理层由 Referee 兜底</td></tr>
 <tr><td><code>Drop</code> trait</td><td><b>不支持</b>，用户不能写 <code>impl Drop</code>；释放仍由编译器隐式注入</td></tr>
 <tr><td><code>'a</code> 标注</td><td>仅解析；跨函数借用安全走前端责任制，不做检查</td></tr>
 <tr><td><code>unsafe</code> 块</td><td>退化为「声明意图」；真正的裸指针下行只允许 <code>@ffi_wrapper</code> 函数级，
@@ -93,8 +92,7 @@ Phase 2 引入 <code>&amp;mut T</code> 后才区分</td></tr>
 <h2>第四类：明确拒绝引入</h2>
 <ul>
 <li><code>let mut x</code> 写法（永久拒绝）</li>
-<li><code>&amp;mut</code> 作为独立类型——<b>v0.2 已修正</b>：Phase 2（sa3d ECS 启动前）会引入
-    <code>&amp;mut T</code> / <code>&amp;mut self</code>，用于 ECS 调度器的静态 read/write 集</li>
+<li><code>&amp;mut</code> 在 lowered SA 中作为独立类型——<code>&amp;mut T</code>/<code>&amp;mut self</code> 现已已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）</li>
 <li><code>Drop</code> trait</li>
 <li>隐式 GC / unwind / panic catch</li>
 <li>完整 NLL / Polonius lifetime 推断</li>
@@ -121,8 +119,8 @@ ident '!' (...)           → 短期不引入（与 SA 的 ! 释放原语在 lex
 <p>报告给出的务实目标（2026-06-15 快照口径，非承诺）：</p>
 <table>
 <tr><th>阶段</th><th>Rust 表层兼容度</th><th>关键动作</th></tr>
-<tr><td>Phase 1（当时当前）</td><td>≈ <b>70%</b></td><td><code>let mut x</code> / <code>&amp;mut T</code> / <code>&amp;mut self</code> 都需手工去 <code>mut</code>；约定 <code>&amp;self</code> 涵盖读写</td></tr>
-<tr><td>Phase 2（sa3d ECS 启动前）</td><td>≈ <b>85%</b></td><td>引入 <code>&amp;mut T</code> / <code>&amp;mut self</code>；<code>let mut</code> 仍永久不引入</td></tr>
+<tr><td>Phase 1（历史）</td><td>≈ <b>70%</b></td><td><code>let mut x</code> / <code>&amp;mut T</code> / <code>&amp;mut self</code> 都需手工去 <code>mut</code>；约定 <code>&amp;self</code> 涵盖读写</td></tr>
+<tr><td>Phase 2（已在 SLA 层落地）</td><td>≈ <b>85%</b></td><td><code>&amp;mut T</code> / <code>&amp;mut self</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）；<code>let mut</code> 仍永久不引入</td></tr>
 <tr><td>语义层（长期）</td><td colspan="2">≈ Rust safe 单线程子集 − Drop trait − 完整生命周期 − proc-macro</td></tr>
 </table>
 <p>对应的实施顺序按 ROI 排为六个 Phase：① 词法/类型表扩容 → ② 静默吸收型语法 +

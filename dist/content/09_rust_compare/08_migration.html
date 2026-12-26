@@ -16,7 +16,7 @@ they are assessment snapshots from a particular point in time, not permanent gua
 <h2>Three Judgments Before You Start</h2>
 <ol>
 <li><b>Surface compatibility ≠ semantic compatibility.</b> SLA's goal is to let a large amount of Rust code parse as-is and silently absorb redundant declarations during lowering,
-    but the semantic layer is always different (reversed mutability, <code>&amp;self</code> currently covers read and write, no proc-macro).
+    but the semantic layer is always different (reversed mutability, <code>&amp;mut</code> added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed), no proc-macro).
     The comparison documents explicitly list this as a common misunderstanding: “SLA is compatible with Rust syntax” refers only to the surface (Phase 1 about 70%).</li>
 <li><b>Runtime performance is not a selling point.</b> Measured on 2026-10-22: Rust release's native/WASM runtime medians are about
     1.47×/1.44× faster respectively (excluding the matmul outlier), Rust is faster for cold compilation of conventional source code; for hot compilation Rust is still faster on large source code, but the gap disappears or even reverses on small WASM projects; but with both sides in their size-optimal configurations, a typical SLA WASM load is about 1/5 the size of Rust's (matmul is an exception). Migration reasons should not be built on runtime or compilation speed,
@@ -31,7 +31,7 @@ they are assessment snapshots from a particular point in time, not permanent gua
 <table>
 <tr><th>#</th><th>Rust spelling</th><th>SLA rewrite</th><th>Notes</th></tr>
 <tr><td>1</td><td><code>let mut x = ...;</code></td><td><code>let x = ...;</code></td><td>Remove <code>mut</code>. <code>let mut</code> is never accepted; SLA's <code>let</code> is mutable by default</td></tr>
-<tr><td>2</td><td><code>&amp;mut T</code> / <code>&amp;mut self</code></td><td><code>&amp;T</code> / <code>&amp;self</code></td><td>Phase 1 does not recognize <code>&amp;mut</code>; mut must be removed manually; use <code>Cell</code>/<code>RefCell</code> for interior mutability</td></tr>
+<tr><td>2</td><td><code>&amp;mut T</code> / <code>&amp;mut self</code></td><td><code>&amp;mut T</code> / <code>&amp;mut self</code> (keep)</td><td>added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); use <code>Cell</code>/<code>RefCell</code> only for genuinely shared interior mutability</td></tr>
 <tr><td>3</td><td><code>'a</code> / <code>'static</code></td><td>Delete directly</td><td>Lifetimes are parsed only and do not enter semantics</td></tr>
 <tr><td>4</td><td><code>pub</code> / <code>pub(crate)</code></td><td>Delete directly</td><td>SA defaults to everything being linker-visible</td></tr>
 <tr><td>5</td><td><code>where T: Bound</code></td><td>Either keep or delete</td><td>After parsing, bounds are used only for trait method lookup during monomorphization</td></tr>
@@ -73,8 +73,7 @@ impl Counter {
         self.value.set(current + 1);
     }
 }</code></pre>
-<p>Note that the method signature is <code>&amp;self</code> rather than <code>&amp;mut self</code>:
-SLA's current <code>&amp;self</code> covers both read and write uses, backed by the Referee.</p>
+<p>Note: this historical example writes the method signature as <code>&amp;self</code>; today <code>&amp;mut self</code> is available and preferred to state the exclusive-borrow contract (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)).</p>
 
 <h3>② Expand a <code>Drop</code> Guard into an Explicit Sequence</h3>
 <pre><code>// Rust（101_custom_drop，节选）
@@ -192,7 +191,7 @@ protocol iterators (Phase 6), and async (Phase 8). For later versions, check tha
 
 <h2>Final Checklist</h2>
 <ol>
-<li>Search the whole text for <code>mut</code>: delete <code>let mut</code> and <code>&amp;mut</code>, and replace interior mutability with <code>Cell</code>/<code>RefCell</code></li>
+<li>Search the whole text for <code>mut</code>: delete <code>let mut</code> (never accepted); keep <code>&amp;mut</code> (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)); replace genuinely shared interior mutability with <code>Cell</code>/<code>RefCell</code></li>
 <li>Delete all lifetime annotations and <code>pub</code> modifiers</li>
 <li>Replace all <code>use …</code> with <code>@import "…"</code>; remove all <code>!</code> suffixes from macro calls</li>
 <li>Change <code>panic!("…")</code> to <code>panic(numeric code)</code></li>

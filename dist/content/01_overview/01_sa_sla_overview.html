@@ -39,8 +39,7 @@ backend is also SA text. The SAB structured emitter still exists, but it was sea
 opt-in (<code>--test-backend sab</code> or the <code>sab</code> named commands), and any feature it does not cover fails loudly, with no silent fallback.</p>
 <div class="note"><span class="label">Note</span>User-facing <code>.sla</code> code does not need hand-written releases:
 Sla uses compiler-managed lifetime cleanup. The generated <code>.sa</code> may still contain <code>!</code> instructions,
-but those are SA's ownership primitives and do not mean you need to write them in Sla. Also, <code>&amp;mut T</code> /
-<code>&amp;mut self</code> have not been introduced yet; currently <code>&amp;self</code> covers both reading and writing.</div>
+but those are SA's ownership primitives and do not mean you need to write them in Sla. Also, <code>&amp;mut T</code> / <code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged): exclusivity is checked in the SLA layer and lowers to existing SA forms (batches 1–2 landed: parameters, locals, receivers, reborrow, inter-parameter). Known open hole: a field-stored <code>&amp;mut</code> can still dangle — not yet closed.</div>
 
 <h2>Architecture Overview</h2>
 <table>

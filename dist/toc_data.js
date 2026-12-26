@@ -251,7 +251,7 @@ var TOC = [
     "c": []
    },
    {
-    "t": "No &mut by Design: One Borrow Type, Referee-Judged Read/Write",
+    "t": "&mut in SLA Only: Referee-Judged Read/Write at the SA Level",
     "f": "content/09_rust_compare/11_mut_borrow_compare.html",
     "c": []
    }

@@ -60,9 +60,8 @@ As soon as it contains one non-Copy element, the tuple as a whole is non-Copy: b
 and reading the source after the move reports <code>UseAfterMove</code>. Tuples containing arrays keep move semantics
 (arrays do not participate in the Copy judgment), and reuse likewise reports <code>UseAfterMove</code>.</p>
 
-<h2>The borrowing type &amp;T and dereference *</h2>
-<p><code>&amp;T</code> denotes a borrowing view. In the current version, <code>&amp;self</code>/<code>&amp;T</code> cover both read and write conventions,
-with the SA Referee judging read/write conflicts after lowering. Dereference uses the prefix <code>*</code>;
+<h2>The borrowing types &amp;T / &amp;mut T and dereference *</h2>
+<p><code>&amp;T</code> denotes a borrowing view; <code>&amp;mut T</code>/<code>&amp;mut self</code> have been added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed), with the SA Referee judging read/write conflicts after lowering. Dereference uses the prefix <code>*</code>;
 the following is from <code>demos/rosetta/102_raii_guard/main.sla</code>:</p>
 <pre><code>fn inspect(counter: &amp;Mutex&lt;i32&gt;, skip: bool) -&gt; i32 {
     let guard = counter.lock().unwrap();

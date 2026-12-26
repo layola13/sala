@@ -9,8 +9,8 @@
 <div class="topic-header">给 Rust 程序员的 SLA 入门 &gt; 所有权：移动与借用</div>
 <h1>所有权：移动与借用</h1>
 
-<p>SLA 保留了 Rust 的核心契约：每个值只有一个所有者，所有权在编译期强制执行。改变的是借用的表达方式——Rust 有两种借用类型，SLA 只有一种。本页先讲移动，再讲借用模型；完整的实测论述（含任务边界规则）见伴侣页
-<a href="../09_rust_compare/11_mut_borrow_compare.html">没有 &amp;mut 是设计而非缺失</a>。</p>
+<p>SLA 保留了 Rust 的核心契约：每个值只有一个所有者，所有权在编译期强制执行。改变的是借用的表达方式——<code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关），普通 <code>&amp;T</code> 历史上同时覆盖读写。本页先讲移动，再讲借用模型；完整的实测论述（含任务边界规则）见伴侣页
+<a href="../09_rust_compare/11_mut_borrow_compare.html">&amp;mut 仅限 SLA</a>。</p>
 
 <h2>按值传递即移动</h2>
 <p>带堆字段（这里是 <code>String</code>）的结构体不是 <code>Copy</code>，按值传给函数即移动——调用方的绑定被消耗，与 Rust 完全一致。</p>
@@ -68,8 +68,8 @@ fn main() -&gt; i32 {
 <pre><code>Type Check Error: failed to verify types: UseAfterMove: identifier `user` was already consumed (error.UseAfterMove)</code></pre>
 <p>这是 rustc E0382（“use of moved value”）在 SLA 中的对应物。阶段相同——编译期，绝不是运行时惊喜——被移动的绑定在作用域余下部分保持死亡。</p>
 
-<h2>一种借用类型，读写通用</h2>
-<p>这是教科书里的 <code>&amp;mut</code> 例子：一个函数通过借用读一个数，另一个函数通过借用给它加 10。Rust 前者需要 <code>&amp;i32</code>、后者需要 <code>&amp;mut i32</code>；SLA 两者都用 <code>&amp;i32</code>：</p>
+<h2>读写借用（&amp;mut 仅限 SLA）</h2>
+<p>这是教科书里的 <code>&amp;mut</code> 例子：一个函数通过借用读一个数，另一个函数通过借用给它加 10。Rust 前者需要 <code>&amp;i32</code>、后者需要 <code>&amp;mut i32</code>；SLA 历史上两者都用 <code>&amp;i32</code>，现在也提供 <code>&amp;mut i32</code>（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））：</p>
 <pre><code>@import "sa_std/io/print.sai"
 @import "sa_std/fmt.sai"
 
@@ -92,19 +92,19 @@ fn main() -&gt; i32 {
 <table>
 <tr><th></th><th>Rust</th><th>SLA</th></tr>
 <tr><td>读函数签名</td><td><code>read(&amp;i32)</code></td><td><code>read(&amp;i32)</code></td></tr>
-<tr><td>写函数签名</td><td><code>modify(&amp;mut i32)</code></td><td><code>modify(&amp;i32)</code></td></tr>
-<tr><td>把读者改成写者</td><td>签名要改成 <code>&amp;mut</code>，所有调用方跟着改</td><td>签名不变，只改函数体</td></tr>
+<tr><td>写函数签名</td><td><code>modify(&amp;mut i32)</code></td><td>推荐 <code>modify(&amp;mut i32)</code>；旧 <code>modify(&amp;i32)</code> 仍可工作</td></tr>
+<tr><td>把读者改成写者</td><td>签名要改成 <code>&amp;mut</code>，所有调用方跟着改</td><td>声明 <code>&amp;mut</code> 表达独占性（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））；旧普通 <code>&amp;</code> 代码仍可工作</td></tr>
 <tr><td>谁判定读写</td><td>类型系统，在签名处</td><td>SA Referee，按实际指令</td></tr>
 </table>
-<p>实际后果：一个实现开始通过借用写入时，函数签名保持稳定。<code>Cell</code> / <code>RefCell</code> 仍然存在，但它们是给真正共享的内部状态用的——不是借用修改的必经收费站。代价是签名不再告诉你函数是否写入；这个权衡以及它所属的 Phase 2 计划，见
+<p>实际后果：新代码可用 <code>&amp;mut</code> 在签名上表达独占性（已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关））；旧普通 <code>&amp;</code> 代码仍可工作。<code>Cell</code> / <code>RefCell</code> 仍然存在，但它们是给真正共享的内部状态用的——不是借用修改的必经收费站。旧普通 <code>&amp;</code> 签名不告诉你函数是否写入；这个权衡以及已在 SLA 层落地的 <code>&amp;mut</code>，见
 <a href="../09_rust_compare/11_mut_borrow_compare.html">&amp;mut 对照页</a>与
 <a href="../09_rust_compare/03_ownership.html">所有权与借用：Referee 对借用检查器</a>。</p>
 
 <h2>本页要点</h2>
 <ul>
 <li>传递或赋值一个非 <code>Copy</code> 值即移动它；之后再使用是编译期 <code>UseAfterMove</code> 错误。</li>
-<li>SLA 只有一种借用类型 <code>&amp;T</code>，读写通用；没有 <code>&amp;mut</code>。</li>
-<li>SA Referee 按实际指令判定 <code>Locked_Read</code> / <code>Locked_Mut</code>，所以读者变写者时签名不变。</li>
+<li><code>&amp;mut</code> 已加入 SLA（仅限 SLA 层，SA 不变；field-stored &amp;mut 洞未关）；SA 仍只有一种借用形式。</li>
+<li>SA Referee 按实际指令判定 <code>Locked_Read</code> / <code>Locked_Mut</code>；SLA 层 <code>&amp;mut</code> 显式表达独占性。</li>
 <li>通过借用修改不需要 <code>Cell</code> / <code>RefCell</code>。</li>
 </ul>
 <div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../../content/17_rust_beginners/02_ownership.html">English version</a></div>

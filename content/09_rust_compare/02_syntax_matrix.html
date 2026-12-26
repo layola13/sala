@@ -21,7 +21,7 @@ It is a <b>point-in-time measured framing</b>, not a permanent commitment; for t
 <table>
 <tr><th>Feature</th><th>Rust spelling</th><th>SLA spelling (current)</th><th>Difference notes</th></tr>
 <tr><td>Variable binding</td><td><code>let x = 1;</code> immutable by default / <code>let mut x = 1;</code></td><td><code>let x = 1;</code> mutable by default / <code>const x = 1;</code></td><td>Default mutability is <b>reversed</b>; <code>let mut</code> will never be introduced</td></tr>
-<tr><td>Reference types</td><td><code>&amp;T</code> / <code>&amp;mut T</code> strictly distinguished</td><td>Only <code>&amp;T</code></td><td>In Phase 1, <code>&amp;T</code> covers read and write, backed by the SA Referee</td></tr>
+<tr><td>Reference types</td><td><code>&amp;T</code> / <code>&amp;mut T</code> strictly distinguished</td><td><code>&amp;T</code> / <code>&amp;mut T</code> (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td><td>Exclusivity checked in the SLA layer; lowers to existing SA forms, SA Referee as backstop</td></tr>
 <tr><td>Move semantics</td><td>Implicit move</td><td>Explicit <code>^x</code></td><td>Part of SA's five-symbol contract; in most scenarios you can also rely on automatic moves</td></tr>
 <tr><td>Borrow release</td><td>Implicit <code>Drop</code> trait</td><td>Compiler implicitly injects <code>!</code> (not written by the user)</td><td>SLA provides no <code>drop</code> and you cannot <code>impl Drop</code></td></tr>
 <tr><td>Structs</td><td><code>struct S { ... }</code></td><td><code>struct S { ... }</code></td><td>Same spelling</td></tr>
@@ -46,16 +46,16 @@ It is a <b>point-in-time measured framing</b>, not a permanent commitment; for t
 <blockquote>Let a large amount of Rust code parse as-is in SLA, with the compiler silently absorbing Rust's redundant surface declarations
 (lifetime / pub / where) into SA's implicit behavior during lowering.</blockquote>
 <p>That way an LLM or a human can paste Rust-style code directly, and the SLA compiler plays the role of “translator + intelligent filter”, while preserving all of SA's safety constraints.
-By the 2026-06-15 assessment framing: <b>Phase 1 about 70%</b> surface compatibility (<code>let mut x</code>, <code>&amp;mut T</code>,
-<code>&amp;mut self</code> all need manual removal of mut); <b>Phase 2 about 85%</b> (after introducing <code>&amp;mut T</code>/<code>&amp;mut self</code>,
+By the historical 2026-06-15 assessment framing: <b>Phase 1 about 70%</b> surface compatibility (<code>let mut x</code>, <code>&amp;mut T</code>,
+<code>&amp;mut self</code> all needed manual removal of mut); <b>Phase 2 about 85%</b> (after introducing <code>&amp;mut T</code>/<code>&amp;mut self</code> — now added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed) —
 <code>let mut</code> is still never introduced). Semantically the target is “the Rust safe single-threaded subset − Drop trait − full lifetimes − proc-macro”.</p>
 
 <h2>Silent Absorption: Parsed but Semantically Emptied</h2>
 <table>
 <tr><th>Rust syntax</th><th>SLA handling</th><th>Reason</th></tr>
 <tr><td><code>let mut x = ...</code></td><td><b>Never accepted</b></td><td>SLA's <code>let</code> is already mutable by default, so <code>mut</code> is silently misleading instead</td></tr>
-<tr><td><code>&amp;mut T</code></td><td>Not introduced in Phase 1; introduced in Phase 2 (before the sa3d ECS launch)</td><td>Currently <code>&amp;T</code> covers read and write</td></tr>
-<tr><td><code>fn foo(&amp;mut self)</code></td><td>Not recognized in Phase 1 (mut must be removed manually); introduced in Phase 2 as a separate exclusive-borrow contract</td><td>Same as above</td></tr>
+<tr><td><code>&amp;mut T</code></td><td>Now added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)</td><td>Exclusive borrow checked in the SLA layer</td></tr>
+<tr><td><code>fn foo(&amp;mut self)</code></td><td>Now recognized as an exclusive-borrow contract (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td><td>Same as above</td></tr>
 <tr><td><code>'a</code> / <code>'static</code></td><td>Parsed but not carried into semantics</td><td>SA does not build a cross-function borrow graph</td></tr>
 <tr><td><code>pub</code> / <code>pub(crate)</code></td><td>Parsed and discarded</td><td>SA defaults to everything being linker-visible</td></tr>
 <tr><td><code>unsafe { ... }</code> / <code>unsafe fn</code></td><td>Parsed and discarded; when raw pointers are involved, the code must be wrapped in <code>@ffi_wrapper</code></td><td>SLA replaces block-level unsafe with function-level isolation</td></tr>
@@ -80,7 +80,7 @@ By the 2026-06-15 assessment framing: <b>Phase 1 about 70%</b> surface compatibi
 <tr><td><code>if let</code> / <code>while let</code> / <code>let else</code></td><td>Added</td><td>Desugars to <code>match</code></td></tr>
 <tr><td><code>match</code> multi-arm <code>|</code>, guards <code>if</code>, <code>@</code> bindings, <code>..=</code> ranges, <code>..</code> wildcards</td><td>Extends the existing match</td><td>—</td></tr>
 <tr><td><code>impl Trait for T</code></td><td><code>trait</code> + <code>impl</code></td><td>Only monomorphized static dispatch</td></tr>
-<tr><td><code>Self / self / &amp;self</code></td><td>Usable (UFCS already exists)</td><td><code>&amp;self</code> covers both Rust's <code>&amp;self</code> and <code>&amp;mut self</code></td></tr>
+<tr><td><code>Self / self / &amp;self / &amp;mut self</code></td><td>Usable (UFCS already exists)</td><td><code>&amp;mut self</code> states the exclusive-borrow contract explicitly (added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed))</td></tr>
 <tr><td>Character literals <code>'a'</code>, numeric suffixes <code>1u32</code> / <code>1.5f64</code></td><td>Added</td><td>Characters and lifetimes are distinguished by lexer lookahead</td></tr>
 </table>
 
@@ -88,7 +88,7 @@ By the 2026-06-15 assessment framing: <b>Phase 1 about 70%</b> surface compatibi
 <table>
 <tr><th>Surface spelling</th><th>Actual semantics</th><th>Promise to developers</th></tr>
 <tr><td><code>let mut x</code></td><td><b>Never accepted</b></td><td>SLA and Rust have reversed default mutability</td></tr>
-<tr><td><code>&amp;T</code></td><td>Currently covers both read and write uses</td><td>After lowering it is always SA <code>&amp;</code>; the Referee physical layer is unchanged</td></tr>
+<tr><td><code>&amp;T</code> / <code>&amp;mut T</code></td><td><code>&amp;mut T</code> added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed)</td><td>After lowering it is always SA <code>&amp;</code>; the Referee physical layer is unchanged</td></tr>
 <tr><td><code>Drop</code> trait</td><td>Not supported</td><td>Still implicitly injected by the compiler as <code>!</code>; users cannot write <code>impl Drop</code></td></tr>
 <tr><td><code>'a</code> annotations</td><td>Parsed only</td><td>Cross-function borrowing safety is borne by the frontend responsibility model, with no checking</td></tr>
 <tr><td><code>unsafe</code> blocks</td><td>Degrade to a “declaration of intent”</td><td>Real pointer descent is allowed only at the <code>@ffi_wrapper</code> function level; raw-pointer operations inside a block require the enclosing function to be marked <code>@ffi_wrapper</code>, otherwise an error</td></tr>
@@ -102,7 +102,7 @@ By the 2026-06-15 assessment framing: <b>Phase 1 about 70%</b> surface compatibi
 <li>The <code>Drop</code> trait; implicit GC / unwind / panic catch</li>
 <li>Full NLL / Polonius-style lifetime inference</li>
 <li>Arbitrarily complex expansion of proc-macro and <code>macro_rules!</code> (SLA's hygienic macros are kept; <code>println!</code> and the like go through hard-coded paths)</li>
-<li><code>&amp;mut</code> existing as a separate type in lowered SA — Phase 2 will introduce <code>&amp;mut T</code> at the source level, but after lowering it is still SA <code>&amp;</code></li>
+<li><code>&amp;mut</code> existing as a separate type in lowered SA — <code>&amp;mut T</code> is added to SLA (SLA layer only; SA unchanged; field-stored &amp;mut hole not yet closed); after lowering it is still SA <code>&amp;</code></li>
 </ul>
 
 <h2>Exact Parsing Rules for ^ and !</h2>
