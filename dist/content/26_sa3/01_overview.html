@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SA3 at a Glance</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA3: Default Immutability over SA2 &gt; SA3 at a Glance</div>
+<h1>SA3 at a Glance</h1>
+
+<p><strong>SA3 is SA2 plus one rule: bindings are immutable by
+default.</strong> <code>let x = ...</code> cannot be reassigned;
+<code>let mut x = ...</code> can. Everything else is SA2 (chapter
+24): structured control flow, scope-exit automatic release,
+expressions, struct/string/Vec sugar, enum/match/Result in the
+C style, and the <code>@sa:</code> escape hatch. An expander
+checks the immutability rule while rewriting <code>.sa3</code>
+text into plain <code>.sa</code> text, which then goes through
+the existing <code>sa check</code> / <code>sa run</code> /
+<code>sa build</code> pipeline unchanged. The expansion invents
+no new semantics and emits no new instructions: SA3 is a
+compile-time discipline on the writing surface, not a change
+to SA itself.</p>
+
+<h2>1. Why SA3 exists</h2>
+
+<p>SA is default-mutable: any register or slot can be written
+again at any point, and the checker does not ask whether the
+second write was intended. That is right for an assembly-level
+core, but it makes accidental reassignment invisible in
+hand-written (or LLM-written) code &mdash; the same class of
+silent error SA2 removed for <code>!</code> releases and label
+jumps. On 2026-12-31 the sart direction (reimplementing SA in
+rattle+.rti) was ordered as &ldquo;default immutable +
+<code>let mut</code>&rdquo;, with SA semantics themselves kept
+default-mutable for the time being. SA3, added 2027-01-02, is
+where that rule lives without touching SA: the original SA
+stays exactly as it is, SA2 stays the C-like sugar layer, and
+SA3 stacks the immutability discipline on top.</p>
+
+<p><strong>Positioning.</strong> The analogy fixed on
+2027-01-02 is SA2 = C, SLA = C++. SA2 only adds what C has
+(enum as integer constants, switch-style match, Result as a
+tagged struct with explicit tag checks, no <code>?</code>);
+trait was rejected for SA2 because it is class-like and C does
+not have it. SA3 does not reopen that boundary: it adds no
+trait, no generics, no closures, no payload enums. It adds
+exactly one C++-adjacent idea that lowers to nothing &mdash;
+<code>const</code>-by-default bindings &mdash; because a
+reassignment check costs zero instructions. Anything that
+needs new semantics still belongs to SLA.</p>
+
+<h2>2. What SA3 checks</h2>
+
+<p>The expander keeps a binding table while expanding. A
+<code>let</code> binding is immutable; writing through it is a
+loud error (<code>ImmutableAssign</code>, with line number),
+covering plain reassignment, compound assignment
+(<code>+=</code> / <code>-=</code> / <code>*=</code>), field
+writes through the binding (<code>p.x = ...</code>), subscript
+writes, and Vec <code>set</code>. <code>const</code> and enum
+variants cannot be reassigned either. A buffer binding cannot
+be swapped, though its contents stay writable
+(<code>data[i] = ...</code>). <code>mut x = ...</code> without
+<code>let</code> is rejected (<code>MutWithoutLet</code>).
+Shadowing follows the Rust rule: a new <code>let</code> may
+shadow an old binding, <code>let x = x + 1</code> reads the old
+<code>x</code>, an inner shadow does not leak, and the outer
+binding's mutability is restored at scope exit. See the syntax
+topic for the full rule set and examples.</p>
+
+<h2>3. Status</h2>
+
+<p>As of 2027-01-02 the SA3 expander exists as a standalone
+tool (925 lines, SA2 expander plus the immutability layer)
+with a 50-probe suite passing in full: the 34 SA2 probes with
+no regression, plus 16 SA3 probes (6 run, 10 expected
+rejections), each checked through expansion, <code>sa
+check</code>, and run exit codes. The <code>sa3</code> branch
+exists in layola13/ocaml-sci; merging the expander into that
+branch, wiring a CLI entry, and entering canonical form are
+the next steps, in that order. Until then this chapter
+describes the rule as implemented and probed, ahead of the
+shipped commands.</p>
+
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/26_sa3/01_overview.html">中文版</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA Help Documentation · Please credit the source when reposting<br>The SA compiler (<a href="https://github.com/layola13/sci">sci</a>) is released under the Apache License 2.0, with copyright held by the authors listed in NOTICE; the plugins and upstream components mentioned in this documentation remain under their respective original licenses.</footer>
+</body>
+</html>

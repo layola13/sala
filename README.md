@@ -46,6 +46,9 @@ sahelp/
 | content/15_sa2c | SA 转 C | sa→C 总览、运行时与语义 |
 | content/16_policy | 运行时策略 | 运行时权限与审计 |
 | content/17_rust_beginners | Rust 新手入门 | 面向 Rust 初学者的 SLA 入门（9 个主题） |
+| content/24_sa2 | SA2 结构化糖 | SA 之上的结构化语法糖、enum/match/Result |
+| content/25_rust2asm | rust2asm | Rust 子集直达原生汇编 |
+| content/26_sa3 | SA3 默认不可变 | SA2 之上 let 默认不可变 + let mut、缘由/语法/展望 |
 
 ## 使用
 

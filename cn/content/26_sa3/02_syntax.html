@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>SA3 语法：let 与 let mut</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA3：SA2 之上的默认不可变 &gt; SA3 语法：let 与 let mut</div>
+<h1>SA3 语法：let 与 let mut</h1>
+
+<p>SA3 语法 = SA2 语法（第 24 章）+ 一件：<code>let mut</code>。
+本篇只讲不可变层；控制流、表达式、struct/string/Vec 糖、
+enum/match/Result、<code>@sa:</code> 见第 24 章，行为一致。</p>
+
+<h2>1. 绑定</h2>
+
+<pre>
+let x = 1        // 不可变
+x = 2            // 拒绝：ImmutableAssign
+
+let mut y = 1    // 可变
+y = 2            // 可
+y += 3           // 可，复合赋值允许
+</pre>
+
+<p><code>mut</code> 只许紧跟 <code>let</code>。裸
+<code>mut x = ...</code> 拒绝，错误
+<code>MutWithoutLet</code>。</p>
+
+<h2>2. 透过不可变绑定写</h2>
+
+<p>检查的是绑定，不只是名字。接收者是普通 <code>let</code>
+绑定时，以下全拒绝：</p>
+
+<pre>
+let p = Point { x: 1, y: 2 }
+p.x = 3          // 拒绝：透过不可变绑定的字段写
+
+let r = Ok(42)
+r.val = 0        // 拒绝：Result 字段写
+
+let v = vec_new()
+v.set(0, 9)      // 拒绝：透过不可变绑定的 vec set
+
+const LIMIT = 10
+LIMIT = 11       // 拒绝：const 重赋
+
+enum Color { Red, Green = 5, Blue }
+Blue = 7         // 拒绝：enum 变体重赋
+</pre>
+
+<p>buf 绑定与内容分开：绑定不可换，内容可写。</p>
+
+<pre>
+let data = buf 64
+data[0] = 1      // 可：内容可写
+data = other     // 拒绝：换绑定
+</pre>
+
+<h2>3. 遮蔽</h2>
+
+<p>遮蔽允许，是「更新」不可变绑定的正道：</p>
+
+<pre>
+let x = 1
+let x = x + 1    // 读旧 x，新绑不可变 x = 2
+
+let mut n = 0
+if cond {
+    let n = 99   // 内层遮蔽，不泄漏
+}
+n = 1            // 可：出块后外层 mut 恢复
+</pre>
+
+<p>用普通 <code>let</code> 遮蔽可变绑定，新绑定不可变，
+内层赋值拒绝，外层不受影响。</p>
+
+<h2>4. 循环与 match 臂</h2>
+
+<p>计数器与累加器是 <code>let mut</code> 的常规场合：</p>
+
+<pre>
+let mut i = 0
+while i &lt; 10 {
+    i += 1
+}
+
+let mut label = 0
+match c {
+    case Blue { label = 6 }
+    default   { label = 7 }
+}
+</pre>
+
+<h2>5. 不管辖的三处</h2>
+
+<p>三处在不可变层之外，是有意的——它们是 SA2 既有的裸面：</p>
+
+<ul>
+<li><strong>裸原生 SA 赋值</strong>——从未用 <code>let</code>
+声明的名字保持 SA 默认可变。</li>
+<li><strong>函数参数</strong>——暂不标注；扩到参数是另行
+裁定。</li>
+<li><strong><code>@sa:</code> 块</strong>——逐字 SA，逃生舱，
+糖层照例不管。</li>
+</ul>
+
+<p>绑定表检查的已知上限，事先登记：裸指针别名可绕过不可变
+绑定写（所有权与释放仍归 SA 检查器），字段粒度是整绑定、
+非逐字段。SA3 抓的是误重赋这一类，不是借用检查器——那仍是
+SLA 的活。</p>
+
+</body>
+</html>

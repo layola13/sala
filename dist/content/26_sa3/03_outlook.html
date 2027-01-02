@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SA3 Outlook: rattle to SA3</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA3: Default Immutability over SA2 &gt; SA3 Outlook: rattle to SA3</div>
+<h1>SA3 Outlook: rattle to SA3</h1>
+
+<h2>1. The chain</h2>
+
+<p>SA3's forward role is as a landing layer for rattle
+source:</p>
+
+<pre>
+.rt --(translator)--&gt; .sa3 --(expander)--&gt; .sa --&gt; native / JS / WASM / C
+</pre>
+
+<p>rattle code is already default-immutable with
+<code>let mut</code>, so a translator emitting SA3 preserves
+that discipline in the intermediate text instead of erasing
+it at the first step, and the SA3 expander re-checks it on
+the way down to SA. The alternative chain, rattle to SLA,
+targets a full language: borrow/ownership, Drop, exceptions,
+generic monomorphisation, capability contracts, and the
+definition cache all have to be honoured by the translator
+or rejected loudly. rattle to SA3 is easier precisely because
+the target is small &mdash; SA3 only carries what SA already
+has, plus the immutability annotation. That does not make
+the SLA work wasted: SLA is the full-semantics frontend, SA3
+is the thin landing layer. They are different rungs, and the
+burden split must stay explicit: what the SA3 expansion
+solves (sugar, immutability), what the rattle-to-SA3
+translator must eat itself (monomorphisation, lowering of
+borrow/Drop/exception shapes), and what is unsupported and
+rejected loudly rather than silently approximated.</p>
+
+<h2>2. Near-term steps</h2>
+
+<ul>
+<li>Merge the expander and probe suite into the
+<code>sa3</code> branch and wire a CLI entry, so the 50/50
+probe result is reproducible from the branch, not from a
+local tool.</li>
+<li>Enter canonical form alongside the other sart crates,
+under the same file-size and gate rules (541 corpus,
+<code>.s</code> equivalence unchanged &mdash; SA3 must not
+perturb SA output for existing code).</li>
+<li>Run a real corpus through rattle to SA3 and compare
+against the SLA path on the same inputs (behaviour and exit
+codes), with loud-rejection cases registered, before claiming
+the chain works beyond probes.</li>
+<li>Decide the two open scope questions: whether function
+parameters get <code>mut</code> annotation, and whether bare
+native assignment stays permanently outside the rule.</li>
+</ul>
+
+<h2>3. What SA3 will not become</h2>
+
+<p>The boundary that keeps SA3 from turning into SLA is the
+same admission test as SA2: only what lowers purely to
+existing SA, at zero instruction cost, may enter. Trait stays
+out (class-like; C does not have it). Generics, closures,
+payload enums, and short-circuit semantics stay in SLA; where
+rattle source uses them, the translator lowers or rejects
+&mdash; SA3 does not grow the semantics to receive them. If a
+future feature cannot pass that test, it is a new-layer
+decision, not an SA3 extension.</p>
+
+<h2>4. Longer range</h2>
+
+<p>If the rattle-to-SA3 chain proves out on real corpora, SA3
+becomes the default intermediate for rattle-sourced code and
+the hand-written surface for new SA-level work, with SA2
+remaining for existing sugar-level code and bare SA for the
+core. The immutability annotation also gives future tooling a
+cheap, trustworthy signal: a <code>let</code> binding's value
+is stable across its scope, which is exactly the fact
+optimisers and incremental caches want, obtained here without
+changing SA semantics or paying runtime cost.</p>
+
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/26_sa3/03_outlook.html">中文版</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA Help Documentation · Please credit the source when reposting<br>The SA compiler (<a href="https://github.com/layola13/sci">sci</a>) is released under the Apache License 2.0, with copyright held by the authors listed in NOTICE; the plugins and upstream components mentioned in this documentation remain under their respective original licenses.</footer>
+</body>
+</html>

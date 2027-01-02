@@ -1224,5 +1224,26 @@ var TOC = [
     "c": []
    }
   ]
+ },
+ {
+  "t": "SA3：SA2 之上的默认不可变",
+  "f": null,
+  "c": [
+   {
+    "t": "SA3 总览",
+    "f": "content/26_sa3/01_overview.html",
+    "c": []
+   },
+   {
+    "t": "SA3 语法：let 与 let mut",
+    "f": "content/26_sa3/02_syntax.html",
+    "c": []
+   },
+   {
+    "t": "SA3 展望：rattle 到 SA3",
+    "f": "content/26_sa3/03_outlook.html",
+    "c": []
+   }
+  ]
  }
 ];

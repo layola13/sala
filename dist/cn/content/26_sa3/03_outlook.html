@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>SA3 展望：rattle 到 SA3</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA3：SA2 之上的默认不可变 &gt; SA3 展望：rattle 到 SA3</div>
+<h1>SA3 展望：rattle 到 SA3</h1>
+
+<h2>1. 链条</h2>
+
+<p>SA3 的前向角色是 rattle 源码的落点层：</p>
+
+<pre>
+.rt --(转写器)--&gt; .sa3 --(展开器)--&gt; .sa --&gt; native / JS / WASM / C
+</pre>
+
+<p>rattle 代码本就默认不可变 + <code>let mut</code>，转写器
+发 SA3 能把这份纪律保留在中间文本里，而不是第一步就抹掉；
+SA3 展开器下降到 SA 时再查一遍。另一条链 rattle 到 SLA，
+目标是完整语言：借用/所有权、Drop、异常、泛型单态化、
+能力契约、定义缓存，全要转写器兑现或响亮拒绝。rattle 到
+SA3 易，恰因为目标小——SA3 只承接 SA 已有面加不可变标注。
+这不等于 SLA 的活白做：SLA 是全语义前端，SA3 是薄落点层，
+是不同的台阶，负担划分必须明说：哪项 SA3 展开解决
+（糖、不可变），哪项 rattle 到 SA3 转写器自己吃
+（单态化、借用/Drop/异常形状的下降），哪项不支持响亮拒、
+不静默近似。</p>
+
+<h2>2. 近期步骤</h2>
+
+<ul>
+<li>展开器与探针合入 <code>sa3</code> 分支并接 CLI，
+让 50/50 可从分支复跑，而不是本地工具。</li>
+<li>进 canonical，与其他 sart crate 同文件大小与门禁
+（541 语料、<code>.s</code> 等价不变——SA3 不得扰动既有
+代码的 SA 产物）。</li>
+<li>真实语料跑 rattle 到 SA3，与同输入的 SLA 路径对拍
+（行为与退出码），响亮拒绝项登记，再谈链条超出探针
+成立。</li>
+<li>裁定两个未决范围：函数参数是否加 <code>mut</code>
+标注，裸原生赋值是否永久在规则之外。</li>
+</ul>
+
+<h2>3. SA3 不会变成什么</h2>
+
+<p>挡住 SA3 变成 SLA 的是与 SA2 同一条准入检验：只有纯
+下降回既有 SA、零指令成本的才进。trait 在外（近类，
+C 没有）。泛型、闭包、载荷 enum、短路语义留在 SLA；
+rattle 源码用到时转写器下降或拒绝——SA3 不长语义去接。
+将来某特性过不了这条检验，那是新一层的裁定，不是 SA3
+扩展。</p>
+
+<h2>4. 长远</h2>
+
+<p>rattle 到 SA3 链在真实语料上成立后，SA3 成为 rattle
+源码的默认中间层与 SA 级新代码的手写面，SA2 留给既有
+糖层代码，裸 SA 留给核心。不可变标注还给未来工具一件
+便宜可信的信号：<code>let</code> 绑定的值在其作用域内
+稳定——正是优化器与增量缓存想要的事实，这里不改 SA
+语义、不付运行时成本就拿到。</p>
+
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../../content/26_sa3/03_outlook.html">English version</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA 帮助文档 · 转载请注明出处<br>SA 编译器（<a href="https://github.com/layola13/sci">sci</a>）为 Apache License 2.0 授权发布，版权归 NOTICE 所列作者所有；本文档提及的各插件与上游组件遵循各自原始许可证。</footer>
+</body>
+</html>

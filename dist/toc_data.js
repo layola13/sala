@@ -1229,5 +1229,26 @@ var TOC = [
     "c": []
    }
   ]
+ },
+ {
+  "t": "SA3: Default Immutability over SA2",
+  "f": null,
+  "c": [
+   {
+    "t": "SA3 at a Glance",
+    "f": "content/26_sa3/01_overview.html",
+    "c": []
+   },
+   {
+    "t": "SA3 Syntax: let and let mut",
+    "f": "content/26_sa3/02_syntax.html",
+    "c": []
+   },
+   {
+    "t": "SA3 Outlook: rattle to SA3",
+    "f": "content/26_sa3/03_outlook.html",
+    "c": []
+   }
+  ]
  }
 ];

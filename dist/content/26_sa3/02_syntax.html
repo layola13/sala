@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SA3 Syntax: let and let mut</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA3: Default Immutability over SA2 &gt; SA3 Syntax: let and let mut</div>
+<h1>SA3 Syntax: let and let mut</h1>
+
+<p>SA3 syntax is SA2 syntax (chapter 24) with one addition:
+<code>let mut</code>. This topic covers only the immutability
+layer; control flow, expressions, struct/string/Vec sugar,
+enum/match/Result, and <code>@sa:</code> are documented in
+chapter 24 and behave identically.</p>
+
+<h2>1. Bindings</h2>
+
+<pre>
+let x = 1        // immutable
+x = 2            // rejected: ImmutableAssign
+
+let mut y = 1    // mutable
+y = 2            // ok
+y += 3           // ok, compound assignment allowed
+</pre>
+
+<p><code>mut</code> is only legal directly after
+<code>let</code>. A bare <code>mut x = ...</code> is rejected
+with <code>MutWithoutLet</code>.</p>
+
+<h2>2. Writes through an immutable binding</h2>
+
+<p>The check is on the binding, not just the name. All of
+these are rejected when the receiver was bound with plain
+<code>let</code>:</p>
+
+<pre>
+let p = Point { x: 1, y: 2 }
+p.x = 3          // rejected: field write through immutable
+
+let r = Ok(42)
+r.val = 0        // rejected: Result field write
+
+let v = vec_new()
+v.set(0, 9)      // rejected: vec set through immutable
+
+const LIMIT = 10
+LIMIT = 11       // rejected: const reassignment
+
+enum Color { Red, Green = 5, Blue }
+Blue = 7         // rejected: enum variant reassignment
+</pre>
+
+<p>Buffers split binding from contents: the binding cannot be
+swapped, the contents stay writable.</p>
+
+<pre>
+let data = buf 64
+data[0] = 1      // ok: contents writable
+data = other     // rejected: binding swap
+</pre>
+
+<h2>3. Shadowing</h2>
+
+<p>Shadowing is allowed and is the idiomatic way to
+&ldquo;update&rdquo; an immutable binding:</p>
+
+<pre>
+let x = 1
+let x = x + 1    // reads old x, binds new immutable x = 2
+
+let mut n = 0
+if cond {
+    let n = 99   // inner shadow, does not leak
+}
+n = 1            // ok: outer mut restored after the block
+</pre>
+
+<p>Shadowing a mutable binding with a plain <code>let</code>
+makes the new binding immutable; assignment inside the inner
+scope is then rejected, and the outer binding is unaffected.</p>
+
+<h2>4. Loops and match arms</h2>
+
+<p>Counters and accumulators are the normal
+<code>let mut</code> cases:</p>
+
+<pre>
+let mut i = 0
+while i &lt; 10 {
+    i += 1
+}
+
+let mut label = 0
+match c {
+    case Blue { label = 6 }
+    default   { label = 7 }
+}
+</pre>
+
+<h2>5. What SA3 does not govern</h2>
+
+<p>Three surfaces are outside the immutability layer, by
+design, because they are SA2's existing raw surface:</p>
+
+<ul>
+<li><strong>Bare native SA assignment</strong> &mdash; names
+never declared with <code>let</code> keep SA's
+default-mutable behaviour.</li>
+<li><strong>Function parameters</strong> &mdash; not yet
+annotated; extending the rule to parameters is a separate
+decision.</li>
+<li><strong><code>@sa:</code> blocks</strong> &mdash; verbatim
+SA, the escape hatch, unchecked by the sugar layer as
+always.</li>
+</ul>
+
+<p>Known limits of a binding-table check, recorded up front:
+aliasing through raw pointers can write past an immutable
+binding (the SA checker still governs ownership and release),
+and field-level granularity is whole-binding, not per-field.
+SA3 catches the accidental-reassignment class; it is not a
+borrow checker. That remains SLA's job.</p>
+
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/26_sa3/02_syntax.html">中文版</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA Help Documentation · Please credit the source when reposting<br>The SA compiler (<a href="https://github.com/layola13/sci">sci</a>) is released under the Apache License 2.0, with copyright held by the authors listed in NOTICE; the plugins and upstream components mentioned in this documentation remain under their respective original licenses.</footer>
+</body>
+</html>

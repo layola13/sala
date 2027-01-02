@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>SA3 总览</title>
+<link rel="stylesheet" href="../../assets/help.css">
+</head>
+<body class="topic">
+<div class="topic-header">SA3：SA2 之上的默认不可变 &gt; SA3 总览</div>
+<h1>SA3 总览</h1>
+
+<p><strong>SA3 = SA2 + 一条规则：绑定默认不可变。</strong>
+<code>let x = ...</code> 不可重赋，<code>let mut x = ...</code>
+可重赋。其余全部是 SA2（第 24 章）：结构化控制流、作用域出口
+自动补 <code>!</code>、表达式层、struct/string/Vec 糖、
+C 角度的 enum/match/Result、<code>@sa:</code> 逃生舱。展开器在
+把 <code>.sa3</code> 改写成普通 <code>.sa</code> 的同时检查
+不可变规则，产物再走既有 <code>sa check</code> /
+<code>sa run</code> / <code>sa build</code> 管线，不变。
+展开不发明新语义、不发新指令：SA3 是书写面上的编译期纪律，
+不是对 SA 本身的修改。</p>
+
+<h2>1. 缘由</h2>
+
+<p>SA 默认可变：任何寄存器或槽位随时可再写，检查器不问第二
+次写是不是有意的。对汇编级核心这是对的，但手写（或 LLM 写）
+代码里误重赋因此不可见——正是 SA2 为 <code>!</code> 释放和
+标签跳转消掉的那类静默错误。2026-12-31 sart 方向（用
+rattle+.rti 重实现 SA）定版为「默认不可变 + <code>let mut</code>」，
+同时 SA 语义本身暂时保留默认可变。2027-01-02 新增的 SA3 就是
+这条规则的落点，且不动 SA：原 SA 原样保留，SA2 仍是 C 式
+糖层，SA3 在其上叠不可变纪律。</p>
+
+<p><strong>定位。</strong>2027-01-02 定版的类比是 SA2=C、
+SLA=C++。SA2 只加 C 有的（enum 整数常量、switch 式 match、
+Result 标签结构体显式查 tag、无 <code>?</code>）；trait 因
+近类、C 没有，被拒在 SA2 之外。SA3 不重开这条边界：不加
+trait、泛型、闭包、载荷 enum。它只加一件下降为零的东西
+——默认 const 的绑定——因为重赋检查不花一条指令。需要新
+语义的，仍归 SLA。</p>
+
+<h2>2. 检查什么</h2>
+
+<p>展开器展开时维护绑定表。<code>let</code> 绑定不可变，
+透过它写是响亮错误（<code>ImmutableAssign</code>，带行号）：
+普通重赋、复合赋值（<code>+=</code> / <code>-=</code> /
+<code>*=</code>）、透过绑定的字段写（<code>p.x = ...</code>）、
+下标写、Vec <code>set</code>。<code>const</code> 与 enum
+变体同样不可重赋。buf 绑定不可换，内容可写
+（<code>data[i] = ...</code>）。无 <code>let</code> 的
+<code>mut x = ...</code> 拒绝（<code>MutWithoutLet</code>）。
+遮蔽走 Rust 规则：新 <code>let</code> 可遮蔽旧绑定，
+<code>let x = x + 1</code> 读旧 x，内层遮蔽不泄漏，退出
+作用域恢复外层绑定的可变性。完整规则与例子见语法篇。</p>
+
+<h2>3. 状态</h2>
+
+<p>截至 2027-01-02，SA3 展开器是独立工具（925 行，SA2
+展开器加不可变层），探针 50 项全过：旧 SA2 34 项无回归，
+新增 SA3 16 项（运行 6、预期拒绝 10），均经展开、
+<code>sa check</code>、run 退出码对拍。layola13/ocaml-sci
+已有 <code>sa3</code> 分支；展开器合入该分支、接 CLI、
+进 canonical 是下一步，依次做。在此之前，本章描述的是
+已实现已探针的规则，先于出货命令。</p>
+
+<div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../../content/26_sa3/01_overview.html">English version</a></div>
+<footer class="copyright">© 2026 layola13 · SA / SLA 帮助文档 · 转载请注明出处<br>SA 编译器（<a href="https://github.com/layola13/sci">sci</a>）为 Apache License 2.0 授权发布，版权归 NOTICE 所列作者所有；本文档提及的各插件与上游组件遵循各自原始许可证。</footer>
+</body>
+</html>
