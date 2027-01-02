@@ -640,5 +640,26 @@ the callee's return); an explicit <code>!</code> on a
 trap 1025). Leaving a <code>stack_alloc</code> result alone
 passes: the frame reclaims it.</p>
 
+
+<h2>19. enum, match and Result together (C angle)</h2>
+
+<pre>
+enum Color { Red, Green = 5, Blue }
+
+match c {
+    case Blue { r = 6 }
+    default { r = 7 }
+}
+
+let r = Ok(42)
+if r.is_ok { x = r.val }
+</pre>
+
+<p>The three C-shaped additions in one place (syntax page,
+sections 15&ndash;17): <code>Blue</code> is the integer constant 6,
+<code>match</code> is a <code>switch</code> whose arms cannot fall
+through, and <code>Result</code> is checked by hand &mdash; no
+<code>?</code>, no payload, no trait. Anything richer is SLA's.</p>
+
 </body>
 </html>

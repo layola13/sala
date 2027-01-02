@@ -535,6 +535,62 @@ Active；调用方省掉自己的释放，在调用方返回时报
 后释放自己的绑定。两边都释则检查通过；两边都不释则两边都漏。</li>
 </ul>
 
+
+<h2>15. enum：整数常量（C 角度，2027-01-02）</h2>
+
+<pre>
+enum Color { Red, Green = 5, Blue }
+</pre>
+
+<p><code>enum</code> 就是 C 的 enum：命名整数常量、自动递增
+（<code>Red</code> 是 0、<code>Green</code> 是 5、
+<code>Blue</code> 是 6）、<strong>无载荷</strong>——变体带数据报
+<code>EnumPayloadUnsupported</code>。变体进 const 表，C 式无限定
+（<code>Green</code>），也认限定形 <code>Color.Blue</code>；未知
+变体报 <code>EnumVariantUnknown</code>。enum 参数/返回值擦为
+<code>i64</code>。下降是 const 替换：零指令、零新语义。</p>
+
+<h2>16. match：无 fallthrough 的 switch</h2>
+
+<pre>
+match c {
+    case Blue { r = 6 }
+    default { r = 7 }
+}
+</pre>
+
+<p><code>match</code> 是 C 的 <code>switch</code>：scrutinee 只
+求值一次，每个 <code>case</code> 只许整数/enum/<code>const</code>
+常量（否则 <code>MatchCaseNotConstant</code>），无载荷绑定
+（<code>MatchPayloadUnsupported</code>），不许重复 case
+（<code>MatchDuplicateCase</code>）。<code>K =&gt; { }</code> 与
+<code>_ =&gt; { }</code> 是 <code>case K</code> 与
+<code>default</code> 的等价写法。与 C 唯一偏离：
+<strong>无 fallthrough</strong>——每臂自动跳到 end，漏写
+<code>break</code> 也不会漏进下一臂。无 <code>default</code>
+时未命中直落 end。<code>break</code> 出最内层 <code>match</code>
+（C switch 规则；在循环里只出 match、不出循环），
+<code>continue</code> 仍归循环。scrutinee 可写字段读如
+<code>r.tag</code>。下降是既有 SA 的比较加分支。</p>
+
+<h2>17. Result：带标签结构体，显式检查</h2>
+
+<pre>
+let r = Ok(42)
+if r.is_ok { x = r.val }
+</pre>
+
+<p><code>Result</code> 是 <code>struct{tag: i64, val: i64}</code>：
+<code>Ok(v)</code> / <code>Err(v)</code> 构造，
+<code>RESULT_OK</code> 是 0、<code>RESULT_ERR</code> 是 1，
+<code>r.tag</code> / <code>r.val</code> 是普通点字段读，
+<code>r.is_ok</code> / <code>r.is_err</code> 是 tag 与 0 的
+eq/ne，<code>Result</code> 参数擦为 <code>ptr</code>。
+<strong>无 <code>?</code> 糖</strong>：写了响亮拒绝
+（<code>ResultQuestionOutOfScope</code>），调用方显式查 tag——
+C 纪律。泛型 <code>Result&lt;T,E&gt;</code> 归 SLA。下降是
+<code>stack_alloc</code> 加字段 store。</p>
+
 <div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../../content/24_sa2/02_syntax.html">English version</a></div>
 <footer class="copyright">© 2026 layola13 · SA / SLA 帮助文档 · 转载请注明出处<br>SA 编译器（<a href="https://github.com/layola13/sci">sci</a>）为 Apache License 2.0 授权发布，版权归 NOTICE 所列作者所有；本文档提及的各插件与上游组件遵循各自原始许可证。</footer>
 </body>

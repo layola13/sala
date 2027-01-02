@@ -105,6 +105,12 @@ lowers to the address chain)</td>
 <td></td></tr>
 <tr><td><code>@sa:</code> embedded SA blocks: raw SA passes through verbatim, unparsed (identity lowering; the SA checker still validates it)</td>
 <td></td></tr>
+<tr><td><code>enum</code>: C-style integer constants, no payload (syntax page, section 15)</td>
+<td>Payload enums, generic <code>Result&lt;T,E&gt;</code></td></tr>
+<tr><td><code>match</code>: C <code>switch</code> form over integer/enum constants, no fallthrough (section 16)</td>
+<td>Match bindings and guards</td></tr>
+<tr><td><code>Result</code>: <code>struct{tag, val}</code> with explicit tag check, no <code>?</code> sugar (section 17)</td>
+<td>Trait (class-like; C has none, so SA2 does not admit it)</td></tr>
 </table>
 
 <p>Two boundary rulings show the test at work. <em>Address
@@ -133,6 +139,16 @@ in the source, undeclared receivers rejected loudly &mdash; was
 admitted unanimously on 2026-12-03 (vote R2220, 10&ndash;0), on
 the precedent of the struct declaration form (syntax page,
 section 5), and has since landed (syntax page, section 8).</p>
+
+<p><strong>2027-01-02 ruling (C angle):</strong> SA2 is the C of this
+stack and SLA is the C++. Only constructs C has are admitted, and
+only in their C shape: <code>enum</code> as integer constants,
+<code>match</code> as <code>switch</code>, <code>Result</code> as a
+tagged struct checked explicitly. Trait is class-like, C has no
+equivalent, and it stays out; payload enums, match bindings/guards,
+generic <code>Result&lt;T,E&gt;</code> and the <code>?</code>
+operator belong to SLA. This narrows the earlier frozen set wherever
+it reached past C.</p>
 
 <h2>3. Where SA2 is going</h2>
 

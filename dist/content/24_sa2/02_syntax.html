@@ -673,6 +673,71 @@ both sides passes the check; releasing on neither side is a
 leak on both sides.</li>
 </ul>
 
+
+<h2>15. enum: integer constants (C angle, 2027-01-02)</h2>
+
+<pre>
+enum Color { Red, Green = 5, Blue }
+</pre>
+
+<p>An <code>enum</code> is exactly C's: named integer constants,
+auto-incrementing (<code>Red</code> is 0, <code>Green</code> is 5,
+<code>Blue</code> is 6), with <strong>no payload</strong> &mdash;
+<code>EnumPayloadUnsupported</code> rejects a variant carrying
+data. Variants enter the constant table unqualified (C style,
+<code>Green</code>) and also answer to the qualified form
+<code>Color.Blue</code>; an unknown variant is
+<code>EnumVariantUnknown</code>. An enum-typed parameter or return
+erases to <code>i64</code>. Lowering is constant substitution:
+zero instructions, zero new semantics.</p>
+
+<h2>16. match: switch without fallthrough</h2>
+
+<pre>
+match c {
+    case Blue { r = 6 }
+    default { r = 7 }
+}
+</pre>
+
+<p><code>match</code> is C's <code>switch</code>: the scrutinee is
+evaluated once, each <code>case</code> is an integer, enum or
+<code>const</code> constant (<code>MatchCaseNotConstant</code>
+otherwise), and there are no payload bindings
+(<code>MatchPayloadUnsupported</code>) and no duplicate cases
+(<code>MatchDuplicateCase</code>). The <code>K =&gt; { }</code> and
+<code>_ =&gt; { }</code> spellings are accepted for
+<code>case K</code> and <code>default</code>. The one deliberate
+deviation from C: <strong>no fallthrough</strong> &mdash; every arm
+jumps to the end, so a forgotten <code>break</code> cannot leak
+into the next arm. With no <code>default</code>, an unmatched
+scrutinee falls straight to the end. <code>break</code> exits the
+innermost <code>match</code> (the C switch rule; inside a loop it
+exits the match, not the loop), <code>continue</code> still belongs
+to the loop. The scrutinee may be a field read such as
+<code>r.tag</code>. Lowering is compare-and-branch over existing
+SA.</p>
+
+<h2>17. Result: a tagged struct, checked explicitly</h2>
+
+<pre>
+let r = Ok(42)
+if r.is_ok { x = r.val }
+</pre>
+
+<p><code>Result</code> is <code>struct{tag: i64, val: i64}</code>:
+<code>Ok(v)</code> / <code>Err(v)</code> construct it,
+<code>RESULT_OK</code> is 0 and <code>RESULT_ERR</code> is 1,
+<code>r.tag</code> / <code>r.val</code> are plain dot-field reads,
+<code>r.is_ok</code> / <code>r.is_err</code> are tag equality /
+inequality against 0, and a <code>Result</code> parameter erases to
+<code>ptr</code>. There is <strong>no <code>?</code> sugar</strong>:
+writing it is rejected loudly
+(<code>ResultQuestionOutOfScope</code>) and the caller checks the
+tag explicitly &mdash; C discipline. Generic
+<code>Result&lt;T,E&gt;</code> belongs to SLA. Lowering is
+<code>stack_alloc</code> plus field stores.</p>
+
 <div class="lang-switch" style="margin:16px 0 8px;font-size:13px;"><a href="../../cn/content/24_sa2/02_syntax.html">中文版</a></div>
 <footer class="copyright">© 2026 layola13 · SA / SLA Help Documentation · Please credit the source when reposting<br>The SA compiler (<a href="https://github.com/layola13/sci">sci</a>) is released under the Apache License 2.0, with copyright held by the authors listed in NOTICE; the plugins and upstream components mentioned in this documentation remain under their respective original licenses.</footer>
 </body>

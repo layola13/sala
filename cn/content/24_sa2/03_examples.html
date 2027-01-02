@@ -588,5 +588,25 @@ L_ENTRY:
 <code>!</code>（<code>StackEscape</code>，trap 1025）。不管
 <code>stack_alloc</code> 的结果则通过：栈帧退出时回收。</p>
 
+
+<h2>19. enum、match、Result 合例（C 角度）</h2>
+
+<pre>
+enum Color { Red, Green = 5, Blue }
+
+match c {
+    case Blue { r = 6 }
+    default { r = 7 }
+}
+
+let r = Ok(42)
+if r.is_ok { x = r.val }
+</pre>
+
+<p>三件 C 形新增放一起（语法页第 15&ndash;17 节）：
+<code>Blue</code> 是整数常量 6，<code>match</code> 是臂间不
+fallthrough 的 <code>switch</code>，<code>Result</code> 手工查
+tag——无 <code>?</code>、无载荷、无 trait。再富的归 SLA。</p>
+
 </body>
 </html>

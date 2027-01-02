@@ -87,6 +87,12 @@ struct 字面量初始化、字符串字面量、已声明 struct 与可证 stri
 <td></td></tr>
 <tr><td><code>@sa:</code> 内嵌 SA 块：原生 SA 逐字透传、展开器不解析（恒等下降；SA 检查器照常验证）</td>
 <td></td></tr>
+<tr><td><code>enum</code>：C 式整数常量、无载荷（语法页第 15 节）</td>
+<td>载荷 enum、泛型 <code>Result&lt;T,E&gt;</code></td></tr>
+<tr><td><code>match</code>：C <code>switch</code> 形，只对整数/enum 常量、无 fallthrough（第 16 节）</td>
+<td>match 绑定与守卫</td></tr>
+<tr><td><code>Result</code>：<code>struct{tag, val}</code> 显式查 tag、无 <code>?</code> 糖（第 17 节）</td>
+<td>trait（近类；C 没有，SA2 不收）</td></tr>
 </table>
 
 <p>两条边界裁决展示了这条检验怎么用。<em>地址算术</em>（编译器发射
@@ -106,6 +112,14 @@ struct 字面量初始化、字符串字面量、已声明 struct 与可证 stri
 方法糖、未声明接收者响亮拒绝——于 2026-12-03 全票放行（R2220 投票
 10&ndash;0），依据是 struct 声明形态的先例（语法页第 5 节），并已
 落地（语法页第 8 节）。</p>
+
+<p><strong>2027-01-02 裁定（C 角度）：</strong>SA2 是这一栈的 C，
+SLA 是 C++。只收 C 有的构造，且只收 C 的形状：<code>enum</code>
+是整数常量、<code>match</code> 是 <code>switch</code>、
+<code>Result</code> 是显式查 tag 的带标签结构体。trait 近类、C
+没有对应物，不进；载荷 enum、match 绑定/守卫、泛型
+<code>Result&lt;T,E&gt;</code> 与 <code>?</code> 运算符归 SLA。
+此前冻结集凡越过 C 的部分，以此裁定收窄。</p>
 
 <h2>3. SA2 的去向</h2>
 
